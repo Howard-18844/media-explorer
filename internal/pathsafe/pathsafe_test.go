@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -106,6 +107,39 @@ func TestAbs_SiblingPrefix(t *testing.T) {
 	r := New([]config.Root{root})
 	symlinkOrSkip(t, filepath.Join(base, "media2"), filepath.Join(root.Path, "sib"))
 	if _, err := r.Abs(root, "sib"); !errors.Is(err, ErrOutsideRoot) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestAbs_DanglingSymlink(t *testing.T) {
+	r, root := newRoots(t)
+	outside := t.TempDir()
+	symlinkOrSkip(t, filepath.Join(outside, "created_outside"), filepath.Join(root.Path, "dang"))
+	for _, rel := range []string{"dang", "dang/x.jpg"} {
+		if _, err := r.Abs(root, rel); !errors.Is(err, ErrOutsideRoot) {
+			t.Errorf("%q: got %v", rel, err)
+		}
+	}
+}
+
+func TestAbs_WindowsAliases(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows only")
+	}
+	r, root := newRoots(t)
+	for _, rel := range []string{"NUL", "CON", "COM1", "CONIN$", "a/nul.txt", "f.txt:ads", "f.txt.", "f.txt ", "dir./x"} {
+		if _, err := r.Abs(root, rel); !errors.Is(err, ErrOutsideRoot) {
+			t.Errorf("%q: got %v", rel, err)
+		}
+	}
+}
+
+func TestAbs_LinuxColonAllowed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("non-windows only")
+	}
+	r, root := newRoots(t)
+	if _, err := r.Abs(root, "Movie: Part 1.mkv"); err != nil {
 		t.Errorf("got %v", err)
 	}
 }

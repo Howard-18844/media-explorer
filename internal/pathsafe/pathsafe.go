@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -70,6 +71,19 @@ func (r Roots) Abs(root config.Root, rel string) (string, error) {
 			return "", ErrOutsideRoot
 		}
 	}
+	if rel != "" && !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return "", ErrOutsideRoot
+	}
+	if runtime.GOOS == "windows" {
+		for _, seg := range strings.Split(rel, "/") {
+			if seg == "" || seg == "." {
+				continue
+			}
+			if strings.Contains(seg, ":") || strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") || reservedWin(seg) {
+				return "", ErrOutsideRoot
+			}
+		}
+	}
 	evalRoot, err := filepath.EvalSymlinks(root.Path)
 	if err != nil {
 		return "", err
@@ -89,6 +103,11 @@ func (r Roots) Abs(root config.Root, rel string) (string, error) {
 		if !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
+		// Only walk up when the component truly does not exist. A dangling
+		// symlink exists (Lstat succeeds) and must not be traversed.
+		if _, lerr := os.Lstat(probe); !errors.Is(lerr, os.ErrNotExist) {
+			return "", ErrOutsideRoot
+		}
 		parent := filepath.Dir(probe)
 		if parent == probe {
 			return "", ErrOutsideRoot
@@ -106,4 +125,15 @@ func within(root, p string) bool {
 		prefix += string(filepath.Separator)
 	}
 	return strings.HasPrefix(p, prefix)
+}
+
+// reservedWin reports whether seg names a Windows device (CON, NUL.txt, ...).
+func reservedWin(seg string) bool {
+	base, _, _ := strings.Cut(seg, ".")
+	switch u := strings.ToUpper(strings.TrimRight(base, " ")); u {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	default:
+		return len(u) == 4 && (strings.HasPrefix(u, "COM") || strings.HasPrefix(u, "LPT")) && u[3] >= '1' && u[3] <= '9'
+	}
 }
