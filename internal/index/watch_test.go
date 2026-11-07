@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -208,5 +209,69 @@ func TestWatcher_RunStopsOnCancel(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Run did not return")
+	}
+}
+
+func TestWatcher_SymlinkedRootWatched(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	e := setup(t)
+	e.root.Path = link
+	e.sc.Roots = pathsafe.New([]config.Root{e.root})
+	startWatcher(t, e, time.Hour, nil)
+	if err := os.WriteFile(filepath.Join(real, "a.jpg"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, "a.jpg via symlinked root", func() bool { return e.hasRow(t, "a.jpg") })
+}
+
+func TestWatcher_NoConcurrentScansSameDir(t *testing.T) {
+	e := setup(t)
+	var cur, maxAll atomic.Int32
+	var mu sync.Mutex
+	perKey := map[string]int{}
+	maxKey := 0
+	startWatcher(t, e, time.Hour, func(w *Watcher) {
+		w.scanDir = func(ctx context.Context, r config.Root, rel string, rec bool) error {
+			n := cur.Add(1)
+			for {
+				m := maxAll.Load()
+				if n <= m || maxAll.CompareAndSwap(m, n) {
+					break
+				}
+			}
+			mu.Lock()
+			perKey[rel]++
+			if perKey[rel] > maxKey {
+				maxKey = perKey[rel]
+			}
+			mu.Unlock()
+			time.Sleep(40 * time.Millisecond)
+			err := e.sc.ScanDir(ctx, r, rel, rec)
+			mu.Lock()
+			perKey[rel]--
+			mu.Unlock()
+			cur.Add(-1)
+			return err
+		}
+	})
+	for i := 0; i < 5; i++ {
+		d := filepath.Join(e.dir, "d"+string(rune('a'+i)))
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(d, "x.jpg"), []byte("x"), 0o644)
+	}
+	eventually(t, 3*time.Second, "all rows", func() bool {
+		return e.count(t, `SELECT count(*) FROM files WHERE kind='image'`) == 5
+	})
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if maxKey != 1 || maxAll.Load() != 1 {
+		t.Fatalf("concurrency: per-key max %d, overall max %d, want 1/1", maxKey, maxAll.Load())
 	}
 }

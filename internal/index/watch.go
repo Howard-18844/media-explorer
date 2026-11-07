@@ -39,6 +39,8 @@ type Watcher struct {
 
 	addFn func(string) error // resolved in Run
 
+	scanMu   sync.Mutex // serialises every scan (event-driven and periodic)
+	inflight map[dirKey]bool
 	mu       sync.Mutex
 	pending  map[dirKey]*pendEntry
 	closed   bool
@@ -118,6 +120,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 	w.ctx = ctx
 	w.mu.Lock()
 	w.pending = map[dirKey]*pendEntry{}
+	w.inflight = map[dirKey]bool{}
 	w.closed = false
 	w.mu.Unlock()
 	w.rescanCh = make(chan struct{}, 1)
@@ -179,21 +182,38 @@ func (w *Watcher) hiddenSkipped(name string) bool {
 	return !w.S.ShowHidden && strings.HasPrefix(name, ".")
 }
 
-// addTree watches dir and every non-hidden, non-symlinked subdirectory.
+// addTree watches dir and every non-hidden, non-symlinked subdirectory. The
+// walk root may itself be a symlink or junction to a directory; its original
+// path is kept so event names still match the configured root.
 func (w *Watcher) addTree(dir string) {
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // vanished or unreadable: skip
+	addOne := func(p string) {
+		if err := w.addFn(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			w.setDegraded(err)
 		}
-		if !d.IsDir() {
-			return nil
+	}
+	if li, err := os.Lstat(dir); err == nil && !li.IsDir() {
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			addOne(dir)
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				return
+			}
+			for _, ent := range entries {
+				if ent.IsDir() && !w.hiddenSkipped(ent.Name()) {
+					w.addTree(filepath.Join(dir, ent.Name()))
+				}
+			}
+		}
+		return
+	}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil // vanished, unreadable or not a directory: skip
 		}
 		if p != dir && w.hiddenSkipped(d.Name()) {
 			return filepath.SkipDir
 		}
-		if err := w.addFn(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			w.setDegraded(err)
-		}
+		addOne(p)
 		return nil
 	})
 }
@@ -213,7 +233,10 @@ func (w *Watcher) rescanLoop(ctx context.Context) {
 			case <-time.After(w.Debounce):
 			}
 		}
-		if err := w.S.ScanAll(ctx); err != nil && ctx.Err() == nil {
+		w.scanMu.Lock()
+		err := w.S.ScanAll(ctx)
+		w.scanMu.Unlock()
+		if err != nil && ctx.Err() == nil {
 			slog.Default().Warn("watch: rescan failed", "err", err)
 		}
 	}
@@ -273,7 +296,7 @@ func (w *Watcher) handleEvent(ev fsnotify.Event) {
 	if ev.Op&fsnotify.Create != 0 {
 		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() {
 			w.addTree(ev.Name)
-			w.mark(dirKey{root.Name, parent}, false, "")
+			// The recursive entry scans the parent first, so no separate parent mark.
 			w.mark(dirKey{root.Name, rel}, true, "")
 			return
 		}
@@ -303,7 +326,7 @@ func (w *Watcher) mark(k dirKey, recursive bool, file string) {
 		e.files[file] = struct{}{}
 	}
 	if e.timer == nil {
-		e.timer = time.AfterFunc(w.Debounce, func() { w.fire(k) })
+		e.timer = time.AfterFunc(w.Debounce, func() { w.fire(k, e) })
 	} else {
 		e.timer.Reset(w.Debounce)
 	}
@@ -318,17 +341,29 @@ func (w *Watcher) rootByName(name string) (config.Root, bool) {
 	return config.Root{}, false
 }
 
-func (w *Watcher) fire(k dirKey) {
+func (w *Watcher) fire(k dirKey, cur *pendEntry) {
 	w.mu.Lock()
 	e := w.pending[k]
-	if e == nil || w.closed {
+	if e == nil || e != cur || w.closed {
+		w.mu.Unlock()
+		return
+	}
+	if w.inflight[k] {
+		// Already being processed: merge by waiting another debounce.
+		e.timer.Reset(w.Debounce)
 		w.mu.Unlock()
 		return
 	}
 	delete(w.pending, k)
+	w.inflight[k] = true
 	w.wg.Add(1)
 	w.mu.Unlock()
 	defer w.wg.Done()
+	defer func() {
+		w.mu.Lock()
+		delete(w.inflight, k)
+		w.mu.Unlock()
+	}()
 
 	ctx := w.ctx
 	root, ok := w.rootByName(k.root)
@@ -349,6 +384,8 @@ func (w *Watcher) fire(k dirKey) {
 	if scan == nil {
 		scan = w.S.ScanDir
 	}
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
 	run := func(rel string, rec bool) {
 		if err := scan(ctx, root, rel, rec); err != nil && ctx.Err() == nil {
 			slog.Default().Warn("watch: scan failed", "root", root.Name, "rel", rel, "err", err)
