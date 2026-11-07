@@ -1,0 +1,307 @@
+# Media Explorer — Design Spec
+
+- **Date:** 2026-11-08
+- **Status:** Draft, awaiting user review
+- **Working name:** `media-explorer` (rename freely)
+
+## 1. Goal
+
+A self-hosted web app that browses a media library **like Windows Explorer** (real folders, tree, breadcrumbs, multi-select, right-click, drag-and-drop) while giving a **Jellyfin/Emby-like viewing experience**: posters, animated covers, a good player, subtitles, and 4K playback.
+
+The gap it fills: Jellyfin and Emby are library-centric and cannot show many images and videos together as previews in a plain folder view. This app keeps the user's folder structure exactly as it is on disk and makes every folder, image, video and audio file previewable and playable.
+
+### Success criteria
+
+- Opening a folder with thousands of mixed images and videos shows previews and scrolls smoothly.
+- Search returns results while typing (target: under 100 ms for 200k files).
+- 4K video plays in the browser on an Intel N95: direct play when possible, hardware transcode otherwise.
+- Videos that VLC can play but a browser cannot are made playable automatically (see §7.2).
+- It runs on Debian via `docker compose up -d` and does not clash with existing Jellyfin or Emby installs.
+
+### Constraints
+
+- **Host:** Debian, Intel N95 (4 cores, Quick Sync iGPU), 16 GB RAM.
+- **Deployment:** Docker Compose.
+- **Ports:** must avoid Jellyfin/Emby defaults (8096, 8920, 7359/udp, 1900/udp). Default **8750**, configurable.
+- **Clients:** modern browsers (desktop, phone, TV browser).
+- **Files:** original media is never modified unless the user explicitly asks (edit, rename, delete, replace-on-fix).
+
+### Out of scope (for now)
+
+- Video cutting, trimming or joining.
+- Multi-tenant or public sharing features beyond simple logins.
+- Native mobile or TV apps.
+- DLNA or Chromecast.
+
+## 2. Architecture
+
+```
+debian host (N95, 16 GB, /dev/dri passed through)
+└─ docker compose
+   ├─ app       Go backend + embedded Svelte UI            → host port 8750
+   │            ├─ API (REST + SSE for live updates)
+   │            ├─ index     folder walk + fsnotify watcher
+   │            ├─ jobs      priority queue, bounded workers
+   │            ├─ thumbs    libvips (images), ffmpeg+VAAPI (video)
+   │            ├─ stream    direct play / remux / HLS transcode
+   │            ├─ fix       auto-repair / convert unplayable media
+   │            ├─ subs      sidecar, embedded, OpenSubtitles, Whisper client
+   │            ├─ fileops   rename/move/copy/delete/upload, trash
+   │            ├─ imgedit   crop/rotate/resize/adjust
+   │            └─ meta      tags, ratings, titles, descriptions
+   ├─ whisper   (optional) whisper.cpp server, OpenVINO backend
+   │            internal network only, no host port
+   └─ volumes
+      ├─ /media  user media (bind mount, read-write; can be several roots)
+      └─ /data   SQLite DB, thumbnail/preview cache, converted files, models (SSD)
+```
+
+### Technology choices
+
+| Concern | Choice | Reason |
+|---|---|---|
+| Backend | Go | Single static binary, low memory use, good concurrency for workers |
+| Database | SQLite (WAL) + FTS5 | No extra server; fast full-text prefix search |
+| Video | FFmpeg with VAAPI/QSV (`intel-media-va-driver-non-free`) | N95 hardware decode/encode: H.264, HEVC 8/10-bit, VP9; AV1 decode |
+| Images | libvips | Fast and low-memory; handles JPEG, PNG, WebP, HEIC and RAW previews |
+| Frontend | Svelte SPA, embedded in the binary | Small and fast; virtualised grid |
+| ASS/SSA rendering | JASSUB (libass WASM) | Full styling without re-encoding |
+| PGS/VobSub rendering | Canvas renderer (e.g. libpgs-js); burn-in fallback | Image-based subtitles |
+| Speech-to-text | whisper.cpp `small` model, OpenVINO | Can use the iGPU; ~1 GB RAM |
+
+### Resource limits (defaults, all configurable)
+
+- Thumbnail workers: 2.
+- Concurrent hardware transcodes: 2 (1 when Whisper is running).
+- Fix/convert jobs: 1 at a time.
+- Whisper: 1 at a time, low priority, optional time window (e.g. 01:00–07:00).
+- Indexer runs at `nice` low priority.
+
+## 3. Folder convention ("item folders")
+
+The user's library uses this per-item layout:
+
+```
+Some Item/
+├─ folder.jpg               poster / grid tile (as in Jellyfin and Emby)
+├─ cover.mp4  or cover.jpg  cover (animated or still)
+└─ <main>.mp4|mkv|ts|mp3|wav   the content to watch or listen to
+```
+
+Rules:
+
+- A folder is an **item folder** if it contains `folder.jpg` (or `folder.png/.webp`) and/or `cover.*`, plus at least one main media file. Main media is any supported audio or video file that is not `cover.*`.
+- **Grid tile** = `folder.jpg`. If it is missing: `cover.jpg`, then the first frame of `cover.mp4`, then a generated thumbnail of the main media.
+- **Hover** (after a configurable delay, default 300 ms): play `cover.mp4` inside the tile. If there is no cover.mp4, show `cover.jpg`. If neither exists, folder.jpg stays.
+- **Hover sound:** a global setting (muted / with sound), a 🔊/🔇 toolbar toggle, and a volume slider. Browser autoplay policy means sound starts working after the first click on the page in a session. The UI shows a one-time hint about this.
+- **Double-click / Enter** on an item folder plays the main media. If there are several main files, it opens the folder instead. A modifier (Ctrl+Enter, or right-click → "Open folder") always opens the folder.
+- In the player, audio items show `cover.mp4` (looped, muted) or `cover.jpg` as the visual.
+- Folders not following the convention behave like normal Explorer folders. Their tiles show a mosaic of the first few thumbnails.
+
+## 4. Supported formats
+
+### Media
+
+| Format | Strategy |
+|---|---|
+| `.mp4` | Direct play if the codecs are browser-compatible; otherwise transcode (§7) |
+| `.mkv` | On-the-fly remux to fMP4/HLS with codec copy; transcode only if a codec needs it |
+| `.ts` | Remux to HLS with codec copy (browsers cannot play MPEG-TS directly) |
+| `.mp3`, `.wav` | Native audio playback |
+| Images | jpg, jpeg, png, webp, gif, bmp, heic, avif, plus RAW previews (cr2, nef, arw, dng) |
+
+Further containers (`.mov`, `.avi`, `.webm`, `.m4a`, `.flac`) go through the same pipeline at little extra cost and are included.
+
+### Subtitles
+
+- **Text:** `.srt`, `.vtt`, `.ass`, `.ssa`, `.sub` (MicroDVD), `.smi`/`.sami`, `.ttml`/`.dfxp`, `.lrc` (lyrics for audio).
+- **Image:** `.sup` (PGS), `.idx` + `.sub` (VobSub).
+- **Embedded:** any subtitle stream inside MKV/MP4/TS, found by ffprobe.
+- **Conversion:** text formats are converted to WebVTT for the browser, except ASS/SSA, which are served raw to JASSUB. Image formats go to the canvas renderer, or are burned in during transcode when the client cannot render them.
+- **Charset:** non-UTF-8 files (e.g. GBK, Big5, Shift-JIS) are detected and converted to UTF-8.
+
+## 5. Components
+
+Each component is a Go package behind an interface, so it can be replaced without touching the others.
+
+### 5.1 `index`
+- Walks the configured media roots at startup and watches them with fsnotify (with a periodic rescan as a safety net, since inotify can miss events on network mounts).
+- Stores: path, parent, name, size, mtime, kind (dir/image/video/audio/subtitle/other), item-folder flag, and probe data (dimensions, duration, codecs, streams).
+- Change detection is by `(size, mtime)`. Unchanged files are never re-probed.
+
+### 5.2 `jobs`
+- In-process priority queue persisted in SQLite (survives restarts).
+- Priority order: what is visible on screen → playback-related → thumbnails for the current folder → background thumbnails → fix/convert → Whisper.
+- Progress is pushed to the UI via SSE.
+
+### 5.3 `thumbs`
+- Images: libvips → WebP at 256 px and 512 px.
+- Videos: ffmpeg + VAAPI frame grab at 10% of the duration → WebP. A 10-frame sprite sheet is used for hover-scrub on plain video files (item folders use cover.mp4 instead).
+- Cache key: `hash(path, size, mtime)`. Stored under `/data/cache/thumbs`.
+
+### 5.4 `search`
+- FTS5 index over name, path segments, tags, title, description and subtitle languages.
+- Prefix matching with as-you-type results.
+- Filters: kind, date range, size, resolution (e.g. ≥ 4K), duration, has subtitles, tag, rating.
+- Scope: whole library or current folder and its subfolders.
+
+### 5.5 `stream`
+Decision per file and client (the client reports its supported codecs via `MediaSource.isTypeSupported` / `canPlayType`):
+1. **Direct play:** the container and codecs are supported; served with HTTP range requests.
+2. **Remux:** the codecs are supported but the container is not (mkv, ts) → `ffmpeg -c copy` to HLS (fMP4 segments).
+3. **Audio-only transcode:** the video is fine but the audio is not (e.g. DTS, TrueHD) → copy video, convert audio to AAC.
+4. **Full hardware transcode:** VAAPI decode → scale → encode H.264 (or HEVC when the client supports it). Quality options: Original (4K), 1080p, 720p.
+- HDR → SDR tone mapping (VAAPI `tonemap_vaapi`) when the client lacks HDR.
+- Seeking restarts the transcode at the requested position.
+- HLS segments are kept in a temporary cache and cleaned up when the session ends.
+
+### 5.6 `subs`
+Discovery order, all shown in the picker:
+1. Sidecar files next to the media, or in `Subs/`/`subs/` folders, matched by base name. Language and flags are read from names like `Movie.en.srt` or `Movie.zh.forced.ass`. For item folders, any subtitle file in the folder counts.
+2. Embedded streams.
+3. **OpenSubtitles.com** (needs an API key): search by moviehash first, then by name. Runs automatically for files with no subtitles (if enabled) or via a "Find subtitles" button. Daily quota usage is shown.
+4. **Whisper:** runs when nothing else is found (if auto mode is on) or via a "Transcribe" button. Output is saved as `<name>.<lang>.whisper.srt` next to the media.
+
+Picker behaviour:
+- **"None" is always the first option.**
+- The choice is remembered per file (and optionally per folder). A default language preference list (e.g. `zh, en`) is used when nothing is remembered.
+- Any downloaded or Whisper track can be deleted from the picker.
+- **"Never auto-subtitle this"** can be set on a file or folder to stop automatic download and Whisper from running there again.
+- Subtitle offset (±) can be adjusted in the player and saved per file.
+
+### 5.7 `fix` — auto-repair unplayable media
+See §7.2.
+
+### 5.8 `fileops`
+- Rename, move, copy, delete, upload (chunked and resumable), new folder.
+- Delete moves files to `/media/<root>/.trash/` with original-path metadata, so they can be restored. Emptying trash is a separate, confirmed action.
+- Moves across filesystems are done as copy, verify size, then delete.
+- Conflicts prompt "Replace / Skip / Keep both", with "apply to all".
+- Long operations run as jobs with progress and cancel.
+- The index is updated immediately after each operation.
+
+### 5.9 `imgedit`
+- Crop (free or fixed aspect ratio), rotate 90°/free, flip, resize, brightness/contrast/saturation.
+- Live preview in the browser (canvas); the final render is done server-side with libvips at full resolution.
+- Save as a new copy (default) or overwrite (original goes to trash). EXIF is preserved.
+
+### 5.10 `meta`
+- Tags, rating (0–5), title, description, stored in SQLite.
+- Optional write-out to XMP sidecars (`file.ext.xmp`) for portability.
+- Bulk-editing tags on a multi-selection.
+
+## 6. UI
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ ← → ↑  Media > Photos > 2025 > Japan    🔊 [🔍 search…    ]  │
+├────────────┬─────────────────────────────────────┬───────────┤
+│ 📁 Media   │ [▦ thumbs][≡ details]  size ━━●━━━   │ Preview   │
+│  📁 Photos │ ┌────┐┌────┐┌────┐┌────┐┌────┐       │ ┌───────┐ │
+│  📁 Videos │ │ 🖼 ││ ▶  ││ 🖼 ││ ▶  ││ 🖼 │       │ │       │ │
+│  📁 Movies │ └────┘└────┘└────┘└────┘└────┘       │ └───────┘ │
+│ ⭐ Tagged  │                                      │ name, res │
+│ 🗑 Trash   │                                      │ tags, subs│
+└────────────┴─────────────────────────────────────┴───────────┘
+```
+
+- **Navigation:** folder tree, breadcrumb (click to jump, or type a path), back/forward/up, keyboard shortcuts.
+- **Views:** a thumbnail grid with a size slider (small → extra large, like Windows), and a details list (name, type, size, date, resolution, duration). Sort by any column.
+- **Virtualised rendering** so folders with 10k+ items stay smooth.
+- **Selection:** click, Ctrl+click, Shift+click, rubber-band drag, Ctrl+A.
+- **Context menu:** Open, Play, Open folder, Rename (F2), Copy/Cut/Paste, Delete (Del), Edit image, Tags, Find subtitles, Transcribe, Make browser-compatible, Properties.
+- **Drag-and-drop** to move (Ctrl to copy). Drag files in from the desktop to upload.
+- **Image viewer:** full screen, arrow keys for previous/next, zoom/pan, slideshow.
+- **Player:** custom controls, quality picker, audio-track picker, subtitle picker (None first), subtitle offset, playback speed, picture-in-picture, keyboard shortcuts, resume position remembered per file.
+- **Settings page:** media roots, hover sound/delay, transcode limits, OpenSubtitles key, Whisper mode and time window, auto-fix mode, users, and a hardware health check (shows VAAPI status).
+- Responsive layout: on phones the tree and preview collapse into drawers, and long-press opens the context menu.
+
+## 7. Error handling
+
+### 7.1 General
+- **Unreadable or corrupt files:** shown with a ⚠ tile and the reason. Indexing and other jobs continue.
+- **Hardware unavailable or failing:** falls back to software encoding at reduced resolution. The health check shows the problem (e.g. `/dev/dri` not passed through, wrong driver).
+- **External services (OpenSubtitles, Whisper):** missing key, rate-limit or downtime disables that feature with a visible reason. Playback never depends on them.
+- **Changes made while the app was off:** reconciled at startup by comparing size and mtime.
+- **Database:** SQLite in WAL mode with periodic backup to `/data/backup/`. If the DB is lost, everything except tags and metadata can be rebuilt by re-indexing; XMP sidecars restore metadata when enabled.
+
+### 7.2 Auto-fix for media browsers can't play
+Some files play in VLC but not in a browser: odd codecs (MPEG-2, VC-1, MPEG-4 ASP/XviD, WMV, AV1 on older devices, 10-bit H.264), broken timestamps, a missing index, or variable frame rate problems.
+
+**Detection**
+- At index time, ffprobe classifies each video as **compatible**, **remux-fixable** or **needs re-encode**, using a codec/container compatibility table.
+- At play time, if the browser player raises a decode or media error, or playback stalls, the server is told, retries automatically with the next strategy, and marks the file for fixing.
+
+**Fix ladder** (each step is tried only if the previous one fails)
+1. **Remux repair** (seconds, lossless): `-c copy` with `-fflags +genpts`, `-avoid_negative_ts make_zero` and `-movflags +faststart`. Fixes broken timestamps and indexes.
+2. **Audio fix:** copy the video, convert the audio to AAC stereo (plus keep a 5.1 AAC track if the source is multichannel).
+3. **Full re-encode** to the most reliable browser format: **MP4, H.264 High profile, 8-bit yuv420p, AAC**, with faststart. Hardware encoded with VAAPI on the N95, using a constant-quality setting. Resolution is kept (4K stays 4K). HDR is tone-mapped to SDR. Subtitles are copied out as sidecar files.
+4. **Software fallback** (libx264, `veryfast`) if hardware decode of the source codec is not supported.
+
+**Modes** (setting): `off` / `on demand` (default: right-click → "Make browser-compatible", or a prompt when playback fails) / `automatic` (queue a fix for every file classified as needing one).
+
+**Where results go** (setting):
+- **Cache (default):** `/data/converted/<hash>.mp4`. The original is untouched, and the converted copy is used transparently for playback.
+- **Next to original:** `<name>.browser.mp4` in the same folder. Visible to Jellyfin/Emby too.
+- **Replace original:** the converted file takes the original name (with `.mp4`), and the original goes to `.trash`.
+
+Until a fix finishes, playback uses live HLS transcoding (§5.5 step 4) so the file can still be watched immediately. Fix jobs are verified (ffprobe plus a short decode test) before being used. A failed fix keeps the original and reports the ffmpeg error.
+
+## 8. Configuration
+
+All settings come from `docker-compose.yml` environment variables or the settings page (the settings page overrides env and is stored in the DB).
+
+```yaml
+services:
+  app:
+    build: .                       # built locally from this repo
+    ports: ["8750:8750"]
+    devices: ["/dev/dri:/dev/dri"]
+    group_add: ["render"]          # or the numeric render group id
+    volumes:
+      - /srv/media:/media
+      - ./data:/data
+    environment:
+      ME_PORT: 8750
+      ME_MEDIA_ROOTS: /media
+      ME_THUMB_WORKERS: 2
+      ME_MAX_TRANSCODES: 2
+      ME_FIX_MODE: on-demand       # off | on-demand | automatic
+      ME_FIX_OUTPUT: cache         # cache | beside | replace
+      ME_OPENSUBTITLES_API_KEY: ""
+      ME_WHISPER_URL: http://whisper:8080
+      ME_WHISPER_MODE: manual      # off | manual | auto
+      ME_WHISPER_WINDOW: "01:00-07:00"
+  whisper:                          # optional: remove this block to disable
+    build: ./whisper               # whisper.cpp + OpenVINO, built locally
+    devices: ["/dev/dri:/dev/dri"]
+    volumes: ["./data/models:/models"]
+```
+
+## 9. Security
+
+- Login required (users stored in SQLite, bcrypt passwords). The first run asks for an admin account to be created.
+- All file paths are resolved and checked against the configured media roots (no `..` traversal, no following symlinks outside the roots).
+- Session cookies are HttpOnly, SameSite=Strict, with CSRF protection on mutating requests.
+- The app is designed for a LAN. For remote access, put it behind the user's reverse proxy with HTTPS.
+
+## 10. Testing
+
+- **Unit (Go):** subtitle parsers and converters, item-folder detection, compatibility classification, fix-ladder selection, path safety, search query building, conflict handling.
+- **Integration:** a fixture library (small mp4, mkv, ts, mp3, wav, deliberately broken or odd-codec files, and srt/ass/vtt/sup/idx subtitles) run through index → thumbs → stream → fix.
+- **UI (Playwright):** browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, image edit save.
+- **Hardware smoke test** (run on the N95): VAAPI decode and encode of a 4K HEVC 10-bit clip, tone mapping, and measured transcode speed (target ≥ 1× real time for a 4K → 4K H.264 transcode).
+
+## 11. Build phases
+
+Each phase ends with something usable.
+
+1. **Browse:** Compose setup, indexer and watcher, Explorer UI (tree, breadcrumb, grid, details view), folder.jpg tiles, generated thumbnails, cover hover with the sound toggle, image viewer.
+2. **Play:** player; direct play, remux and VAAPI transcode; mp4, mkv, ts, mp3 and wav; resume position; auto-fix (§7.2).
+3. **Search:** FTS5 search and filters.
+4. **Subtitles:** sidecar and embedded subtitles in all formats, picker with None, then OpenSubtitles, then Whisper.
+5. **Edit:** file operations with trash, image edits, tags and metadata.
+
+## 12. Open questions
+
+- None blocking. The app name, the default subtitle language list and the default fix mode can be changed at any time in settings.
