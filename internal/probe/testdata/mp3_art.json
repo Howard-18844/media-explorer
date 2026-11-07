@@ -1,0 +1,1 @@
+{"streams":[{"index":0,"codec_name":"mp3","codec_type":"audio","disposition":{"default":0,"attached_pic":0}},{"index":1,"codec_name":"mjpeg","codec_type":"video","width":600,"height":600,"disposition":{"default":0,"attached_pic":1}}],"format":{"filename":"a.mp3","nb_streams":2,"format_name":"mp3","duration":"215.432000"}}
