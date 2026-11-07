@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -144,6 +145,7 @@ func TestScan_Unchanged_NoNewJobs(t *testing.T) {
 	e := setup(t)
 	e.write(t, "a/x.mp4", "x")
 	e.scan(t)
+	e.d.Exec(`UPDATE files SET probed_mtime=mtime`) // as if the probe job had run
 	e.d.Exec(`DELETE FROM jobs`)
 	e.scan(t)
 	if n := e.probeJobs(t); n != 0 {
@@ -413,5 +415,64 @@ func TestProbeHandler_CanceledNotPersisted(t *testing.T) {
 	e.d.QueryRow(`SELECT probed_mtime, width FROM files WHERE id=?`, row.ID).Scan(&pm, &w)
 	if pm.Valid || w.Valid {
 		t.Fatal("canceled probe was persisted")
+	}
+}
+
+func TestScan_CaseSensitiveSiblingDelete(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("needs a case-sensitive filesystem")
+	}
+	e := setup(t)
+	e.write(t, "Foo/x.jpg", "x")
+	e.write(t, "foo/y.jpg", "x")
+	e.scan(t)
+	id := e.rel(t, "foo/y.jpg").ID
+	if err := os.RemoveAll(filepath.Join(e.dir, "Foo")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	if got := e.rel(t, "foo/y.jpg").ID; got != id {
+		t.Fatalf("foo/y.jpg id changed %d -> %d", id, got)
+	}
+	if _, err := e.sc.Store.Lookup("media", "Foo/x.jpg"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("Foo/x.jpg should be gone: %v", err)
+	}
+}
+
+func TestScan_UnprobedRowGetsEnqueued(t *testing.T) {
+	e := setup(t)
+	e.write(t, "x.mp4", "x")
+	e.scan(t)
+	e.d.Exec(`DELETE FROM jobs`)
+	if n := e.count(t, `SELECT count(*) FROM files WHERE probed_mtime IS NULL`); n != 1 {
+		t.Fatalf("setup: %d", n)
+	}
+	e.scan(t)
+	if n := e.probeJobs(t); n != 1 {
+		t.Fatalf("jobs = %d", n)
+	}
+}
+
+func TestScan_ScanDirOnVanishedDir(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/b/x.jpg", "x")
+	e.scan(t)
+	if err := os.RemoveAll(filepath.Join(e.dir, "a", "b")); err != nil {
+		t.Fatal(err)
+	}
+	ch, unsub := e.bus.Subscribe()
+	defer unsub()
+	if err := e.sc.ScanDir(context.Background(), e.root, "a/b", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"a/b", "a/b/x.jpg"} {
+		if _, err := e.sc.Store.Lookup("media", rel); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("%s should be gone: %v", rel, err)
+		}
+	}
+	e.rel(t, "a")
+	got := drain(ch)
+	if len(got) != 1 || got[0].Type != "dir" || got[0].Data != "media/a" {
+		t.Fatalf("events %v", got)
 	}
 }

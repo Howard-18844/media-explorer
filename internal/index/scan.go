@@ -64,10 +64,6 @@ func joinRel(parent, name string) string {
 	return parent + "/" + name
 }
 
-func likeEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
 func eventData(root config.Root, rel string) string {
 	if rel == "" {
 		return root.Name
@@ -102,11 +98,22 @@ func (s *Scanner) loadKnown(root, parentRel string) (map[string]*known, error) {
 	return out, rows.Err()
 }
 
-// deleteSubtree removes the row for rel and every descendant.
-func deleteSubtree(tx *sql.Tx, root, rel string) error {
-	_, err := tx.Exec(`DELETE FROM files WHERE root=? AND (rel=? OR rel LIKE ? ESCAPE '\')`,
-		root, rel, likeEscape(rel)+"/%")
+// deleteEntry removes the row for rel and, for a directory, every descendant.
+// Descendants are matched with a byte-wise range ('/' is followed by '0'), which
+// is case-sensitive, needs no escaping and can use the UNIQUE(root,rel) index.
+func deleteEntry(tx *sql.Tx, root, rel string, isDir bool) error {
+	if !isDir {
+		_, err := tx.Exec(`DELETE FROM files WHERE root=? AND rel=?`, root, rel)
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM files WHERE root=? AND (rel=? OR (rel >= ? AND rel < ?))`,
+		root, rel, rel+"/", rel+"0")
 	return err
+}
+
+type deletion struct {
+	rel   string
+	isDir bool
 }
 
 // ScanDir indexes the immediate children of rel (descending into
@@ -138,7 +145,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	var work []pending
 	var subdirs []string
 	dirChanged := false
-	var deletes []string // rels whose subtree must go
+	var deletes []deletion // rels whose subtree must go
 	var probeIDs []int64
 
 	for _, ent := range entries {
@@ -177,7 +184,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		old := existing[name]
 		if old != nil && old.IsDir != isDir {
 			// Type flipped (dir <-> file): drop the old subtree, insert fresh.
-			deletes = append(deletes, childRel)
+			deletes = append(deletes, deletion{childRel, true})
 			dirChanged = true
 			old = nil
 		}
@@ -188,7 +195,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 			p.probe = isMedia(p.kind)
 		case old.Size == p.size && old.MTime == p.mtime:
 			// Unchanged: leave the row alone.
-			if isMedia(p.kind) && old.Broken != "" && (!old.probedMTime.Valid || old.probedMTime.Int64 != p.mtime) {
+			if isMedia(p.kind) && (!old.probedMTime.Valid || (old.Broken != "" && old.probedMTime.Int64 != p.mtime)) {
 				probeIDs = append(probeIDs, old.ID)
 			}
 			continue
@@ -202,10 +209,14 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	}
 	for name, k := range existing {
 		if !seen[name] {
-			deletes = append(deletes, k.Rel)
+			deletes = append(deletes, deletion{k.Rel, k.IsDir})
 			dirChanged = true
 		}
 	}
+	if err := s.enqueueProbes(probeIDs); err != nil {
+		return err
+	}
+
 	// Writes, in transactions of at most batchSize rows.
 	for i := 0; i < len(deletes); i += batchSize {
 		if err := ctx.Err(); err != nil {
@@ -214,7 +225,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		end := min(i+batchSize, len(deletes))
 		if err := s.inTx(func(tx *sql.Tx) error {
 			for _, d := range deletes[i:end] {
-				if err := deleteSubtree(tx, root.Name, d); err != nil {
+				if err := deleteEntry(tx, root.Name, d.rel, d.isDir); err != nil {
 					return err
 				}
 			}
@@ -248,23 +259,19 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		}); err != nil {
 			return err
 		}
+		var batchProbe []int64
 		for j, p := range work[i:end] {
 			if p.changed {
 				dirChanged = true
 			}
 			if p.probe {
-				probeIDs = append(probeIDs, ids[j])
+				batchProbe = append(batchProbe, ids[j])
 			}
 		}
-	}
-	if s.Q != nil {
-		for _, id := range probeIDs {
-			if err := s.Q.Enqueue("probe", id, "", jobs.PrioBackground); err != nil {
-				return err
-			}
+		if err := s.enqueueProbes(batchProbe); err != nil {
+			return err
 		}
 	}
-
 	if rel != "" {
 		if err := s.updateItemFolder(root.Name, rel); err != nil {
 			return err
@@ -284,6 +291,18 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	return nil
 }
 
+func (s *Scanner) enqueueProbes(ids []int64) error {
+	if s.Q == nil {
+		return nil
+	}
+	for _, id := range ids {
+		if err := s.Q.Enqueue("probe", id, "", jobs.PrioBackground); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Scanner) inTx(fn func(tx *sql.Tx) error) error {
 	tx, err := s.Store.DB.Begin()
 	if err != nil {
@@ -298,7 +317,7 @@ func (s *Scanner) inTx(fn func(tx *sql.Tx) error) error {
 
 // removeVanishedDir handles a rescan of a directory that no longer exists.
 func (s *Scanner) removeVanishedDir(root config.Root, rel string) error {
-	if err := s.inTx(func(tx *sql.Tx) error { return deleteSubtree(tx, root.Name, rel) }); err != nil {
+	if err := s.inTx(func(tx *sql.Tx) error { return deleteEntry(tx, root.Name, rel, true) }); err != nil {
 		return err
 	}
 	if s.Bus != nil {
