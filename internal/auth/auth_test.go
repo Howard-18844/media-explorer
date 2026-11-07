@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -304,10 +305,9 @@ func TestCSRFLookup(t *testing.T) {
 }
 
 func TestCookieAttributes(t *testing.T) {
-	s, _, _ := newSvc(t)
 	get := func(r *http.Request) *http.Cookie {
 		w := httptest.NewRecorder()
-		s.SetCookie(w, r, "tok")
+		SetCookie(w, r, "tok")
 		cs := w.Result().Cookies()
 		if len(cs) != 1 {
 			t.Fatalf("cookies: %d", len(cs))
@@ -334,5 +334,63 @@ func TestCookieAttributes(t *testing.T) {
 	cc := w.Result().Cookies()[0]
 	if cc.Name != "me_session" || cc.MaxAge >= 0 || !cc.HttpOnly {
 		t.Fatalf("clear: %+v", cc)
+	}
+}
+
+func TestLogin_ParallelBurstCappedAt5(t *testing.T) {
+	s, _, _ := newSvc(t)
+	setup(t, s)
+	var bad, thr, other int32
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, _, err := s.Login("admin", "wrongwrong", "5.5.5.5")
+			switch {
+			case errors.Is(err, ErrBadCredentials):
+				atomic.AddInt32(&bad, 1)
+			case errors.Is(err, ErrThrottled):
+				atomic.AddInt32(&thr, 1)
+			default:
+				atomic.AddInt32(&other, 1)
+			}
+		}()
+	}
+	wg.Wait()
+	if bad > 5 || bad+thr != 20 || other != 0 {
+		t.Fatalf("bad=%d throttled=%d other=%d", bad, thr, other)
+	}
+}
+
+func TestLogin_HugeUsernameNoKey(t *testing.T) {
+	s, _, _ := newSvc(t)
+	setup(t, s)
+	_, _, _, err := s.Login(strings.Repeat("x", 10*1024), "password123", "6.6.6.6")
+	if !errors.Is(err, ErrBadCredentials) {
+		t.Fatalf("got %v", err)
+	}
+	s.thMu.Lock()
+	defer s.thMu.Unlock()
+	for k := range s.failures {
+		if strings.HasPrefix(k, "u:") {
+			t.Fatalf("username key created: %q", k)
+		}
+	}
+	if len(s.failures["i:6.6.6.6"]) != 1 {
+		t.Fatal("ip not tracked")
+	}
+}
+
+func TestPassword_RunesAndBytes(t *testing.T) {
+	s, _, _ := newSvc(t)
+	if _, _, _, err := s.CreateFirstAdmin("a", string([]rune{0x65e5, 0x672c, 0x8a9e, 0x30d1})); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("4 runes: %v", err)
+	}
+	if _, _, _, err := s.CreateFirstAdmin("a", strings.Repeat("a", 73)); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("73 bytes: %v", err)
+	}
+	if _, _, _, err := s.CreateFirstAdmin("a", strings.Repeat("a", 72)); err != nil {
+		t.Fatalf("72 bytes: %v", err)
 	}
 }

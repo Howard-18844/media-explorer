@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -24,18 +25,19 @@ const (
 	SessionLifetime = 30 * 24 * time.Hour
 	DefaultCost     = 12
 
-	throttleWindow = time.Minute
-	throttleMax    = 5
-	minPasswordLen = 8
-	maxPasswordLen = 72 // bcrypt limit, in bytes
-	maxUsernameLen = 64
+	throttleWindow  = time.Minute
+	throttleMax     = 5
+	minPasswordLen  = 8
+	maxPasswordLen  = 72 // bcrypt limit, in bytes
+	maxUsernameLen  = 64
+	maxThrottleKeys = 4096
 )
 
 var (
 	ErrBadCredentials = errors.New("auth: bad credentials")
 	ErrThrottled      = errors.New("auth: too many attempts")
 	ErrSetupDone      = errors.New("auth: setup already done")
-	ErrWeakPassword   = errors.New("auth: password must be 8-72 bytes")
+	ErrWeakPassword   = errors.New("auth: password must be 8+ characters, at most 72 bytes")
 	ErrBadUsername    = errors.New("auth: username must be 1-64 characters")
 	ErrNoSession      = errors.New("auth: no such session")
 )
@@ -91,7 +93,7 @@ func normUsername(u string) (string, error) {
 }
 
 func checkPassword(p string) error {
-	if len(p) < minPasswordLen || len(p) > maxPasswordLen {
+	if utf8.RuneCountInString(p) < minPasswordLen || len(p) > maxPasswordLen {
 		return ErrWeakPassword
 	}
 	return nil
@@ -185,9 +187,22 @@ func (s *Service) getDummy() []byte {
 }
 
 func (s *Service) Login(username, password, ip string) (token, csrf string, u User, err error) {
-	username = strings.TrimSpace(username)
-	ukey, ikey := "u:"+username, "i:"+ip
-	if s.throttled(ukey, ikey) {
+	ikey := "i:" + ip
+	name, nerr := normUsername(username)
+	if nerr != nil {
+		// Invalid username: never becomes a map key; counts against the ip only.
+		if s.reserve("", ikey) {
+			return "", "", User{}, ErrThrottled
+		}
+		bcrypt.CompareHashAndPassword(s.getDummy(), []byte(password))
+		return "", "", User{}, ErrBadCredentials
+	}
+	username = name
+	sum := sha256.Sum256([]byte(username))
+	ukey := "u:" + hex.EncodeToString(sum[:])
+	// Reserve the attempt atomically BEFORE the slow bcrypt compare so a
+	// parallel burst cannot exceed the limit.
+	if s.reserve(ukey, ikey) {
 		return "", "", User{}, ErrThrottled
 	}
 
@@ -201,13 +216,11 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 	switch {
 	case errors.Is(qerr, sql.ErrNoRows):
 		bcrypt.CompareHashAndPassword(s.getDummy(), []byte(password))
-		s.recordFailure(ukey, ikey)
 		return "", "", User{}, ErrBadCredentials
 	case qerr != nil:
 		return "", "", User{}, qerr
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		s.recordFailure(ukey, ikey)
 		return "", "", User{}, ErrBadCredentials
 	}
 
@@ -243,33 +256,36 @@ func (s *Service) pruned(key string, now time.Time) []time.Time {
 	return list
 }
 
-func (s *Service) throttled(keys ...string) bool {
-	s.thMu.Lock()
-	defer s.thMu.Unlock()
-	now := s.now()
-	for _, k := range keys {
-		if len(s.pruned(k, now)) >= throttleMax {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Service) recordFailure(keys ...string) {
+// reserve atomically checks the limit and, if not exceeded, records an attempt
+// against both keys. It returns true when the caller is throttled. An empty
+// ukey is skipped. New username keys are refused once the map is at its hard
+// cap (ip keys are always tracked).
+func (s *Service) reserve(ukey, ikey string) (throttled bool) {
 	s.thMu.Lock()
 	defer s.thMu.Unlock()
 	if s.failures == nil {
 		s.failures = map[string][]time.Time{}
 	}
 	now := s.now()
-	if len(s.failures) > 4096 { // bound memory under scanning
+	if len(s.failures) > maxThrottleKeys { // sweep entries that left the window
 		for k := range s.failures {
 			s.pruned(k, now)
 		}
 	}
-	for _, k := range keys {
-		s.failures[k] = append(s.pruned(k, now), now)
+	if len(s.pruned(ikey, now)) >= throttleMax {
+		return true
 	}
+	if ukey != "" && len(s.pruned(ukey, now)) >= throttleMax {
+		return true
+	}
+	s.failures[ikey] = append(s.failures[ikey], now)
+	if ukey != "" {
+		_, exists := s.failures[ukey]
+		if exists || len(s.failures) < maxThrottleKeys {
+			s.failures[ukey] = append(s.failures[ukey], now)
+		}
+	}
+	return false
 }
 
 func (s *Service) clearFailures(key string) {
@@ -320,7 +336,7 @@ func isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-func (s *Service) SetCookie(w http.ResponseWriter, r *http.Request, token string) {
+func SetCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     CookieName,
 		Value:    token,
