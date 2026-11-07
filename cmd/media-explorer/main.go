@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -55,6 +56,8 @@ func main() {
 
 // run wires every package together and serves on ln until ctx is canceled.
 func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	dataDir, err := filepath.Abs(cfg.DataDir)
 	if err != nil {
 		return fmt.Errorf("data dir: %w", err)
@@ -91,48 +94,72 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	q.Start(ctx)
 
 	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden}
+	var wg sync.WaitGroup
+	wg.Add(3)
 	go func() {
+		defer wg.Done()
 		if err := scanner.ScanAll(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("initial scan failed", "err", err)
 		}
 	}()
-	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, nil)
+	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	go func() {
+		defer wg.Done()
 		if err := watcher.Run(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("watcher stopped", "err", err)
 		}
 	}()
 
-	go backupLoop(ctx, database, backupDir)
+	go func() { defer wg.Done(); backupLoop(ctx, database, backupDir) }()
 
 	handler := api.New(api.Deps{
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Health: func() map[string]any {
-			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watcher.Degraded()}
+			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded())}
 		},
 	})
 	// No WriteTimeout: SSE and large file streams must not be cut off.
-	// BaseContext makes in-flight requests (notably SSE streams) end on
-	// shutdown, so Shutdown does not wait on them.
-	srv := &http.Server{Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
+	// BaseContext ends SSE streams promptly on shutdown. In-flight downloads
+	// (ServeContent ignores ctx) continue until the Shutdown deadline, after
+	// which srv.Close cuts them. No WriteTimeout: SSE and large streams.
+	srv := &http.Server{Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx },
+		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 
+	var result error
 	select {
 	case err := <-serveErr:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+		if !errors.Is(err, http.ErrServerClosed) {
+			result = err
 		}
-		return err
 	case <-ctx.Done():
 	}
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutCancel()
 	if err := srv.Shutdown(shutCtx); err != nil {
 		slog.Warn("shutdown", "err", err)
-		srv.Close() // SSE streams may hold connections open
+		srv.Close()
 	}
-	return nil
+	// Stop background work and wait for it before the db closes (deferred).
+	cancel()
+	drained := make(chan struct{})
+	go func() { wg.Wait(); close(drained) }()
+	select {
+	case <-drained:
+	case <-shutCtx.Done():
+		slog.Warn("background goroutines did not stop in time")
+	}
+	return result
+}
+
+// watchState exposes only "" or "limited" publicly; the reason may contain
+// filesystem paths and is logged instead.
+func watchState(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return "limited"
 }
 
 // backupLoop snapshots the database about a minute after start, then daily.

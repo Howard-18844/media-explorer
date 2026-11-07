@@ -59,6 +59,9 @@ func TestRun_Smoke(t *testing.T) {
 	if _, ok := health["vaapi"].(bool); !ok {
 		t.Fatalf("vaapi missing: %v", health)
 	}
+	if w, _ := health["watch"].(string); w != "" && w != "limited" {
+		t.Fatalf("watch leaks detail: %v", health)
+	}
 	if len(health) != 4 {
 		t.Fatalf("health leaks fields: %v", health)
 	}

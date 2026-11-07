@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -96,8 +97,38 @@ func (s *server) file(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	f, err := os.Open(abs)
+	// Open inside the evaluated root so a symlink swapped in after the
+	// pathsafe check cannot escape it.
+	evalRoot, err := filepath.EvalSymlinks(root.Path)
 	if err != nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	rootFS, err := os.OpenRoot(evalRoot)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	defer rootFS.Close()
+	// Open the symlink-resolved path relative to the root: in-root symlinks
+	// (even absolute ones, which os.Root alone rejects) keep working, while a
+	// symlink swapped in after this point still cannot escape the root.
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	relOS, err := filepath.Rel(evalRoot, resolved)
+	if err != nil {
+		writeErr(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	f, err := rootFS.Open(relOS)
+	if err != nil {
+		if strings.Contains(err.Error(), "escapes") {
+			writeErr(w, http.StatusForbidden, "forbidden")
+			return
+		}
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -118,30 +149,40 @@ func (s *server) file(w http.ResponseWriter, r *http.Request) {
 // serveVariant serves a cached image variant, or queues it and answers 202.
 func (s *server) serveVariant(w http.ResponseWriter, r *http.Request, f index.FileRow, v thumbs.Variant) {
 	if s.Gen.Exists(f, v) {
-		key := thumbs.Key(f.Root, f.Rel, f.Size, f.MTime)
-		h := w.Header()
-		h.Set("Content-Type", "image/webp")
-		h.Set("ETag", `"`+key+"_"+string(v)+`"`)
-		if k := r.URL.Query().Get("k"); k != "" && k == key[:8] {
-			h.Set("Cache-Control", immutableCache)
-		} else {
-			h.Set("Cache-Control", "no-cache")
-		}
+		// Open and Stat first: headers (especially immutable) are only set
+		// once we know the body will be served.
 		file, err := os.Open(s.Gen.Path(f, v))
-		if err != nil {
-			writeErr(w, http.StatusNotFound, "not found")
-			return
-		}
-		defer file.Close()
-		st, err := file.Stat()
-		if err != nil {
+		switch {
+		case err == nil:
+			defer file.Close()
+			st, serr := file.Stat()
+			if serr != nil {
+				w.Header().Set("Cache-Control", "no-store")
+				writeErr(w, http.StatusInternalServerError, "internal error")
+				return
+			}
+			if !st.IsDir() {
+				key := thumbs.Key(f.Root, f.Rel, f.Size, f.MTime)
+				h := w.Header()
+				h.Set("Content-Type", "image/webp")
+				h.Set("ETag", `"`+key+"_"+string(v)+`"`)
+				if k := r.URL.Query().Get("k"); k != "" && k == key[:8] {
+					h.Set("Cache-Control", immutableCache)
+				} else {
+					h.Set("Cache-Control", "no-cache")
+				}
+				http.ServeContent(w, r, "", st.ModTime(), file)
+				return
+			}
+		case !errors.Is(err, os.ErrNotExist):
+			w.Header().Set("Cache-Control", "no-store")
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
-		http.ServeContent(w, r, "", st.ModTime(), file)
-		return
+		// vanished between Exists and Open: regenerate
 	}
 	if s.Gen.Failed(f, v) {
+		w.Header().Set("Cache-Control", "no-store")
 		writeErr(w, http.StatusNotFound, "thumbnail unavailable")
 		return
 	}

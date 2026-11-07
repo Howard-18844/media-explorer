@@ -367,3 +367,35 @@ func TestHealth_NoAuth(t *testing.T) {
 		t.Fatalf("%v", out)
 	}
 }
+
+func TestThumb_VanishedFileNoImmutableOnError(t *testing.T) {
+	e := newEnv(t)
+	id := e.add("a.jpg", "image", 10, 5, false, "")
+	// A directory at the cache path passes Exists but cannot be served,
+	// like a file vanishing between Exists and Open.
+	p := e.gen.Path(e.row(id), thumbs.V256)
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	key := thumbs.Key("media", "a.jpg", 10, 5)
+	r := e.get(e.login(), fmt.Sprintf("/api/thumb/%d?v=256&k=%s", id, key[:8]))
+	r.Body.Close()
+	if r.StatusCode != 202 || strings.Contains(r.Header.Get("Cache-Control"), "immutable") || r.Header.Get("ETag") != "" {
+		t.Fatalf("%d %v", r.StatusCode, r.Header)
+	}
+}
+
+func TestFile_SymlinkInsideRootWorks(t *testing.T) {
+	e := newEnv(t)
+	e.writeFile("real/a.txt", []byte("hello"))
+	if err := os.Symlink(filepath.Join(e.media, "real"), filepath.Join(e.media, "alias")); err != nil {
+		t.Skip("symlink unsupported:", err)
+	}
+	id := e.add("alias/a.txt", "other", 5, 1, false, "")
+	r := e.get(e.login(), fmt.Sprintf("/api/file/%d", id))
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != 200 || string(b) != "hello" {
+		t.Fatalf("%d %q", r.StatusCode, b)
+	}
+}
