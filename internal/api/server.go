@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/events"
@@ -29,14 +30,17 @@ type Deps struct {
 	Version string
 }
 
-type server struct{ Deps }
+type server struct {
+	Deps
+	hb time.Duration // SSE heartbeat interval
+}
 
 const maxBody = 1 << 20
 
 // New builds the API handler. Public: GET/POST /api/setup, POST /api/login,
 // GET /api/health. Everything else under /api/ requires a session.
 func New(d Deps) http.Handler {
-	s := &server{d}
+	s := &server{Deps: d, hb: 25 * time.Second}
 	top := http.NewServeMux()
 	top.HandleFunc("GET /api/setup", s.getSetup)
 	top.HandleFunc("POST /api/setup", s.postSetup)

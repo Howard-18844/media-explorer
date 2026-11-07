@@ -30,12 +30,14 @@ import (
 )
 
 type env struct {
-	t    *testing.T
-	db   *sql.DB
-	srv  *httptest.Server
-	gen  *thumbs.Gen
-	q    *jobs.Queue
-	auth *auth.Service
+	t     *testing.T
+	db    *sql.DB
+	srv   *httptest.Server
+	gen   *thumbs.Gen
+	q     *jobs.Queue
+	auth  *auth.Service
+	media string
+	bus   *events.Bus
 }
 
 func newEnv(t *testing.T) *env {
@@ -51,10 +53,14 @@ func newEnv(t *testing.T) *env {
 	gen := &thumbs.Gen{CacheDir: cache, Roots: roots, Store: index.Store{DB: d}}
 	q := jobs.New(d, 1)
 	a := &auth.Service{DB: d, Cost: bcrypt.MinCost}
-	h := New(Deps{Auth: a, Store: index.Store{DB: d}, Roots: roots, Gen: gen, Q: q, Bus: events.NewBus(), Version: "test"})
+	bus := events.NewBus()
+	h := New(Deps{Auth: a, Store: index.Store{DB: d}, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: "test",
+		Health: func() map[string]any {
+			return map[string]any{"ok": true, "version": "test", "vaapi": false, "watch": ""}
+		}})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &env{t: t, db: d, srv: srv, gen: gen, q: q, auth: a}
+	return &env{t: t, db: d, srv: srv, gen: gen, q: q, auth: a, media: media, bus: bus}
 }
 
 // add inserts a file row and returns its id.
