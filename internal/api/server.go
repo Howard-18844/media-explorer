@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"time"
@@ -28,6 +29,7 @@ type Deps struct {
 	Bus     *events.Bus
 	Health  func() map[string]any
 	Version string
+	UI      fs.FS // built web UI served at "/" (may be nil)
 }
 
 type server struct {
@@ -64,6 +66,7 @@ func New(d Deps) http.Handler {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
 	top.Handle("/api/", d.Auth.Middleware(in))
+	top.Handle("/", uiHandler(d.UI))
 	return top
 }
 

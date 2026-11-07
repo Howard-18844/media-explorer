@@ -1,0 +1,32 @@
+<script lang="ts">
+  import { api } from '../lib/api'
+  let { onDone }: { onDone: () => void } = $props()
+  let username = $state('')
+  let password = $state('')
+  let error = $state('')
+  let busy = $state(false)
+  async function submit(e: Event) {
+    e.preventDefault()
+    busy = true
+    error = ''
+    try {
+      await api.setup(username, password)
+      onDone()
+    } catch (err) {
+      error = (err as Error).message
+    } finally {
+      busy = false
+    }
+  }
+</script>
+
+<div class="center">
+  <form class="card" onsubmit={submit}>
+    <h1>Welcome to Media Explorer</h1>
+    <p style="margin:0;color:var(--muted)">Create the administrator account to get started.</p>
+    <label>Username <input bind:value={username} autocomplete="username" required /></label>
+    <label>Password <input type="password" bind:value={password} autocomplete="new-password" required /></label>
+    {#if error}<p class="err" role="alert">{error}</p>{/if}
+    <button class="primary" disabled={busy}>Create account</button>
+  </form>
+</div>

@@ -1,0 +1,56 @@
+:root {
+  --font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --accent: #0067c0;
+  --accent-fg: #fff;
+  --bg: #f3f3f3;
+  --surface: #fbfbfb;
+  --surface-2: #ffffff;
+  --text: #1b1b1b;
+  --muted: #5d5d5d;
+  --border: #e0e0e0;
+  --hover: rgba(0, 0, 0, 0.05);
+  --selected: rgba(0, 103, 192, 0.14);
+  --danger: #c42b1c;
+  --radius: 6px;
+  --radius-sm: 4px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #4cc2ff;
+    --accent-fg: #00253f;
+    --bg: #202020;
+    --surface: #272727;
+    --surface-2: #2d2d2d;
+    --text: #f3f3f3;
+    --muted: #a8a8a8;
+    --border: #3a3a3a;
+    --hover: rgba(255, 255, 255, 0.07);
+    --selected: rgba(76, 194, 255, 0.2);
+    --danger: #ff99a4;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { font-family: var(--font); font-size: 14px; background: var(--bg); color: var(--text); }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.4; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.iconbtn {
+  display: inline-grid; place-items: center; width: 32px; height: 32px;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
+}
+.iconbtn:hover:not(:disabled) { background: var(--hover); }
+.iconbtn[aria-pressed="true"] { background: var(--selected); }
+.iconbtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.card {
+  width: min(360px, calc(100vw - 32px)); padding: 28px; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 12px;
+}
+.card h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+.card label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.card input { padding: 7px 9px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); }
+.card button.primary { padding: 8px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: var(--radius-sm); font-weight: 600; }
+.err { color: var(--danger); font-size: 13px; margin: 0; }
+.center { height: 100%; display: grid; place-items: center; }

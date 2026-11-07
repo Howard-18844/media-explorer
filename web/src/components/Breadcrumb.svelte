@@ -1,0 +1,56 @@
+<script lang="ts">
+  let { path, error = $bindable(''), onGo }: { path: string; error?: string; onGo: (p: string) => void } = $props()
+  let editing = $state(false)
+  let text = $state('')
+  let input = $state<HTMLInputElement>()
+  const segs = $derived(
+    path.split('/').filter(Boolean).map((name, i, a) => ({ name, path: a.slice(0, i + 1).join('/') })),
+  )
+  function edit() {
+    text = path
+    editing = true
+    queueMicrotask(() => input?.select())
+  }
+  function key(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      onGo(text.trim().replace(/^\/+|\/+$/g, ''))
+    } else if (e.key === 'Escape') {
+      editing = false
+      error = ''
+    }
+  }
+  // A successful navigation (path change) closes the editor.
+  let last: string | undefined
+  $effect(() => {
+    if (last !== undefined && path !== last) editing = false
+    last = path
+  })
+</script>
+
+<div class="wrap">
+  {#if editing}
+    <input bind:this={input} bind:value={text} onkeydown={key} onblur={() => { editing = false; error = '' }}
+      class="edit" aria-label="Path" aria-invalid={error ? 'true' : 'false'} />
+  {:else}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="crumbs" onclick={(e) => { if (e.target === e.currentTarget) edit() }}>
+      {#each segs as s, i (s.path)}
+        {#if i > 0}<span class="sep">›</span>{/if}
+        <button class="seg" onclick={() => onGo(s.path)}>{s.name}</button>
+      {/each}
+    </div>
+  {/if}
+  {#if error}<div class="error" role="alert">{error}</div>{/if}
+</div>
+
+<style>
+  .wrap { position: relative; flex: 1; min-width: 0; }
+  .crumbs, .edit { width: 100%; height: 32px; padding: 0 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .crumbs { display: flex; align-items: center; gap: 2px; overflow: hidden; white-space: nowrap; cursor: text; }
+  .edit[aria-invalid="true"] { border-color: var(--danger); }
+  .seg { background: transparent; border: 0; padding: 2px 6px; border-radius: var(--radius-sm); }
+  .seg:hover { background: var(--hover); }
+  .sep { color: var(--muted); }
+  .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
+</style>

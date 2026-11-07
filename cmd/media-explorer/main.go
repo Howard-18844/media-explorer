@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,6 +28,7 @@ import (
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/thumbs"
+	"github.com/davidho/media-explorer/web"
 )
 
 // version is overridable via -ldflags "-X main.version=...".
@@ -112,7 +114,12 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 
 	go func() { defer wg.Done(); backupLoop(ctx, database, backupDir) }()
 
+	ui, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		return fmt.Errorf("ui fs: %w", err)
+	}
 	handler := api.New(api.Deps{
+		UI:   ui,
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded())}
