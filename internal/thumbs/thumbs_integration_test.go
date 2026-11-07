@@ -47,7 +47,10 @@ func TestIntegration_RealThumbs(t *testing.T) {
 			abs := filepath.Join(fx, c.rel)
 			st, err := os.Stat(abs)
 			if err != nil {
-				t.Skipf("fixture missing: %v", err)
+				if os.Getenv("ME_FIXTURES_OPTIONAL") == "1" {
+					t.Skipf("fixture missing: %v", err)
+				}
+				t.Fatalf("fixture missing (set ME_FIXTURES_OPTIONAL=1 to skip): %v", err)
 			}
 			f := index.FileRow{ID: 1, Root: "fx", Rel: c.rel, Name: c.rel, Kind: c.kind, Size: st.Size(), MTime: st.ModTime().UnixMilli()}
 			if c.kind == media.KindVideo {
@@ -60,6 +63,10 @@ func TestIntegration_RealThumbs(t *testing.T) {
 			out, err := r.Run(context.Background(), "vipsheader", "-a", g.Path(f, c.v))
 			if err != nil {
 				t.Fatalf("vipsheader: %v", err)
+			}
+			ld, err := r.Run(context.Background(), "vipsheader", "-f", "vips-loader", g.Path(f, c.v))
+			if err != nil || !strings.Contains(string(ld), "webpload") {
+				t.Fatalf("loader %q err %v, want webpload", ld, err)
 			}
 			w, h := dim(string(out), "width"), dim(string(out), "height")
 			if c.width > 0 {

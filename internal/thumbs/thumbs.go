@@ -55,7 +55,7 @@ func Key(root, rel string, size, mtime int64) string {
 }
 
 // Gen generates thumbnails into CacheDir. Roots resolves a row to its file on
-// disk (Handler's roots argument is used for jobs; Generate uses Gen.Roots).
+// disk (used by both Generate and Handler).
 type Gen struct {
 	R        execx.Runner
 	Store    index.Store
@@ -67,7 +67,13 @@ type Gen struct {
 
 func (g *Gen) base(f index.FileRow, v Variant, ext string) string {
 	k := Key(f.Root, f.Rel, f.Size, f.MTime)
-	return filepath.Join(g.CacheDir, k[:2], k+"_"+string(v)+ext)
+	// Always absolute: vipsthumbnail resolves a relative -o against the
+	// input image's directory, which would write into the media library.
+	cache := g.CacheDir
+	if abs, err := filepath.Abs(cache); err == nil {
+		cache = abs
+	}
+	return filepath.Join(cache, k[:2], k+"_"+string(v)+ext)
 }
 
 // Path is where variant v of f lives: <cache>/<key[:2]>/<key>_<v>.webp.
@@ -180,9 +186,9 @@ func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs stri
 		err = g.sprite(ctx, f, abs, dir, tmp)
 	case v == Art256 || v == Art512:
 		_, err = g.R.Run(ctx, "ffmpeg", "-v", "error", "-i", abs, "-map", "0:v:0", "-frames:v", "1",
-			"-vf", scaleExpr(size(v)), "-y", tmp)
+			"-vf", scaleExpr(size(v)), "-c:v", "libwebp", "-quality", "80", "-y", tmp)
 	case f.Kind == media.KindVideo:
-		err = g.ffmpeg(ctx, seekFor(f, 0.10), abs, scaleExpr(size(v)), tmp)
+		err = g.ffmpeg(ctx, seekFor(f, 0.10), abs, scaleExpr(size(v)), webpOut, tmp)
 	default:
 		err = g.image(ctx, f, abs, size(v), tmp)
 	}
@@ -195,6 +201,9 @@ func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs stri
 	_ = os.Remove(g.failPath(f, v))
 	return nil
 }
+
+// webpOut selects the still-image libwebp encoder (not libwebp_anim) at Q80.
+var webpOut = []string{"-c:v", "libwebp", "-quality", "80"}
 
 func scaleExpr(n int) string {
 	return fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", n, n)
@@ -236,13 +245,15 @@ func (g *Gen) image(ctx context.Context, f index.FileRow, abs string, n int, tmp
 
 // ffmpeg grabs one frame at ss, trying VAAPI first when enabled and retrying
 // once in software if that fails (unless the context was canceled).
-func (g *Gen) ffmpeg(ctx context.Context, ss, in, vf, out string) error {
+func (g *Gen) ffmpeg(ctx context.Context, ss, in, vf string, outArgs []string, out string) error {
 	args := func(hw bool) []string {
 		a := []string{"-v", "error"}
 		if hw {
 			a = append(a, "-hwaccel", "vaapi", "-hwaccel_device", vaapiDevice)
 		}
-		return append(a, "-ss", ss, "-i", in, "-frames:v", "1", "-vf", vf, "-y", out)
+		a = append(a, "-ss", ss, "-i", in, "-frames:v", "1", "-vf", vf)
+		a = append(a, outArgs...)
+		return append(a, "-y", out)
 	}
 	if g.VAAPI {
 		_, err := g.R.Run(ctx, "ffmpeg", args(true)...)
@@ -274,7 +285,7 @@ func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string)
 	for i := range frames {
 		frames[i] = filepath.Join(work, fmt.Sprintf("f%d.tmp.png", i))
 		ss := fmt.Sprintf("%.3f", float64(f.DurationMs)/1000*(0.05+0.10*float64(i)))
-		if err := g.ffmpeg(ctx, ss, abs, "scale=256:-2", frames[i]); err != nil {
+		if err := g.ffmpeg(ctx, ss, abs, "scale=256:-2", nil, frames[i]); err != nil {
 			return err
 		}
 	}
@@ -313,7 +324,7 @@ func EnqueueFor(q *jobs.Queue, f index.FileRow) error {
 }
 
 // Handler returns the queue handler for "thumb" jobs (Job.Arg = variant).
-func Handler(g *Gen, roots pathsafe.Roots) jobs.Handler {
+func Handler(g *Gen) jobs.Handler {
 	return func(ctx context.Context, j jobs.Job) error {
 		v := Variant(j.Arg)
 		row, err := g.Store.Get(j.TargetID)
@@ -330,11 +341,11 @@ func Handler(g *Gen, roots pathsafe.Roots) jobs.Handler {
 			if g.Failed(row, v) {
 				return nil
 			}
-			root, _, err := roots.Split(row.Root)
+			root, _, err := g.Roots.Split(row.Root)
 			if err != nil {
 				return err
 			}
-			abs, err := roots.Abs(root, row.Rel)
+			abs, err := g.Roots.Abs(root, row.Rel)
 			if err != nil {
 				return err
 			}

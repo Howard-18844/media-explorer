@@ -117,6 +117,24 @@ func TestGenerate_ImageArgs(t *testing.T) {
 	}
 }
 
+func TestGenerate_RelativeCacheDirBecomesAbsolute(t *testing.T) {
+	e := setup(t, nil)
+	wd, _ := os.Getwd()
+	rel, err := filepath.Rel(wd, e.g.CacheDir)
+	if err != nil {
+		t.Skip("no relative path to temp dir")
+	}
+	e.g.CacheDir = rel
+	if err := e.g.Generate(context.Background(), row("p.jpg", media.KindImage), "256"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()[0]
+	o := c[len(c)-1]
+	if !filepath.IsAbs(strings.TrimSuffix(o, "[Q=80]")) {
+		t.Fatalf("-o not absolute: %q", o)
+	}
+}
+
 func TestGenerate_VideoSeeksTenPercent(t *testing.T) {
 	e := setup(t, nil)
 	f := row("v.mp4", media.KindVideo)
@@ -125,7 +143,8 @@ func TestGenerate_VideoSeeksTenPercent(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := e.fake.CallsSnapshot()[0]
-	if c[0] != "ffmpeg" || !hasSeq(c, "-ss", "6.000") || !hasSeq(c, "-vf", "scale=256:256:force_original_aspect_ratio=decrease") || slices.Contains(c, "-hwaccel") {
+	if c[0] != "ffmpeg" || !hasSeq(c, "-ss", "6.000") || !hasSeq(c, "-vf", "scale=256:256:force_original_aspect_ratio=decrease") || slices.Contains(c, "-hwaccel") ||
+		!hasSeq(c, "-c:v", "libwebp", "-quality", "80", "-y") {
 		t.Fatalf("call %v", c)
 	}
 }
@@ -190,7 +209,7 @@ func TestGenerate_EmbeddedArtMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := e.fake.CallsSnapshot()[0]
-	if c[0] != "ffmpeg" || !hasSeq(c, "-map", "0:v:0") || slices.Contains(c, "-ss") {
+	if c[0] != "ffmpeg" || !hasSeq(c, "-map", "0:v:0") || slices.Contains(c, "-ss") || !hasSeq(c, "-c:v", "libwebp", "-quality", "80", "-y") {
 		t.Fatalf("call %v", c)
 	}
 }
@@ -398,7 +417,7 @@ func TestHandler_PublishesReady(t *testing.T) {
 	e, r := handlerEnv(t, nil)
 	ch, unsub := e.g.Bus.Subscribe()
 	defer unsub()
-	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{Kind: "thumb", TargetID: r.ID, Arg: "256"}); err != nil {
+	if err := Handler(e.g)(context.Background(), jobs.Job{Kind: "thumb", TargetID: r.ID, Arg: "256"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -421,7 +440,7 @@ func TestHandler_FailureNoRetryNoEvent(t *testing.T) {
 	})
 	ch, unsub := e.g.Bus.Subscribe()
 	defer unsub()
-	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err != nil {
+	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err != nil {
 		t.Fatalf("want nil after marker, got %v", err)
 	}
 	if !e.g.Failed(r, "256") {
@@ -432,14 +451,14 @@ func TestHandler_FailureNoRetryNoEvent(t *testing.T) {
 		t.Fatalf("unexpected event %+v", ev)
 	default:
 	}
-	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "nope"}); err == nil {
+	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "nope"}); err == nil {
 		t.Fatal("unknown variant must error")
 	}
 }
 
 func TestHandler_MissingRowNoError(t *testing.T) {
 	e, _ := handlerEnv(t, nil)
-	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{TargetID: 9999, Arg: "256"}); err != nil {
+	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: 9999, Arg: "256"}); err != nil {
 		t.Fatal(err)
 	}
 }
