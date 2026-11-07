@@ -1,0 +1,386 @@
+// Package auth implements first-run admin setup, login/logout, cookie
+// sessions, CSRF protection and login throttling.
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	CookieName      = "me_session"
+	SessionLifetime = 30 * 24 * time.Hour
+	DefaultCost     = 12
+
+	throttleWindow = time.Minute
+	throttleMax    = 5
+	minPasswordLen = 8
+	maxPasswordLen = 72 // bcrypt limit, in bytes
+	maxUsernameLen = 64
+)
+
+var (
+	ErrBadCredentials = errors.New("auth: bad credentials")
+	ErrThrottled      = errors.New("auth: too many attempts")
+	ErrSetupDone      = errors.New("auth: setup already done")
+	ErrWeakPassword   = errors.New("auth: password must be 8-72 bytes")
+	ErrBadUsername    = errors.New("auth: username must be 1-64 characters")
+	ErrNoSession      = errors.New("auth: no such session")
+)
+
+type User struct {
+	ID       int64
+	Username string
+	IsAdmin  bool
+}
+
+type Service struct {
+	DB   *sql.DB
+	Now  func() time.Time
+	Cost int // bcrypt cost; 0 means DefaultCost
+
+	setupMu sync.Mutex
+
+	dummyOnce sync.Once
+	dummyHash []byte
+
+	thMu     sync.Mutex
+	failures map[string][]time.Time
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Service) cost() int {
+	if s.Cost == 0 {
+		return DefaultCost
+	}
+	return s.Cost
+}
+
+func (s *Service) NeedsSetup() (bool, error) {
+	var n int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM users`).Scan(&n); err != nil {
+		return false, err
+	}
+	return n == 0, nil
+}
+
+func normUsername(u string) (string, error) {
+	u = strings.TrimSpace(u)
+	if n := len([]rune(u)); n < 1 || n > maxUsernameLen {
+		return "", ErrBadUsername
+	}
+	return u, nil
+}
+
+func checkPassword(p string) error {
+	if len(p) < minPasswordLen || len(p) > maxPasswordLen {
+		return ErrWeakPassword
+	}
+	return nil
+}
+
+func randToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func hashToken(tok string) string {
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:])
+}
+
+// CreateFirstAdmin creates the initial admin (only if no user exists) and
+// logs them in.
+func (s *Service) CreateFirstAdmin(username, password string) (token, csrf string, u User, err error) {
+	username, err = normUsername(username)
+	if err != nil {
+		return "", "", User{}, err
+	}
+	if err = checkPassword(password); err != nil {
+		return "", "", User{}, err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.cost())
+	if err != nil {
+		return "", "", User{}, err
+	}
+	token, csrf, err = newPair()
+	if err != nil {
+		return "", "", User{}, err
+	}
+
+	// The mutex serialises setups in-process; the in-transaction check keeps
+	// the invariant even against another process on the same database.
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return "", "", User{}, err
+	}
+	defer tx.Rollback()
+	var n int
+	if err = tx.QueryRow(`SELECT count(*) FROM users`).Scan(&n); err != nil {
+		return "", "", User{}, err
+	}
+	if n > 0 {
+		return "", "", User{}, ErrSetupDone
+	}
+	now := s.now()
+	res, err := tx.Exec(`INSERT INTO users(username, pass_hash, is_admin, created_at) VALUES(?,?,1,?)`,
+		username, string(hash), now.Unix())
+	if err != nil {
+		return "", "", User{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return "", "", User{}, err
+	}
+	if _, err = tx.Exec(`INSERT INTO sessions(token_hash, user_id, csrf, expires_at) VALUES(?,?,?,?)`,
+		hashToken(token), id, csrf, now.Add(SessionLifetime).Unix()); err != nil {
+		return "", "", User{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", "", User{}, err
+	}
+	return token, csrf, User{ID: id, Username: username, IsAdmin: true}, nil
+}
+
+func newPair() (string, string, error) {
+	t, err := randToken()
+	if err != nil {
+		return "", "", err
+	}
+	c, err := randToken()
+	if err != nil {
+		return "", "", err
+	}
+	return t, c, nil
+}
+
+func (s *Service) getDummy() []byte {
+	s.dummyOnce.Do(func() {
+		s.dummyHash, _ = bcrypt.GenerateFromPassword([]byte("dummy-password-for-timing"), s.cost())
+	})
+	return s.dummyHash
+}
+
+func (s *Service) Login(username, password, ip string) (token, csrf string, u User, err error) {
+	username = strings.TrimSpace(username)
+	ukey, ikey := "u:"+username, "i:"+ip
+	if s.throttled(ukey, ikey) {
+		return "", "", User{}, ErrThrottled
+	}
+
+	var (
+		id      int64
+		hash    string
+		isAdmin int
+	)
+	qerr := s.DB.QueryRow(`SELECT id, pass_hash, is_admin FROM users WHERE username = ?`, username).
+		Scan(&id, &hash, &isAdmin)
+	switch {
+	case errors.Is(qerr, sql.ErrNoRows):
+		bcrypt.CompareHashAndPassword(s.getDummy(), []byte(password))
+		s.recordFailure(ukey, ikey)
+		return "", "", User{}, ErrBadCredentials
+	case qerr != nil:
+		return "", "", User{}, qerr
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		s.recordFailure(ukey, ikey)
+		return "", "", User{}, ErrBadCredentials
+	}
+
+	token, csrf, err = newPair()
+	if err != nil {
+		return "", "", User{}, err
+	}
+	now := s.now()
+	// Opportunistic cleanup of expired sessions.
+	s.DB.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix())
+	if _, err = s.DB.Exec(`INSERT INTO sessions(token_hash, user_id, csrf, expires_at) VALUES(?,?,?,?)`,
+		hashToken(token), id, csrf, now.Add(SessionLifetime).Unix()); err != nil {
+		return "", "", User{}, err
+	}
+	s.clearFailures(ukey)
+	return token, csrf, User{ID: id, Username: username, IsAdmin: isAdmin != 0}, nil
+}
+
+// pruned returns the failures of key still inside the window. Caller holds thMu.
+func (s *Service) pruned(key string, now time.Time) []time.Time {
+	list := s.failures[key]
+	cut := now.Add(-throttleWindow)
+	i := 0
+	for i < len(list) && !list[i].After(cut) {
+		i++
+	}
+	list = list[i:]
+	if len(list) == 0 {
+		delete(s.failures, key)
+		return nil
+	}
+	s.failures[key] = list
+	return list
+}
+
+func (s *Service) throttled(keys ...string) bool {
+	s.thMu.Lock()
+	defer s.thMu.Unlock()
+	now := s.now()
+	for _, k := range keys {
+		if len(s.pruned(k, now)) >= throttleMax {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) recordFailure(keys ...string) {
+	s.thMu.Lock()
+	defer s.thMu.Unlock()
+	if s.failures == nil {
+		s.failures = map[string][]time.Time{}
+	}
+	now := s.now()
+	if len(s.failures) > 4096 { // bound memory under scanning
+		for k := range s.failures {
+			s.pruned(k, now)
+		}
+	}
+	for _, k := range keys {
+		s.failures[k] = append(s.pruned(k, now), now)
+	}
+}
+
+func (s *Service) clearFailures(key string) {
+	s.thMu.Lock()
+	defer s.thMu.Unlock()
+	delete(s.failures, key)
+}
+
+// Logout deletes the session. An unknown token is not an error.
+func (s *Service) Logout(token string) error {
+	_, err := s.DB.Exec(`DELETE FROM sessions WHERE token_hash = ?`, hashToken(token))
+	return err
+}
+
+// CSRF returns the CSRF token of a valid, unexpired session.
+func (s *Service) CSRF(token string) (string, error) {
+	_, csrf, err := s.lookup(token)
+	return csrf, err
+}
+
+func (s *Service) lookup(token string) (User, string, error) {
+	if token == "" {
+		return User{}, "", ErrNoSession
+	}
+	var (
+		u       User
+		csrf    string
+		exp     int64
+		isAdmin int
+	)
+	err := s.DB.QueryRow(`SELECT u.id, u.username, u.is_admin, s.csrf, s.expires_at
+		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`, hashToken(token)).
+		Scan(&u.ID, &u.Username, &isAdmin, &csrf, &exp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, "", ErrNoSession
+	}
+	if err != nil {
+		return User{}, "", err
+	}
+	if exp <= s.now().Unix() {
+		return User{}, "", ErrNoSession
+	}
+	u.IsAdmin = isAdmin != 0
+	return u, csrf, nil
+}
+
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+func (s *Service) SetCookie(w http.ResponseWriter, r *http.Request, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     CookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(SessionLifetime / time.Second),
+		HttpOnly: true,
+		Secure:   isHTTPS(r),
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func ClearCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     CookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   isHTTPS(r),
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+type ctxKey struct{}
+
+func UserFrom(ctx context.Context) (User, bool) {
+	u, ok := ctx.Value(ctxKey{}).(User)
+	return u, ok
+}
+
+func writeJSONErr(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	w.Write([]byte(`{"error":"` + msg + `"}`))
+}
+
+func (s *Service) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(CookieName)
+		if err != nil {
+			writeJSONErr(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		u, csrf, err := s.lookup(c.Value)
+		if err != nil {
+			if errors.Is(err, ErrNoSession) {
+				writeJSONErr(w, http.StatusUnauthorized, "unauthorized")
+			} else {
+				writeJSONErr(w, http.StatusInternalServerError, "internal")
+			}
+			return
+		}
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf)) != 1 {
+				writeJSONErr(w, http.StatusForbidden, "csrf")
+				return
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+	})
+}
