@@ -51,6 +51,8 @@ debian host (N95, 16 GB, /dev/dri passed through)
    │            └─ meta      tags, ratings, titles, descriptions
    ├─ whisper   (optional) whisper.cpp server, OpenVINO backend
    │            internal network only, no host port
+   ├─ scripts   (optional) Python sandbox for batch scripts
+   │            media read-only, no network, returns plans only
    └─ volumes
       ├─ /media  user media (bind mount, read-write; can be several roots)
       └─ /data   SQLite DB, thumbnail/preview cache, converted files, models (SSD)
@@ -221,6 +223,67 @@ See §7.2.
 - Optional write-out to XMP sidecars (`file.ext.xmp`) for portability.
 - Bulk-editing tags on a multi-selection.
 
+### 5.11 `scripts` — Python batch operations
+
+For rule-based bulk changes ("delete every jpg under 50 KB", "rename episodes to `S01E##`"). Simple cases still work without code: search → Ctrl+A → action.
+
+**Principle: scripts never change files themselves.** A script reads the library and returns a **plan**, a list of proposed actions. The user reviews the plan visually and confirms all of it or part of it. The app then carries it out through `fileops`/`meta`, so trash, undo, conflict prompts, progress and index updates all work as usual.
+
+**Python API** (`mediaexplorer` package, pre-loaded in the scripts container):
+```python
+from mediaexplorer import files, plan, params
+
+root = params.get("folder", "/media/Photos")
+for f in files(root, recursive=True, ext=["jpg", "jpeg"]):
+    if f.size < 50_000 or f.width < 300:
+        plan.delete(f, reason="too small")
+```
+- Read: `files(...)` with filters (ext, kind, size, date, glob), `File` objects (path, name, size, mtime, kind, width/height, duration, codecs, tags, rating, item-folder info, embedded-cover flag), `folders(...)`, `search(query)`. Each file has `open()` for read-only content access (e.g. with Pillow or mutagen).
+- Plan actions: `plan.delete`, `plan.move(f, dest)`, `plan.copy(f, dest)`, `plan.rename(f, new_name)`, `plan.mkdir(path)`, `plan.tag(f, add=[], remove=[])`, `plan.set_meta(f, **fields)`, `plan.rate(f, n)`. Each takes an optional `reason=` that is shown in the review screen.
+- `params` holds values entered in a form before running (declared at the top of the script, e.g. a folder picker, number or text).
+- `print()` goes to the console panel.
+
+**Plan review screen (GUI)**
+```
+┌ Review plan: "Delete small jpgs" ─ 312 changes in 9 folders ─ 48.2 MB ┐
+│ [☑ Select all]  View: [▦ grid][≡ list]  [☐ show unchanged files]      │
+├───────────────────────────────────────────────────────────────────────┤
+│ ▼ ☑ 📁 Photos/2025/Japan          delete 41 of 120 files · 6.1 MB      │
+│     ☑[img] IMG_001.jpg  12 KB  🗑 Delete — too small                    │
+│     ☐[img] IMG_007.jpg  31 KB  🗑 Delete — too small                    │
+│     ☑[img] ...                                                         │
+│ ▶ ☑ 📁 Photos/2025/Osaka          delete 18 of 64 files · 2.4 MB       │
+│ ▶ ☑ 📁 Music/Album A    ⚠ removes folder.jpg                           │
+├───────────────────────────────────────────────────────────────────────┤
+│ 287 of 312 selected · 44.9 MB          [Cancel]  [Apply 287 changes]   │
+└───────────────────────────────────────────────────────────────────────┘
+```
+- **Grouped by folder.** Each folder header shows its path, its `folder.jpg` thumbnail, and a summary ("delete 41 of 120 files"). Folders expand and collapse.
+- **Every affected file** shows its thumbnail, name, size and an action badge: 🗑 Delete (red), ➜ Move/Copy with the destination, ✎ Rename with old → new highlighted, 🏷 Tag +/−.
+- **Checkboxes at three levels:** per file, per folder ("confirm this folder"), and "Select all". The default is all selected.
+- **Context:** "Show unchanged files" shows the rest of each folder greyed out, so you can see what will remain. Clicking a thumbnail opens the normal image viewer or player.
+- **Warnings** are highlighted and sorted first: the action would empty a folder, touch `folder.jpg`/`cover.*`/main media of an item folder, overwrite an existing file, or affect more than a set threshold (default 1,000 files).
+- Grid or list view, sortable, plus a filter box within the plan.
+- Plans are saved, so the review can be closed and resumed later. A plan is checked again before it runs: files that changed since the dry run are flagged and left unselected.
+- **Apply** runs as a normal job with progress and cancel. Deletes go to `.trash`.
+
+**Run history and undo**
+- Every applied run is logged: script, parameters, time, and the actions taken.
+- "Undo this run" restores deletes from trash and reverses moves, renames and tag changes, where the target still exists.
+
+**Script management**
+- Scripts are stored in `/data/scripts/*.py` and edited in the app (CodeMirror editor, syntax highlighting, console output, "Dry run" button). A few example scripts are included.
+- "Run script on selection…" in the context menu passes the current selection or folder in as `params`.
+
+**Sandbox**
+- Runs in a separate `scripts` container (`python:3.12-slim` + Pillow, mutagen, the `mediaexplorer` package).
+- `/media` is mounted **read-only**. No network by default (can be enabled in settings for scripts that need it).
+- Limits: CPU (1 core), memory (1 GB), time (10 min). The run is killed if it exceeds them, and no plan is produced.
+- The script talks to the app only through an internal API with a one-time run token. That API is read-only plus "submit plan".
+- Only admin users can create, edit or run scripts.
+
+**External use:** the same `mediaexplorer` package can be installed on another PC (`pip install`) with an API token. Plans submitted that way appear in the same review screen.
+
 ## 6. UI
 
 ```
@@ -307,11 +370,23 @@ services:
     build: ./whisper               # whisper.cpp + OpenVINO, built locally
     devices: ["/dev/dri:/dev/dri"]
     volumes: ["./data/models:/models"]
+  scripts:                          # optional: remove this block to disable Python scripts
+    build: ./scripts               # python:3.12-slim + Pillow, mutagen, mediaexplorer
+    network_mode: none             # app talks to it over a shared unix socket in /data/run
+    read_only: true
+    volumes:
+      - /srv/media:/media:ro
+      - ./data/scripts:/scripts:ro
+      - ./data/run:/run/me
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
 ```
 
 ## 9. Security
 
 - Login required (users stored in SQLite, bcrypt passwords). The first run asks for an admin account to be created.
+- Python scripts run in a sandboxed container with read-only media, no network by default, resource limits, and no direct write access. All changes go through the plan review (§5.11).
 - All file paths are resolved and checked against the configured media roots (no `..` traversal, no following symlinks outside the roots).
 - Session cookies are HttpOnly, SameSite=Strict, with CSRF protection on mutating requests.
 - The app is designed for a LAN. For remote access, put it behind the user's reverse proxy with HTTPS.
@@ -320,7 +395,8 @@ services:
 
 - **Unit (Go):** subtitle parsers and converters, item-folder detection, audio cover precedence (all four table rows, plus fallbacks), compatibility classification, fix-ladder selection, path safety, search query building, conflict handling.
 - **Integration:** a fixture library (small mp4, mkv, ts, mp3, wav, deliberately broken or odd-codec files, and srt/ass/vtt/sup/idx subtitles) run through index → thumbs → stream → fix.
-- **UI (Playwright):** browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, folder subtitle auto-selected over embedded, subtitle upload, image edit save.
+- **UI (Playwright):** browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, folder subtitle auto-selected over embedded, subtitle upload, image edit save, script dry run → plan review (untick a file, untick a folder, select all) → apply → undo.
+- **Scripts sandbox:** a script that tries to write to `/media`, open a network connection or exceed its limits fails safely and produces no plan. Plan revalidation skips files changed since the dry run.
 - **Hardware smoke test** (run on the N95): VAAPI decode and encode of a 4K HEVC 10-bit clip, tone mapping, and measured transcode speed (target ≥ 1× real time for a 4K → 4K H.264 transcode).
 
 ## 11. Build phases
@@ -332,6 +408,7 @@ Each phase ends with something usable.
 3. **Search:** FTS5 search and filters.
 4. **Subtitles:** folder and embedded subtitles in all formats, folder-first auto-selection, picker with None, subtitle upload, then OpenSubtitles, then Whisper.
 5. **Edit:** file operations with trash, image edits, tags and metadata.
+6. **Scripts:** `mediaexplorer` Python package, sandbox container, script editor, plan review screen, run history and undo.
 
 ## 12. Open questions
 
