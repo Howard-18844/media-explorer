@@ -67,3 +67,16 @@ func TestUI_DoesNotShadowAPI(t *testing.T) {
 		t.Fatalf("shadowed: %q", body)
 	}
 }
+
+func TestUI_MissingAssetIs404(t *testing.T) {
+	h := New(Deps{UI: fstest.MapFS{"index.html": {Data: []byte("INDEX")}}})
+	for _, p := range []string{"/assets/old-123.js", "/favicon.ico", "/x/y.css"} {
+		res, body := uiGet(t, h, p)
+		if res.StatusCode != 404 || strings.Contains(body, "INDEX") {
+			t.Fatalf("%s: %d %q", p, res.StatusCode, body)
+		}
+	}
+	if res, _ := uiGet(t, h, "/folder/route"); res.StatusCode != 200 {
+		t.Fatalf("route fallback: %d", res.StatusCode)
+	}
+}

@@ -50,6 +50,12 @@ func uiHandler(fsys fs.FS) http.Handler {
 				f.Close()
 			}
 		}
+		// A missing asset (e.g. a stale hashed file after a deploy) or any path
+		// that looks like a file must 404; only extension-less routes get the SPA.
+		if strings.HasPrefix(name, "assets/") || path.Ext(name) != "" {
+			http.NotFound(w, r)
+			return
+		}
 		f, err := fsys.Open("index.html")
 		if err != nil {
 			serveNotBuilt(w)

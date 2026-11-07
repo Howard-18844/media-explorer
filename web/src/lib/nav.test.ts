@@ -31,6 +31,18 @@ describe('nav', () => {
     expect(n.back()).toBeNull()
     expect(n.canBack).toBe(false)
   })
+  it('peek methods do not move; failed move leaves position', () => {
+    const n = createNav('a')
+    n.go('a/b')
+    expect(n.peekBack()).toBe('a')
+    expect(n.peekForward()).toBeNull()
+    expect(n.peekUp()).toBe('a')
+    expect(n.current).toBe('a/b')
+    expect(n.canBack).toBe(true)
+    expect(n.canForward).toBe(false)
+    // a caller whose load failed simply never commits
+    expect(createNav('media').peekUp()).toBeNull()
+  })
   it('hash round-trip', () => {
     expect(fromHash(toHash('media/日本 #1'))).toBe('media/日本 #1')
     expect(toHash('media/a b')).toBe('#/b/media/a%20b')

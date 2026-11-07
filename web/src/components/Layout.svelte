@@ -31,27 +31,33 @@
     canForward = nav.canForward
   }
 
-  // Loads a folder; resolves true on success. Failed loads leave the view where it was.
-  async function load(path: string): Promise<boolean> {
+  // Only the latest load's result is applied: 'ok', 'fail' or 'stale' (superseded).
+  let loadSeq = 0
+  async function load(path: string): Promise<'ok' | 'fail' | 'stale'> {
+    const seq = ++loadSeq
     try {
       const r = await api.ls(path)
+      if (seq !== loadSeq) return 'stale'
       entries = r.entries
       pathError = ''
-      return true
+      return 'ok'
     } catch (e) {
+      if (seq !== loadSeq) return 'stale'
       pathError = (e as Error).message
-      return false
+      return 'fail'
     }
   }
+  // Navigation commits to history, hash and tree only after a successful load.
   async function go(path: string) {
     if (path === current) return
-    if (!(await load(path))) return
+    if ((await load(path)) !== 'ok') return
     nav.go(path)
     commit()
   }
-  async function move(path: string | null) {
-    if (path === null) return
-    await load(path) // on failure the error shows in the breadcrumb
+  async function move(target: string | null, apply: () => void) {
+    if (target === null) return
+    if ((await load(target)) !== 'ok') return
+    apply()
     commit()
   }
   function commit() {
@@ -60,9 +66,9 @@
     if (location.hash !== h) history.replaceState(null, '', h)
     treeOpen = false
   }
-  const back = () => move(nav.back())
-  const forward = () => move(nav.forward())
-  const up = () => move(nav.up())
+  const back = () => move(nav.peekBack(), () => nav.back())
+  const forward = () => move(nav.peekForward(), () => nav.forward())
+  const up = () => move(nav.peekUp(), () => nav.up())
 
   function onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement | null
@@ -99,14 +105,17 @@
       try { roots = (await api.roots()).map((r) => r.name) } catch { /* 401 handled by App */ }
       if (!alive) return
       let start = fromHash(location.hash)
-      if (!start || !(await load(start))) {
+      if (!start || (await load(start)) !== 'ok') {
+        if (!alive) return
         if (start) pathError = ''
         start = roots[0] ?? ''
         await load(start)
       }
+      if (!alive) return
       nav = createNav(start)
       sync()
       history.replaceState(null, '', toHash(start))
+      if (!alive) return
       closeEvents = api.events((type, data) => {
         if (type === 'dir' && data === current) load(current)
       })

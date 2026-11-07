@@ -13,6 +13,15 @@ export function createNav(start: string) {
     get canForward() {
       return i < stack.length - 1
     },
+    peekBack(): string | null {
+      return i > 0 ? stack[i - 1] : null
+    },
+    peekForward(): string | null {
+      return i < stack.length - 1 ? stack[i + 1] : null
+    },
+    peekUp(): string | null {
+      return parentOf(stack[i])
+    },
     back(): string | null {
       if (i <= 0) return null
       i--
@@ -24,10 +33,8 @@ export function createNav(start: string) {
       return stack[i]
     },
     up(): string | null {
-      const cur = stack[i]
-      const k = cur.lastIndexOf('/')
-      if (k < 0) return null
-      const parent = cur.slice(0, k)
+      const parent = parentOf(stack[i])
+      if (parent === null) return null
       stack = stack.slice(0, i + 1)
       stack.push(parent)
       i++

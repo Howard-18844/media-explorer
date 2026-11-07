@@ -9,12 +9,19 @@
   function edit() {
     text = path
     editing = true
-    queueMicrotask(() => input?.select())
+    queueMicrotask(() => {
+      input?.focus()
+      input?.select()
+    })
   }
   function key(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault()
-      onGo(text.trim().replace(/^\/+|\/+$/g, ''))
+      const target = text.trim().replace(/^\/+|\/+$/g, '')
+      if (target === path) {
+        editing = false
+        error = ''
+      } else onGo(target)
     } else if (e.key === 'Escape') {
       editing = false
       error = ''
