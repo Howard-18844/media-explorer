@@ -1,0 +1,271 @@
+package jobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/davidho/media-explorer/internal/db"
+)
+
+func newQ(t *testing.T, workers int) (*Queue, *sql.DB) {
+	t.Helper()
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	q := New(d, workers)
+	q.Backoff = func(int) time.Duration { return 0 }
+	return q, d
+}
+
+func start(t *testing.T, q *Queue) context.CancelFunc {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	q.Start(ctx)
+	t.Cleanup(cancel)
+	return cancel
+}
+
+func waitDone(t *testing.T, q *Queue) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { q.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Wait timed out")
+	}
+}
+
+func TestEnqueue_Dedupes(t *testing.T) {
+	q, d := newQ(t, 1)
+	for _, p := range []int{PrioBackground, PrioVisible, PrioFolder} {
+		if err := q.Enqueue("probe", 1, "", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n, prio int
+	if err := d.QueryRow(`SELECT COUNT(*), MAX(priority) FROM jobs`).Scan(&n, &prio); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || prio != PrioVisible {
+		t.Fatalf("rows=%d prio=%d", n, prio)
+	}
+}
+
+func TestOrder_PriorityThenAge(t *testing.T) {
+	q, _ := newQ(t, 1)
+	var mu sync.Mutex
+	var got []int64
+	q.Handle("k", func(ctx context.Context, j Job) error {
+		mu.Lock()
+		got = append(got, j.TargetID)
+		mu.Unlock()
+		return nil
+	})
+	q.Enqueue("k", 1, "", 10)
+	q.Enqueue("k", 2, "", 100)
+	q.Enqueue("k", 3, "", 50)
+	q.Enqueue("k", 4, "", 50)
+	start(t, q)
+	waitDone(t, q)
+	want := []int64{2, 3, 4, 1}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 4 {
+		t.Fatalf("got %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v want %v", got, want)
+		}
+	}
+}
+
+func TestBump_RaisesOnly(t *testing.T) {
+	q, d := newQ(t, 1)
+	q.Enqueue("k", 1, "", 50)
+	prio := func() int {
+		var p int
+		if err := d.QueryRow(`SELECT priority FROM jobs`).Scan(&p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if err := q.Bump("k", 1, "", 100); err != nil {
+		t.Fatal(err)
+	}
+	if prio() != 100 {
+		t.Fatalf("prio %d", prio())
+	}
+	if err := q.Bump("k", 1, "", 10); err != nil {
+		t.Fatal(err)
+	}
+	if prio() != 100 {
+		t.Fatalf("prio %d", prio())
+	}
+	if err := q.Bump("k", 99, "", 10); err != nil {
+		t.Fatalf("bump of missing job should be a no-op: %v", err)
+	}
+}
+
+func TestRetry_ThenFailed(t *testing.T) {
+	q, d := newQ(t, 1)
+	var calls atomic.Int32
+	q.Handle("k", func(ctx context.Context, j Job) error {
+		calls.Add(1)
+		return errors.New("boom")
+	})
+	q.Enqueue("k", 1, "", 10)
+	start(t, q)
+	waitDone(t, q)
+	if calls.Load() != 3 {
+		t.Fatalf("calls %d", calls.Load())
+	}
+	var state, msg string
+	var attempts int
+	if err := d.QueryRow(`SELECT state, error, attempts FROM jobs`).Scan(&state, &msg, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if state != "failed" || msg != "boom" || attempts != 3 {
+		t.Fatalf("state=%s err=%q attempts=%d", state, msg, attempts)
+	}
+}
+
+func TestRetry_SucceedsAfterFailure(t *testing.T) {
+	q, d := newQ(t, 1)
+	q.Backoff = func(int) time.Duration { return time.Millisecond }
+	var calls atomic.Int32
+	q.Handle("k", func(ctx context.Context, j Job) error {
+		if calls.Add(1) < 2 {
+			return errors.New("once")
+		}
+		return nil
+	})
+	q.Enqueue("k", 1, "", 10)
+	start(t, q)
+	waitDone(t, q)
+	var n int
+	d.QueryRow(`SELECT COUNT(*) FROM jobs`).Scan(&n)
+	if calls.Load() != 2 || n != 0 {
+		t.Fatalf("calls=%d rows=%d", calls.Load(), n)
+	}
+}
+
+func TestDefaultBackoff(t *testing.T) {
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	q := New(d, 1)
+	if q.Backoff(1) != time.Second || q.Backoff(2) != 5*time.Second {
+		t.Fatal("default backoff wrong")
+	}
+}
+
+func TestRestart_RequeuesRunning(t *testing.T) {
+	q, d := newQ(t, 1)
+	_, err := d.Exec(`INSERT INTO jobs(kind,target_id,arg,priority,state,created_at) VALUES('k',5,'',10,'running',0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var handled atomic.Int32
+	q.Handle("k", func(ctx context.Context, j Job) error {
+		handled.Add(1)
+		return nil
+	})
+	start(t, q)
+	waitDone(t, q)
+	if handled.Load() != 1 {
+		t.Fatalf("handled %d", handled.Load())
+	}
+}
+
+func TestWorkers_Bounded(t *testing.T) {
+	q, _ := newQ(t, 2)
+	var cur, max atomic.Int32
+	q.Handle("k", func(ctx context.Context, j Job) error {
+		c := cur.Add(1)
+		for {
+			m := max.Load()
+			if c <= m || max.CompareAndSwap(m, c) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		cur.Add(-1)
+		return nil
+	})
+	for i := int64(0); i < 10; i++ {
+		q.Enqueue("k", i, "", 10)
+	}
+	start(t, q)
+	waitDone(t, q)
+	if max.Load() != 2 {
+		t.Fatalf("max concurrent %d, want 2", max.Load())
+	}
+}
+
+func TestCancel_RequeuesInterrupted(t *testing.T) {
+	q, d := newQ(t, 1)
+	started := make(chan struct{})
+	q.Handle("k", func(ctx context.Context, j Job) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	q.Enqueue("k", 1, "", 10)
+	cancel := start(t, q)
+	<-started
+	cancel()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var state string
+		var attempts int
+		err := d.QueryRow(`SELECT state, attempts FROM jobs`).Scan(&state, &attempts)
+		if err == nil && state == "queued" && attempts == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("state=%s attempts=%d err=%v", state, attempts, err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestNoHandler_Fails(t *testing.T) {
+	q, d := newQ(t, 1)
+	q.Enqueue("mystery", 1, "", 10)
+	start(t, q)
+	waitDone(t, q)
+	var state, msg string
+	if err := d.QueryRow(`SELECT state, error FROM jobs`).Scan(&state, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if state != "failed" || msg != "no handler for kind mystery" {
+		t.Fatalf("state=%s err=%q", state, msg)
+	}
+}
+
+func TestPanic_CountsAsFailure(t *testing.T) {
+	q, d := newQ(t, 1)
+	q.Handle("k", func(ctx context.Context, j Job) error { panic("oops") })
+	q.Enqueue("k", 1, "", 10)
+	start(t, q)
+	waitDone(t, q)
+	var state, msg string
+	if err := d.QueryRow(`SELECT state, error FROM jobs`).Scan(&state, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if state != "failed" || msg != "panic: oops" {
+		t.Fatalf("state=%s err=%q", state, msg)
+	}
+}
