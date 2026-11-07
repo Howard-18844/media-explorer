@@ -162,8 +162,26 @@ Discovery order, all shown in the picker:
 3. **OpenSubtitles.com** (needs an API key): search by moviehash first, then by name. Runs automatically for files with no subtitles (if enabled) or via a "Find subtitles" button. Daily quota usage is shown.
 4. **Whisper:** runs when nothing else is found (if auto mode is on) or via a "Transcribe" button. Output is saved as `<name>.<lang>.whisper.srt` next to the media.
 
+**Automatic selection when playback starts** (first match wins):
+1. The user's remembered choice for this file (including "None").
+2. **Subtitle files in the same folder as the media** (sidecars and uploaded files). If there are several, use the language preference list, then the closest name match to the media file, then the newest file.
+3. Embedded streams, matched by the language preference list.
+4. OpenSubtitles results (if enabled).
+5. Whisper output (if enabled).
+6. Otherwise none.
+
+Folder subtitles always take priority over embedded, downloaded and Whisper tracks unless the user picks a different one.
+
+**Uploading your own subtitles**
+- From the player's subtitle menu ("Upload subtitle…"), from the right-click menu on a video or item folder, or by dragging a subtitle file onto the player or the video's tile.
+- Accepts every supported subtitle format (§4), including `.idx` + `.sub` pairs uploaded together.
+- The file is saved **into the media's folder** as `<media name>.<lang>.<ext>`, so it becomes a folder subtitle and Jellyfin and Emby can use it too. The language is detected from the content and can be changed before saving. Name conflicts prompt "Replace / Keep both".
+- The uploaded track is selected immediately and remembered for that file.
+- The charset is converted to UTF-8 if needed. The original encoding is kept in a `.bak` copy only if the user enables that setting.
+
 Picker behaviour:
-- **"None" is always the first option.**
+- **"None" is always the first option** in the list. Automatic selection still follows the order above.
+- Tracks are grouped and labelled by source: Folder, Embedded, Downloaded, Whisper.
 - The choice is remembered per file (and optionally per folder). A default language preference list (e.g. `zh, en`) is used when nothing is remembered.
 - Any downloaded or Whisper track can be deleted from the picker.
 - **"Never auto-subtitle this"** can be set on a file or folder to stop automatic download and Whisper from running there again.
@@ -209,7 +227,7 @@ See §7.2.
 - **Views:** a thumbnail grid with a size slider (small → extra large, like Windows), and a details list (name, type, size, date, resolution, duration). Sort by any column.
 - **Virtualised rendering** so folders with 10k+ items stay smooth.
 - **Selection:** click, Ctrl+click, Shift+click, rubber-band drag, Ctrl+A.
-- **Context menu:** Open, Play, Open folder, Rename (F2), Copy/Cut/Paste, Delete (Del), Edit image, Tags, Find subtitles, Transcribe, Make browser-compatible, Properties.
+- **Context menu:** Open, Play, Open folder, Rename (F2), Copy/Cut/Paste, Delete (Del), Edit image, Tags, Upload subtitle, Find subtitles, Transcribe, Make browser-compatible, Properties.
 - **Drag-and-drop** to move (Ctrl to copy). Drag files in from the desktop to upload.
 - **Image viewer:** full screen, arrow keys for previous/next, zoom/pan, slideshow.
 - **Player:** custom controls, quality picker, audio-track picker, subtitle picker (None first), subtitle offset, playback speed, picture-in-picture, keyboard shortcuts, resume position remembered per file.
@@ -289,7 +307,7 @@ services:
 
 - **Unit (Go):** subtitle parsers and converters, item-folder detection, compatibility classification, fix-ladder selection, path safety, search query building, conflict handling.
 - **Integration:** a fixture library (small mp4, mkv, ts, mp3, wav, deliberately broken or odd-codec files, and srt/ass/vtt/sup/idx subtitles) run through index → thumbs → stream → fix.
-- **UI (Playwright):** browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, image edit save.
+- **UI (Playwright):** browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, folder subtitle auto-selected over embedded, subtitle upload, image edit save.
 - **Hardware smoke test** (run on the N95): VAAPI decode and encode of a 4K HEVC 10-bit clip, tone mapping, and measured transcode speed (target ≥ 1× real time for a 4K → 4K H.264 transcode).
 
 ## 11. Build phases
@@ -299,7 +317,7 @@ Each phase ends with something usable.
 1. **Browse:** Compose setup, indexer and watcher, Explorer UI (tree, breadcrumb, grid, details view), folder.jpg tiles, generated thumbnails, cover hover with the sound toggle, image viewer.
 2. **Play:** player; direct play, remux and VAAPI transcode; mp4, mkv, ts, mp3 and wav; resume position; auto-fix (§7.2).
 3. **Search:** FTS5 search and filters.
-4. **Subtitles:** sidecar and embedded subtitles in all formats, picker with None, then OpenSubtitles, then Whisper.
+4. **Subtitles:** folder and embedded subtitles in all formats, folder-first auto-selection, picker with None, subtitle upload, then OpenSubtitles, then Whisper.
 5. **Edit:** file operations with trash, image edits, tags and metadata.
 
 ## 12. Open questions
