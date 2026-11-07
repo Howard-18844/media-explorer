@@ -1,0 +1,190 @@
+// Package api is the HTTP surface: auth endpoints, JSON browse endpoints and
+// (in media.go) file/thumbnail serving.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+
+	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/thumbs"
+)
+
+// Deps are the collaborators the handlers need.
+type Deps struct {
+	Auth    *auth.Service
+	Store   index.Store
+	Roots   pathsafe.Roots
+	Gen     *thumbs.Gen
+	Q       *jobs.Queue
+	Bus     *events.Bus
+	Health  func() map[string]any
+	Version string
+}
+
+type server struct{ Deps }
+
+const maxBody = 1 << 20
+
+// New builds the API handler. Public: GET/POST /api/setup, POST /api/login,
+// GET /api/health. Everything else under /api/ requires a session.
+func New(d Deps) http.Handler {
+	s := &server{d}
+	top := http.NewServeMux()
+	top.HandleFunc("GET /api/setup", s.getSetup)
+	top.HandleFunc("POST /api/setup", s.postSetup)
+	top.HandleFunc("POST /api/login", s.postLogin)
+	if d.Health != nil {
+		top.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, d.Health())
+		})
+	}
+
+	in := http.NewServeMux()
+	in.HandleFunc("POST /api/logout", s.logout)
+	in.HandleFunc("GET /api/me", s.me)
+	in.HandleFunc("GET /api/roots", s.roots)
+	in.HandleFunc("GET /api/tree", s.tree)
+	in.HandleFunc("GET /api/ls", s.ls)
+	in.HandleFunc("GET /api/settings", s.getSettings)
+	in.HandleFunc("PUT /api/settings", s.putSettings)
+	s.registerMedia(in)
+	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, http.StatusNotFound, "not found")
+	})
+	top.Handle("/api/", d.Auth.Middleware(in))
+	return top
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// decodeBody reads a size-limited JSON body into v.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any, strict bool) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	dec := json.NewDecoder(r.Body)
+	if strict {
+		dec.DisallowUnknownFields()
+	}
+	if err := dec.Decode(v); err != nil {
+		var mb *http.MaxBytesError
+		if errors.As(err, &mb) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request body too large")
+		} else {
+			writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		}
+		return false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		writeErr(w, http.StatusBadRequest, "invalid JSON: trailing data")
+		return false
+	}
+	return true
+}
+
+func (s *server) getSetup(w http.ResponseWriter, r *http.Request) {
+	need, err := s.Auth.NeedsSetup()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"needsSetup": need})
+}
+
+type credentials struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func clientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
+	}
+	if r.RemoteAddr == "" {
+		return "unknown"
+	}
+	return r.RemoteAddr
+}
+
+func (s *server) authFail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrBadCredentials):
+		writeErr(w, http.StatusUnauthorized, "invalid username or password")
+	case errors.Is(err, auth.ErrThrottled):
+		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
+	case errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrBadUsername):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, auth.ErrSetupDone):
+		writeErr(w, http.StatusConflict, "setup already completed")
+	default:
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+func (s *server) postSetup(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if !decodeBody(w, r, &c, false) {
+		return
+	}
+	tok, csrf, _, err := s.Auth.CreateFirstAdmin(c.Username, c.Password)
+	if err != nil {
+		s.authFail(w, err)
+		return
+	}
+	auth.SetCookie(w, r, tok)
+	writeJSON(w, http.StatusOK, map[string]string{"csrf": csrf})
+}
+
+func (s *server) postLogin(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if !decodeBody(w, r, &c, false) {
+		return
+	}
+	tok, csrf, _, err := s.Auth.Login(c.Username, c.Password, clientIP(r))
+	if err != nil {
+		s.authFail(w, err)
+		return
+	}
+	auth.SetCookie(w, r, tok)
+	writeJSON(w, http.StatusOK, map[string]string{"csrf": csrf})
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(auth.CookieName); err == nil {
+		if err := s.Auth.Logout(c.Value); err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
+	auth.ClearCookie(w, r)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *server) me(w http.ResponseWriter, r *http.Request) {
+	u, ok := auth.UserFrom(r.Context())
+	c, cerr := r.Cookie(auth.CookieName)
+	if !ok || cerr != nil {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	csrf, err := s.Auth.CSRF(c.Value)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"username": u.Username, "isAdmin": u.IsAdmin, "csrf": csrf})
+}
