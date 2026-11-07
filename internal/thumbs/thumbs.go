@@ -1,0 +1,353 @@
+// Package thumbs generates the WebP thumbnails, hover sprites, embedded cover
+// art and HEIC/RAW previews, all through external tools behind execx.Runner.
+package thumbs
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/pathsafe"
+)
+
+// Variant names one generated artifact of a file.
+type Variant string
+
+const (
+	V256    Variant = "256"
+	V512    Variant = "512"
+	V2048   Variant = "2048"
+	Sprite  Variant = "sprite"
+	Art256  Variant = "art256"
+	Art512  Variant = "art512"
+	jobKind         = "thumb"
+	quality         = "[Q=80]"
+	tmpExt          = ".tmp.webp"
+	spriteN         = 10
+)
+
+// Ready is the payload of the "thumb" event.
+type Ready struct {
+	ID int64  `json:"id"`
+	V  string `json:"v"`
+}
+
+// errInvalid marks a variant that cannot apply to the file; deterministic, so
+// it never writes a failure marker.
+var errInvalid = errors.New("invalid thumbnail variant")
+
+// Key is the cache key: hex sha256(root\x00rel\x00size\x00mtime)[:32].
+func Key(root, rel string, size, mtime int64) string {
+	h := sha256.Sum256([]byte(root + "\x00" + rel + "\x00" + strconv.FormatInt(size, 10) + "\x00" + strconv.FormatInt(mtime, 10)))
+	return hex.EncodeToString(h[:])[:32]
+}
+
+// Gen generates thumbnails into CacheDir. Roots resolves a row to its file on
+// disk (Handler's roots argument is used for jobs; Generate uses Gen.Roots).
+type Gen struct {
+	R        execx.Runner
+	Store    index.Store
+	CacheDir string
+	VAAPI    bool
+	Bus      *events.Bus
+	Roots    pathsafe.Roots
+}
+
+func (g *Gen) base(f index.FileRow, v Variant, ext string) string {
+	k := Key(f.Root, f.Rel, f.Size, f.MTime)
+	return filepath.Join(g.CacheDir, k[:2], k+"_"+string(v)+ext)
+}
+
+// Path is where variant v of f lives: <cache>/<key[:2]>/<key>_<v>.webp.
+func (g *Gen) Path(f index.FileRow, v Variant) string { return g.base(f, v, ".webp") }
+
+func (g *Gen) failPath(f index.FileRow, v Variant) string { return g.base(f, v, ".fail") }
+
+// Exists reports whether the variant has been generated.
+func (g *Gen) Exists(f index.FileRow, v Variant) bool {
+	_, err := os.Stat(g.Path(f, v))
+	return err == nil
+}
+
+// Failed reports whether generation previously failed for this file version.
+func (g *Gen) Failed(f index.FileRow, v Variant) bool {
+	_, err := os.Stat(g.failPath(f, v))
+	return err == nil
+}
+
+func ext(name string) string {
+	return strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
+}
+
+func isRaw(e string) bool {
+	switch e {
+	case "cr2", "nef", "arw", "dng":
+		return true
+	}
+	return false
+}
+
+func isCover(name string) bool {
+	return strings.EqualFold(strings.TrimSuffix(name, filepath.Ext(name)), "cover")
+}
+
+// size returns the long-edge pixel size for a variant.
+func size(v Variant) int {
+	switch v {
+	case V256, Art256:
+		return 256
+	case V512, Art512:
+		return 512
+	case V2048:
+		return 2048
+	}
+	return 0
+}
+
+func validate(f index.FileRow, v Variant) error {
+	bad := func() error { return fmt.Errorf("%w: %q for %s (%s)", errInvalid, v, f.Name, f.Kind) }
+	switch v {
+	case V256, V512:
+		if f.Kind != media.KindImage && f.Kind != media.KindVideo {
+			return bad()
+		}
+	case V2048:
+		e := ext(f.Name)
+		if f.Kind != media.KindImage || !(e == "heic" || e == "heif" || isRaw(e)) {
+			return bad()
+		}
+	case Sprite:
+		if f.Kind != media.KindVideo {
+			return bad()
+		}
+	case Art256, Art512:
+		if f.Kind != media.KindAudio {
+			return bad()
+		}
+	default:
+		return fmt.Errorf("%w: unknown variant %q", errInvalid, v)
+	}
+	return nil
+}
+
+// Generate creates variant v of f if the inputs allow it. Non-cancellation
+// failures leave a .fail marker so the same file version is not retried.
+func (g *Gen) Generate(ctx context.Context, f index.FileRow, v Variant) error {
+	root, _, err := g.Roots.Split(f.Root)
+	if err != nil {
+		return err
+	}
+	abs, err := g.Roots.Abs(root, f.Rel)
+	if err != nil {
+		return err
+	}
+	return g.generate(ctx, f, v, abs)
+}
+
+func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs string) (err error) {
+	if err := validate(f, v); err != nil {
+		return err
+	}
+	final := g.Path(f, v)
+	dir := filepath.Dir(final)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp := final + tmpExt
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmp)
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				_ = os.WriteFile(g.failPath(f, v), nil, 0o644)
+			}
+		}
+	}()
+
+	switch {
+	case v == Sprite:
+		err = g.sprite(ctx, f, abs, dir, tmp)
+	case v == Art256 || v == Art512:
+		_, err = g.R.Run(ctx, "ffmpeg", "-v", "error", "-i", abs, "-map", "0:v:0", "-frames:v", "1",
+			"-vf", scaleExpr(size(v)), "-y", tmp)
+	case f.Kind == media.KindVideo:
+		err = g.ffmpeg(ctx, seekFor(f, 0.10), abs, scaleExpr(size(v)), tmp)
+	default:
+		err = g.image(ctx, f, abs, size(v), tmp)
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(tmp, final); err != nil {
+		return err
+	}
+	_ = os.Remove(g.failPath(f, v))
+	return nil
+}
+
+func scaleExpr(n int) string {
+	return fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", n, n)
+}
+
+// seekFor returns the -ss value: frac of the duration, or 0 for covers and
+// files with unknown duration.
+func seekFor(f index.FileRow, frac float64) string {
+	if f.DurationMs <= 0 || isCover(f.Name) {
+		return "0"
+	}
+	return fmt.Sprintf("%.3f", float64(f.DurationMs)/1000*frac)
+}
+
+// image makes a thumbnail of an image; RAW goes through its embedded preview.
+func (g *Gen) image(ctx context.Context, f index.FileRow, abs string, n int, tmp string) error {
+	in := abs
+	if isRaw(ext(f.Name)) {
+		jpg := strings.TrimSuffix(tmp, ".webp") + ".jpg"
+		out, err := g.R.Run(ctx, "exiftool", "-b", "-PreviewImage", abs)
+		if err != nil {
+			return fmt.Errorf("exiftool: %w", err)
+		}
+		if len(out) == 0 {
+			return errors.New("exiftool: no embedded preview")
+		}
+		if err := os.WriteFile(jpg, out, 0o644); err != nil {
+			return err
+		}
+		defer os.Remove(jpg)
+		in = jpg
+	}
+	dim := fmt.Sprintf("%dx%d", n, n)
+	if _, err := g.R.Run(ctx, "vipsthumbnail", in, "--size", dim, "--export-profile", "srgb", "-o", tmp+quality); err != nil {
+		return fmt.Errorf("vipsthumbnail: %w", err)
+	}
+	return nil
+}
+
+// ffmpeg grabs one frame at ss, trying VAAPI first when enabled and retrying
+// once in software if that fails (unless the context was canceled).
+func (g *Gen) ffmpeg(ctx context.Context, ss, in, vf, out string) error {
+	args := func(hw bool) []string {
+		a := []string{"-v", "error"}
+		if hw {
+			a = append(a, "-hwaccel", "vaapi", "-hwaccel_device", vaapiDevice)
+		}
+		return append(a, "-ss", ss, "-i", in, "-frames:v", "1", "-vf", vf, "-y", out)
+	}
+	if g.VAAPI {
+		_, err := g.R.Run(ctx, "ffmpeg", args(true)...)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		_ = os.Remove(out)
+	}
+	if _, err := g.R.Run(ctx, "ffmpeg", args(false)...); err != nil {
+		return fmt.Errorf("ffmpeg: %w", err)
+	}
+	return nil
+}
+
+// sprite grabs 10 frames (5%, 15% ... 95%) and joins them into one WebP.
+func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string) error {
+	if f.DurationMs <= 0 {
+		return errors.New("sprite: unknown duration")
+	}
+	work, err := os.MkdirTemp(dir, "sprite.tmp.")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	frames := make([]string, spriteN)
+	for i := range frames {
+		frames[i] = filepath.Join(work, fmt.Sprintf("f%d.tmp.png", i))
+		ss := fmt.Sprintf("%.3f", float64(f.DurationMs)/1000*(0.05+0.10*float64(i)))
+		if err := g.ffmpeg(ctx, ss, abs, "scale=256:-2", frames[i]); err != nil {
+			return err
+		}
+	}
+	if _, err := g.R.Run(ctx, "vips", "arrayjoin", strings.Join(frames, " "), tmp+quality, "--across", strconv.Itoa(spriteN)); err != nil {
+		return fmt.Errorf("vips arrayjoin: %w", err)
+	}
+	return nil
+}
+
+// EnqueueFor queues the post-probe thumbnail variants for f at background
+// priority. Broken and other kinds queue nothing.
+func EnqueueFor(q *jobs.Queue, f index.FileRow) error {
+	if f.Broken != "" || f.IsDir {
+		return nil
+	}
+	var vs []Variant
+	switch f.Kind {
+	case media.KindImage:
+		vs = []Variant{V256, V512}
+	case media.KindVideo:
+		vs = []Variant{V256, V512}
+		if !isCover(f.Name) {
+			vs = append(vs, Sprite)
+		}
+	case media.KindAudio:
+		if f.HasEmbeddedArt {
+			vs = []Variant{Art256, Art512}
+		}
+	}
+	for _, v := range vs {
+		if err := q.Enqueue(jobKind, f.ID, string(v), jobs.PrioBackground); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Handler returns the queue handler for "thumb" jobs (Job.Arg = variant).
+func Handler(g *Gen, roots pathsafe.Roots) jobs.Handler {
+	return func(ctx context.Context, j jobs.Job) error {
+		v := Variant(j.Arg)
+		row, err := g.Store.Get(j.TargetID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // deleted since queued
+		}
+		if err != nil {
+			return err
+		}
+		if err := validate(row, v); err != nil {
+			return err
+		}
+		if !g.Exists(row, v) {
+			if g.Failed(row, v) {
+				return nil
+			}
+			root, _, err := roots.Split(row.Root)
+			if err != nil {
+				return err
+			}
+			abs, err := roots.Abs(root, row.Rel)
+			if err != nil {
+				return err
+			}
+			if err := g.generate(ctx, row, v, abs); err != nil {
+				if ctx.Err() == nil && g.Failed(row, v) {
+					return nil // deterministic tool failure: marked, do not retry
+				}
+				return err
+			}
+		}
+		if g.Bus != nil {
+			g.Bus.Publish(events.Event{Type: "thumb", Data: Ready{ID: row.ID, V: string(v)}})
+		}
+		return nil
+	}
+}

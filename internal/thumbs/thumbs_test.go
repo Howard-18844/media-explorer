@@ -1,0 +1,445 @@
+package thumbs
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/db"
+	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/pathsafe"
+)
+
+// writeOut makes a fake tool produce its output file: the arg (minus any
+// [opts] suffix) that ends in .tmp.webp or .tmp.png is created.
+func writeOut(args []string) {
+	for _, a := range args {
+		p := a
+		if j := strings.Index(p, "["); j >= 0 {
+			p = p[:j]
+		}
+		if !strings.Contains(p, " ") && (strings.HasSuffix(p, ".tmp.webp") || strings.HasSuffix(p, ".tmp.png")) {
+			_ = os.WriteFile(p, []byte("webp"), 0o644)
+			return
+		}
+	}
+}
+
+type tenv struct {
+	g     *Gen
+	fake  *execx.Fake
+	dir   string
+	roots pathsafe.Roots
+}
+
+func setup(t *testing.T, respond func(string, []string) ([]byte, error)) *tenv {
+	t.Helper()
+	dir := t.TempDir()
+	root := config.Root{Name: "media", Path: dir}
+	roots := pathsafe.New([]config.Root{root})
+	fake := &execx.Fake{}
+	fake.Respond = func(name string, args []string) ([]byte, error) {
+		if respond != nil {
+			if out, err := respond(name, args); err != nil {
+				return out, err
+			}
+		}
+		if name == "exiftool" {
+			return []byte("jpegdata"), nil
+		}
+		writeOut(args)
+		return nil, nil
+	}
+	return &tenv{g: &Gen{R: fake, CacheDir: t.TempDir(), Roots: roots, Bus: events.NewBus()}, fake: fake, dir: dir, roots: roots}
+}
+
+func row(rel string, kind media.Kind) index.FileRow {
+	name := rel[strings.LastIndex(rel, "/")+1:]
+	return index.FileRow{ID: 1, Root: "media", Rel: rel, Name: name, Kind: kind, Size: 10, MTime: 1000}
+}
+
+func hasSeq(args []string, seq ...string) bool {
+	for i := 0; i+len(seq) <= len(args); i++ {
+		if slices.Equal(args[i:i+len(seq)], seq) {
+			return true
+		}
+	}
+	return false
+}
+
+func leftovers(g *Gen, f index.FileRow, v Variant) []string {
+	m, _ := filepath.Glob(filepath.Join(filepath.Dir(g.Path(f, v)), "*.tmp*"))
+	return m
+}
+
+func TestKey_StableAndSensitive(t *testing.T) {
+	k := Key("media", "a/b.jpg", 10, 20)
+	if len(k) != 32 || k != Key("media", "a/b.jpg", 10, 20) {
+		t.Fatalf("unstable key %q", k)
+	}
+	for _, o := range []string{Key("media", "a/b.jpg", 11, 20), Key("media", "a/b.jpg", 10, 21), Key("media", "a/c.jpg", 10, 20), Key("other", "a/b.jpg", 10, 20)} {
+		if o == k {
+			t.Fatal("key insensitive")
+		}
+	}
+}
+
+func TestGenerate_ImageArgs(t *testing.T) {
+	e := setup(t, nil)
+	f := row("p.jpg", media.KindImage)
+	if err := e.g.Generate(context.Background(), f, "512"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()
+	if len(c) != 1 || c[0][0] != "vipsthumbnail" || !hasSeq(c[0], "--size", "512x512") || !hasSeq(c[0], "--export-profile", "srgb") {
+		t.Fatalf("calls %v", c)
+	}
+	if !strings.HasSuffix(e.g.Path(f, "512"), "_512.webp") || !e.g.Exists(f, "512") {
+		t.Fatalf("path %s exists=%v", e.g.Path(f, "512"), e.g.Exists(f, "512"))
+	}
+	if !strings.HasSuffix(c[0][len(c[0])-1], ".tmp.webp[Q=80]") {
+		t.Fatalf("out %v", c[0])
+	}
+	if filepath.Base(filepath.Dir(e.g.Path(f, "512"))) != Key("media", "p.jpg", 10, 1000)[:2] {
+		t.Fatal("bad shard dir")
+	}
+	if l := leftovers(e.g, f, "512"); len(l) != 0 {
+		t.Fatalf("temp left: %v", l)
+	}
+}
+
+func TestGenerate_VideoSeeksTenPercent(t *testing.T) {
+	e := setup(t, nil)
+	f := row("v.mp4", media.KindVideo)
+	f.DurationMs = 60000
+	if err := e.g.Generate(context.Background(), f, "256"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()[0]
+	if c[0] != "ffmpeg" || !hasSeq(c, "-ss", "6.000") || !hasSeq(c, "-vf", "scale=256:256:force_original_aspect_ratio=decrease") || slices.Contains(c, "-hwaccel") {
+		t.Fatalf("call %v", c)
+	}
+}
+
+func TestGenerate_CoverSeeksZero(t *testing.T) {
+	e := setup(t, nil)
+	f := row("Movie/Cover.MP4", media.KindVideo)
+	f.DurationMs = 60000
+	if err := e.g.Generate(context.Background(), f, "256"); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.fake.CallsSnapshot()[0]; !hasSeq(c, "-ss", "0") {
+		t.Fatalf("call %v", c)
+	}
+}
+
+func TestGenerate_VAAPIFallback(t *testing.T) {
+	e := setup(t, func(name string, args []string) ([]byte, error) {
+		if name == "ffmpeg" && slices.Contains(args, "-hwaccel") {
+			return nil, &execx.ExitError{Code: 1, Stderr: "no vaapi"}
+		}
+		return nil, nil
+	})
+	e.g.VAAPI = true
+	f := row("v.mp4", media.KindVideo)
+	f.DurationMs = 1000
+	if err := e.g.Generate(context.Background(), f, "256"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()
+	if len(c) != 2 || !hasSeq(c[0], "-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128") || slices.Contains(c[1], "-hwaccel") {
+		t.Fatalf("calls %v", c)
+	}
+	if !e.g.Exists(f, "256") {
+		t.Fatal("missing output")
+	}
+}
+
+func TestGenerate_RAWUsesExiftool(t *testing.T) {
+	e := setup(t, nil)
+	f := row("raw/x.CR2", media.KindImage)
+	if err := e.g.Generate(context.Background(), f, "256"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()
+	if len(c) != 2 || c[0][0] != "exiftool" || !hasSeq(c[0], "-b", "-PreviewImage") || c[1][0] != "vipsthumbnail" {
+		t.Fatalf("calls %v", c)
+	}
+	if strings.HasSuffix(strings.ToLower(c[1][1]), ".cr2") {
+		t.Fatalf("vips should read the extracted jpg: %v", c[1])
+	}
+	if l := leftovers(e.g, f, "256"); len(l) != 0 {
+		t.Fatalf("temp left: %v", l)
+	}
+}
+
+func TestGenerate_EmbeddedArtMap(t *testing.T) {
+	e := setup(t, nil)
+	f := row("s.mp3", media.KindAudio)
+	f.HasEmbeddedArt = true
+	if err := e.g.Generate(context.Background(), f, "art256"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()[0]
+	if c[0] != "ffmpeg" || !hasSeq(c, "-map", "0:v:0") || slices.Contains(c, "-ss") {
+		t.Fatalf("call %v", c)
+	}
+}
+
+func TestGenerate_Atomic(t *testing.T) {
+	e := setup(t, func(name string, args []string) ([]byte, error) {
+		writeOut(args) // partial output exists, then the tool dies
+		return nil, &execx.ExitError{Code: 1, Stderr: "boom"}
+	})
+	f := row("p.jpg", media.KindImage)
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if e.g.Exists(f, "256") {
+		t.Fatal("final file present")
+	}
+	if l := leftovers(e.g, f, "256"); len(l) != 0 {
+		t.Fatalf("temp left: %v", l)
+	}
+}
+
+func TestGenerate_FailureMarker(t *testing.T) {
+	e := setup(t, func(string, []string) ([]byte, error) {
+		return nil, &execx.ExitError{Code: 1, Stderr: "bad image"}
+	})
+	f := row("p.jpg", media.KindImage)
+	if e.g.Failed(f, "256") {
+		t.Fatal("failed before run")
+	}
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if !e.g.Failed(f, "256") || e.g.Exists(f, "256") {
+		t.Fatal("marker missing")
+	}
+	// A changed mtime is a new key: not failed.
+	g := f
+	g.MTime++
+	if e.g.Failed(g, "256") {
+		t.Fatal("new mtime must retry")
+	}
+	// Canceled context: no marker.
+	ctx, cancel := context.WithCancel(context.Background())
+	e2 := setup(t, func(string, []string) ([]byte, error) { cancel(); return nil, ctx.Err() })
+	if err := e2.g.Generate(ctx, f, "256"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	if e2.g.Failed(f, "256") {
+		t.Fatal("cancel wrote marker")
+	}
+}
+
+func TestGenerate_PreviewOnlyForHeicRaw(t *testing.T) {
+	e := setup(t, nil)
+	for _, n := range []string{"a.heic", "b.HEIF", "c.cr2", "d.nef", "e.arw", "f.dng"} {
+		if err := e.g.Generate(context.Background(), row(n, media.KindImage), "2048"); err != nil {
+			t.Fatalf("%s: %v", n, err)
+		}
+	}
+	for _, f := range []index.FileRow{row("a.jpg", media.KindImage), row("a.png", media.KindImage), row("v.mp4", media.KindVideo), row("s.mp3", media.KindAudio)} {
+		if err := e.g.Generate(context.Background(), f, "2048"); err == nil {
+			t.Fatalf("%s: want error", f.Name)
+		}
+		if e.g.Failed(f, "2048") {
+			t.Fatalf("%s: validation error must not write marker", f.Name)
+		}
+	}
+	if err := e.g.Generate(context.Background(), row("a.jpg", media.KindImage), "bogus"); err == nil {
+		t.Fatal("unknown variant must error")
+	}
+}
+
+func TestGenerate_Sprite(t *testing.T) {
+	e := setup(t, nil)
+	f := row("v.mp4", media.KindVideo)
+	f.DurationMs = 100000
+	if err := e.g.Generate(context.Background(), f, "sprite"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()
+	if len(c) != 11 {
+		t.Fatalf("calls %d", len(c))
+	}
+	if !hasSeq(c[0], "-ss", "5.000") || !hasSeq(c[9], "-ss", "95.000") || !hasSeq(c[0], "-vf", "scale=256:-2") {
+		t.Fatalf("frames %v ... %v", c[0], c[9])
+	}
+	last := c[10]
+	if last[0] != "vips" || last[1] != "arrayjoin" || len(strings.Fields(last[2])) != 10 || !hasSeq(last, "--across", "10") ||
+		!strings.HasSuffix(last[3], ".tmp.webp[Q=80]") {
+		t.Fatalf("join %v", last)
+	}
+	if !e.g.Exists(f, "sprite") {
+		t.Fatal("no sprite")
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(e.g.Path(f, "sprite")), "*"))
+	if len(left) != 1 {
+		t.Fatalf("leftovers %v", left)
+	}
+}
+
+func TestDetectVAAPI(t *testing.T) {
+	ok := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return []byte("VAProfileH264 : VAEntrypointVLD"), nil }}
+	if !DetectVAAPI(context.Background(), ok) {
+		t.Fatal("want true")
+	}
+	if c := ok.CallsSnapshot()[0]; !hasSeq(c, "--display", "drm", "--device", "/dev/dri/renderD128") {
+		t.Fatalf("call %v", c)
+	}
+	none := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return []byte("nothing"), nil }}
+	if DetectVAAPI(context.Background(), none) {
+		t.Fatal("no VLD must be false")
+	}
+	bad := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return nil, &execx.ExitError{Code: 1} }}
+	if DetectVAAPI(context.Background(), bad) {
+		t.Fatal("error must be false")
+	}
+}
+
+// --- queue-facing ---
+
+func queueEnv(t *testing.T) (*jobs.Queue, func() []string) {
+	t.Helper()
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	q := jobs.New(d, 1)
+	return q, func() []string {
+		rows, err := d.Query(`SELECT arg, priority FROM jobs WHERE kind='thumb' ORDER BY arg`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var a string
+			var p int
+			if err := rows.Scan(&a, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p != jobs.PrioBackground {
+				t.Fatalf("prio %d", p)
+			}
+			out = append(out, a)
+		}
+		return out
+	}
+}
+
+func TestEnqueueFor_Variants(t *testing.T) {
+	art := row("s.mp3", media.KindAudio)
+	art.HasEmbeddedArt = true
+	broken := row("b.jpg", media.KindImage)
+	broken.Broken = "corrupt"
+	cases := []struct {
+		name string
+		f    index.FileRow
+		want []string
+	}{
+		{"image", row("a.jpg", media.KindImage), []string{"256", "512"}},
+		{"video", row("v.mp4", media.KindVideo), []string{"256", "512", "sprite"}},
+		{"cover", row("Movie/Cover.mp4", media.KindVideo), []string{"256", "512"}},
+		{"audio art", art, []string{"art256", "art512"}},
+		{"audio no art", row("s.mp3", media.KindAudio), nil},
+		{"broken", broken, nil},
+		{"other", row("x.txt", media.KindOther), nil},
+	}
+	for _, c := range cases {
+		q, got := queueEnv(t)
+		if err := EnqueueFor(q, c.f); err != nil {
+			t.Fatal(err)
+		}
+		if g := got(); !slices.Equal(g, c.want) {
+			t.Errorf("%s: got %v want %v", c.name, g, c.want)
+		}
+	}
+}
+
+func handlerEnv(t *testing.T, respond func(string, []string) ([]byte, error)) (*tenv, index.FileRow) {
+	t.Helper()
+	e := setup(t, respond)
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	store := index.Store{DB: d}
+	e.g.Store = store
+	if err := os.WriteFile(filepath.Join(e.dir, "p.jpg"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc := &index.Scanner{Store: store, Roots: e.roots, Q: jobs.New(d, 1), Bus: e.g.Bus}
+	if err := sc.ScanAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.Lookup("media", "p.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, r
+}
+
+func TestHandler_PublishesReady(t *testing.T) {
+	e, r := handlerEnv(t, nil)
+	ch, unsub := e.g.Bus.Subscribe()
+	defer unsub()
+	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{Kind: "thumb", TargetID: r.ID, Arg: "256"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-ch:
+		rd, ok := ev.Data.(Ready)
+		if ev.Type != "thumb" || !ok || rd.ID != r.ID || rd.V != "256" {
+			t.Fatalf("event %+v", ev)
+		}
+	default:
+		t.Fatal("no event")
+	}
+	if !e.g.Exists(r, "256") {
+		t.Fatal("no output")
+	}
+}
+
+func TestHandler_FailureNoRetryNoEvent(t *testing.T) {
+	e, r := handlerEnv(t, func(string, []string) ([]byte, error) {
+		return nil, &execx.ExitError{Code: 1, Stderr: "bad"}
+	})
+	ch, unsub := e.g.Bus.Subscribe()
+	defer unsub()
+	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err != nil {
+		t.Fatalf("want nil after marker, got %v", err)
+	}
+	if !e.g.Failed(r, "256") {
+		t.Fatal("no marker")
+	}
+	select {
+	case ev := <-ch:
+		t.Fatalf("unexpected event %+v", ev)
+	default:
+	}
+	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "nope"}); err == nil {
+		t.Fatal("unknown variant must error")
+	}
+}
+
+func TestHandler_MissingRowNoError(t *testing.T) {
+	e, _ := handlerEnv(t, nil)
+	if err := Handler(e.g, e.roots)(context.Background(), jobs.Job{TargetID: 9999, Arg: "256"}); err != nil {
+		t.Fatal(err)
+	}
+}
