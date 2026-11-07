@@ -143,3 +143,11 @@ func TestAbs_LinuxColonAllowed(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestList_ConfigOrder(t *testing.T) {
+	in := []config.Root{{Name: "b", Path: "/b"}, {Name: "a", Path: "/a"}}
+	got := New(in).List()
+	if len(got) != 2 || got[0].Name != "b" || got[1].Name != "a" {
+		t.Fatalf("got %v", got)
+	}
+}

@@ -1,0 +1,158 @@
+// Package index scans the media roots into SQLite and serves folder listings
+// from that index.
+package index
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/probe"
+)
+
+// FileRow is one indexed directory entry. MTime is Unix milliseconds.
+type FileRow struct {
+	ID                   int64
+	Root, Rel, ParentRel string
+	Name                 string
+	IsDir                bool
+	Kind                 media.Kind
+	Size, MTime          int64
+	Width, Height        int
+	DurationMs           int64
+	HasEmbeddedArt       bool
+	Broken               string
+}
+
+// Store reads and writes the files and item_folders tables.
+type Store struct{ DB *sql.DB }
+
+const fileCols = `id, root, rel, parent_rel, name, is_dir, kind, size, mtime,
+	width, height, duration_ms, has_embedded_art, broken`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanRow(s scanner) (FileRow, error) {
+	var r FileRow
+	var kind string
+	var w, h, dur sql.NullInt64
+	var broken sql.NullString
+	err := s.Scan(&r.ID, &r.Root, &r.Rel, &r.ParentRel, &r.Name, &r.IsDir, &kind, &r.Size, &r.MTime,
+		&w, &h, &dur, &r.HasEmbeddedArt, &broken)
+	if err != nil {
+		return FileRow{}, err
+	}
+	r.Kind = media.Kind(kind)
+	r.Width, r.Height, r.DurationMs, r.Broken = int(w.Int64), int(h.Int64), dur.Int64, broken.String
+	return r, nil
+}
+
+// Children lists the entries directly inside parentRel ("" for the root
+// itself), ordered by name.
+func (s Store) Children(root, parentRel string) ([]FileRow, error) {
+	rows, err := s.DB.Query(`SELECT `+fileCols+` FROM files WHERE root=? AND parent_rel=? ORDER BY name`, root, parentRel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FileRow
+	for rows.Next() {
+		r, err := scanRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Get returns the row with the given id (sql.ErrNoRows when absent).
+func (s Store) Get(id int64) (FileRow, error) {
+	return scanRow(s.DB.QueryRow(`SELECT `+fileCols+` FROM files WHERE id=?`, id))
+}
+
+// Lookup returns the row for (root, rel) (sql.ErrNoRows when absent).
+func (s Store) Lookup(root, rel string) (FileRow, error) {
+	return scanRow(s.DB.QueryRow(`SELECT `+fileCols+` FROM files WHERE root=? AND rel=?`, root, rel))
+}
+
+// Item returns the item-folder detection result for a directory.
+func (s Store) Item(dirID int64) (media.Item, bool, error) {
+	var it media.Item
+	var fi, cv, ci sql.NullInt64
+	var mains string
+	err := s.DB.QueryRow(`SELECT folder_img_id, cover_video_id, cover_image_id, main_ids
+		FROM item_folders WHERE dir_id=?`, dirID).Scan(&fi, &cv, &ci, &mains)
+	if errors.Is(err, sql.ErrNoRows) {
+		return media.Item{}, false, nil
+	}
+	if err != nil {
+		return media.Item{}, false, err
+	}
+	it.FolderImg, it.CoverVideo, it.CoverImage = fi.Int64, cv.Int64, ci.Int64
+	if err := json.Unmarshal([]byte(mains), &it.Main); err != nil {
+		return media.Item{}, false, err
+	}
+	return it, true, nil
+}
+
+// SetProbe stores a probe result and records mtime as the probed mtime.
+func (s Store) SetProbe(id int64, p probe.Result, mtime int64) error {
+	codecs, err := json.Marshal(map[string]string{"video": p.VideoCodec, "audio": p.AudioCodec})
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`UPDATE files SET width=?, height=?, duration_ms=?, codecs=?,
+		has_embedded_art=?, broken=?, probed_mtime=? WHERE id=?`,
+		p.Width, p.Height, p.DurationMs, string(codecs), p.HasEmbeddedArt,
+		sql.NullString{String: p.Broken, Valid: p.Broken != ""}, mtime, id)
+	return err
+}
+
+// ProbeHandler returns the queue handler for "probe" jobs. onProbed, when
+// non-nil, receives the updated row after it has been persisted.
+func ProbeHandler(store Store, roots pathsafe.Roots, r execx.Runner, onProbed func(FileRow)) jobs.Handler {
+	return func(ctx context.Context, j jobs.Job) error {
+		row, err := store.Get(j.TargetID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // file was deleted since the job was queued
+		}
+		if err != nil {
+			return err
+		}
+		root, _, err := roots.Split(row.Root)
+		if err != nil {
+			return err
+		}
+		abs, err := roots.Abs(root, row.Rel)
+		if err != nil {
+			return err
+		}
+		res := probe.Probe(ctx, r, abs)
+		if res.Canceled {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return context.Canceled
+		}
+		if err := store.SetProbe(row.ID, res, row.MTime); err != nil {
+			return err
+		}
+		if onProbed != nil {
+			updated, err := store.Get(row.ID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			onProbed(updated)
+		}
+		return nil
+	}
+}

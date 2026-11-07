@@ -1,0 +1,417 @@
+package index
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/db"
+	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/pathsafe"
+)
+
+type env struct {
+	dir  string
+	root config.Root
+	d    *sql.DB
+	sc   *Scanner
+	bus  *events.Bus
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	root := config.Root{Name: "media", Path: dir}
+	bus := events.NewBus()
+	return &env{dir: dir, root: root, d: d, bus: bus, sc: &Scanner{
+		Store: Store{DB: d}, Roots: pathsafe.New([]config.Root{root}),
+		Q: jobs.New(d, 1), Bus: bus,
+	}}
+}
+
+func (e *env) write(t *testing.T, rel string, data string) string {
+	t.Helper()
+	p := filepath.Join(e.dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (e *env) scan(t *testing.T) {
+	t.Helper()
+	if err := e.sc.ScanAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) count(t *testing.T, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := e.d.QueryRow(q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (e *env) probeJobs(t *testing.T) int {
+	return e.count(t, `SELECT count(*) FROM jobs WHERE kind='probe'`)
+}
+
+func (e *env) rel(t *testing.T, rel string) FileRow {
+	t.Helper()
+	r, err := e.sc.Store.Lookup("media", rel)
+	if err != nil {
+		t.Fatalf("lookup %q: %v", rel, err)
+	}
+	return r
+}
+
+func TestScan_IndexesTree(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/b/pic.jpg", "x")
+	e.write(t, "a/song.mp3", "xx")
+	e.write(t, "a/sub.srt", "xxx")
+	e.write(t, "top.mp4", "xxxx")
+	e.scan(t)
+
+	if e.count(t, `SELECT count(*) FROM files WHERE rel=''`) != 0 {
+		t.Fatal("root must have no row")
+	}
+	want := map[string]struct {
+		kind   media.Kind
+		parent string
+		dir    bool
+	}{
+		"a":           {"dir", "", true},
+		"a/b":         {"dir", "a", true},
+		"a/b/pic.jpg": {"image", "a/b", false},
+		"a/song.mp3":  {"audio", "a", false},
+		"a/sub.srt":   {"subtitle", "a", false},
+		"top.mp4":     {"video", "", false},
+	}
+	if n := e.count(t, `SELECT count(*) FROM files`); n != len(want) {
+		t.Fatalf("rows = %d", n)
+	}
+	for rel, w := range want {
+		r := e.rel(t, rel)
+		if r.Kind != w.kind || r.ParentRel != w.parent || r.IsDir != w.dir || r.Root != "media" {
+			t.Errorf("%s: %+v", rel, r)
+		}
+	}
+	if r := e.rel(t, "a/song.mp3"); r.Size != 2 || r.MTime == 0 || r.Name != "song.mp3" {
+		t.Errorf("song: %+v", r)
+	}
+	if r := e.rel(t, "a"); r.Size != 0 {
+		t.Errorf("dir size = %d", r.Size)
+	}
+	kids, err := e.sc.Store.Children("media", "")
+	if err != nil || len(kids) != 2 || kids[0].Name != "a" || kids[1].Name != "top.mp4" {
+		t.Fatalf("children %v %v", kids, err)
+	}
+	// image, audio, video probed; subtitle not.
+	if n := e.probeJobs(t); n != 3 {
+		t.Fatalf("probe jobs = %d", n)
+	}
+	g, err := e.sc.Store.Get(kids[1].ID)
+	if err != nil || g.Rel != "top.mp4" {
+		t.Fatalf("get %v %v", g, err)
+	}
+	if _, err := e.sc.Store.Lookup("media", "nope"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("lookup missing: %v", err)
+	}
+}
+
+func TestScan_Unchanged_NoNewJobs(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/x.mp4", "x")
+	e.scan(t)
+	e.d.Exec(`DELETE FROM jobs`)
+	e.scan(t)
+	if n := e.probeJobs(t); n != 0 {
+		t.Fatalf("jobs = %d", n)
+	}
+}
+
+func TestScan_ChangedFile_Reprobes(t *testing.T) {
+	e := setup(t)
+	p := e.write(t, "x.mp4", "x")
+	e.scan(t)
+	e.d.Exec(`DELETE FROM jobs`)
+	nt := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(p, nt, nt); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	if n := e.probeJobs(t); n != 1 {
+		t.Fatalf("jobs = %d", n)
+	}
+	if r := e.rel(t, "x.mp4"); r.MTime != nt.UnixMilli() {
+		t.Fatalf("mtime %d want %d", r.MTime, nt.UnixMilli())
+	}
+}
+
+func TestScan_RemovesVanished(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/b/c.jpg", "x")
+	e.write(t, "a/d.mp3", "x")
+	e.write(t, "keep.mp4", "x")
+	e.scan(t)
+	if err := os.RemoveAll(filepath.Join(e.dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	if n := e.count(t, `SELECT count(*) FROM files`); n != 1 {
+		t.Fatalf("rows = %d", n)
+	}
+	e.write(t, "z.jpg", "x")
+	e.scan(t)
+	if err := os.Remove(filepath.Join(e.dir, "z.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	if n := e.count(t, `SELECT count(*) FROM files`); n != 1 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestScan_VanishedDirLikeEscaping(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a_b/f.jpg", "x")
+	e.write(t, "axb/f.jpg", "x")
+	e.write(t, "a%/f.jpg", "x")
+	e.scan(t)
+	if err := os.RemoveAll(filepath.Join(e.dir, "a_b")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	e.rel(t, "axb")
+	e.rel(t, "axb/f.jpg")
+	e.rel(t, "a%/f.jpg")
+	if _, err := e.sc.Store.Lookup("media", "a_b/f.jpg"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("a_b/f.jpg should be gone: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(e.dir, "a%")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	e.rel(t, "axb/f.jpg")
+	if n := e.count(t, `SELECT count(*) FROM files`); n != 2 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestScan_ItemFolder(t *testing.T) {
+	e := setup(t)
+	e.write(t, "item/folder.jpg", "x")
+	e.write(t, "item/cover.mp4", "x")
+	e.write(t, "item/video.mp4", "x")
+	e.write(t, "plain/pic.jpg", "x")
+	e.scan(t)
+	dir := e.rel(t, "item")
+	it, ok, err := e.sc.Store.Item(dir.ID)
+	if err != nil || !ok {
+		t.Fatalf("item %v %v", ok, err)
+	}
+	want := media.Item{
+		FolderImg: e.rel(t, "item/folder.jpg").ID, CoverVideo: e.rel(t, "item/cover.mp4").ID,
+		Main: []int64{e.rel(t, "item/video.mp4").ID},
+	}
+	if !reflect.DeepEqual(it, want) {
+		t.Fatalf("got %+v want %+v", it, want)
+	}
+	var ci sql.NullInt64
+	e.d.QueryRow(`SELECT cover_image_id FROM item_folders WHERE dir_id=?`, dir.ID).Scan(&ci)
+	if ci.Valid {
+		t.Fatal("cover_image_id should be NULL")
+	}
+	if _, ok, _ := e.sc.Store.Item(e.rel(t, "plain").ID); ok {
+		t.Fatal("plain is not an item")
+	}
+	// Removing the main file drops the item row.
+	os.Remove(filepath.Join(e.dir, "item", "video.mp4"))
+	e.scan(t)
+	if _, ok, _ := e.sc.Store.Item(dir.ID); ok {
+		t.Fatal("item row should be removed")
+	}
+}
+
+func TestScan_SkipsHidden(t *testing.T) {
+	e := setup(t)
+	e.write(t, ".trash/x.jpg", "x")
+	e.write(t, "ok.jpg", "x")
+	e.scan(t)
+	if n := e.count(t, `SELECT count(*) FROM files`); n != 1 {
+		t.Fatalf("rows = %d", n)
+	}
+	e.sc.ShowHidden = true
+	e.scan(t)
+	e.rel(t, ".trash/x.jpg")
+}
+
+func TestScan_ReprobesBrokenWhenMtimeChanges(t *testing.T) {
+	e := setup(t)
+	p := e.write(t, "x.mp4", "x")
+	nt := time.UnixMilli(200_000)
+	os.Chtimes(p, nt, nt)
+	e.scan(t)
+	id := e.rel(t, "x.mp4").ID
+	e.d.Exec(`UPDATE files SET broken='bad', probed_mtime=100 WHERE id=?`, id)
+	e.d.Exec(`DELETE FROM jobs`)
+	e.scan(t)
+	if n := e.probeJobs(t); n != 1 {
+		t.Fatalf("mtime differs: jobs = %d", n)
+	}
+	e.d.Exec(`UPDATE files SET probed_mtime=200000 WHERE id=?`, id)
+	e.d.Exec(`DELETE FROM jobs`)
+	e.scan(t)
+	if n := e.probeJobs(t); n != 0 {
+		t.Fatalf("mtime same: jobs = %d", n)
+	}
+}
+
+func drain(ch <-chan events.Event) []events.Event {
+	var out []events.Event
+	for {
+		select {
+		case e := <-ch:
+			out = append(out, e)
+		default:
+			return out
+		}
+	}
+}
+
+func TestScan_PublishesDirEvent(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/x.jpg", "x")
+	e.write(t, "b/y.jpg", "x")
+	e.scan(t)
+	ch, unsub := e.bus.Subscribe()
+	defer unsub()
+	e.scan(t)
+	if got := drain(ch); len(got) != 0 {
+		t.Fatalf("unchanged scan published %v", got)
+	}
+	e.write(t, "a/new.jpg", "x")
+	e.scan(t)
+	got := drain(ch)
+	if len(got) != 1 || got[0].Type != "dir" || got[0].Data != "media/a" {
+		t.Fatalf("events %v", got)
+	}
+	e.write(t, "top.jpg", "x")
+	e.scan(t)
+	got = drain(ch)
+	if len(got) != 1 || got[0].Data != "media" {
+		t.Fatalf("root events %v", got)
+	}
+}
+
+func TestScan_NonRecursive(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/b/c.jpg", "x")
+	if err := e.sc.ScanDir(context.Background(), e.root, "", false); err != nil {
+		t.Fatal(err)
+	}
+	e.rel(t, "a")
+	if _, err := e.sc.Store.Lookup("media", "a/b"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("should not descend: %v", err)
+	}
+}
+
+func TestScan_SymlinkDirNotFollowed(t *testing.T) {
+	e := setup(t)
+	e.write(t, "real/f.jpg", "x")
+	if err := os.Symlink(filepath.Join(e.dir, "real"), filepath.Join(e.dir, "link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "o.jpg"), []byte("x"), 0o644)
+	os.Symlink(filepath.Join(outside, "o.jpg"), filepath.Join(e.dir, "esc.jpg"))
+	e.scan(t)
+	e.rel(t, "real/f.jpg")
+	if n := e.count(t, `SELECT count(*) FROM files WHERE rel LIKE 'link%' OR rel='esc.jpg'`); n != 0 {
+		t.Fatalf("symlinked entries indexed: %d", n)
+	}
+}
+
+func jpegJSON() []byte {
+	return []byte(`{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":640,"height":480}],"format":{"duration":"0"}}`)
+}
+
+func TestProbeHandler_PersistsAndCallsBack(t *testing.T) {
+	e := setup(t)
+	e.write(t, "x.jpg", "x")
+	e.scan(t)
+	row := e.rel(t, "x.jpg")
+	fake := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return jpegJSON(), nil }}
+	var got FileRow
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(r FileRow) { got = r })
+	if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: row.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != row.ID || got.Width != 640 || got.Height != 480 {
+		t.Fatalf("callback row %+v", got)
+	}
+	var codecs string
+	var pm int64
+	e.d.QueryRow(`SELECT codecs, probed_mtime FROM files WHERE id=?`, row.ID).Scan(&codecs, &pm)
+	var c map[string]string
+	if err := json.Unmarshal([]byte(codecs), &c); err != nil || c["video"] != "mjpeg" {
+		t.Fatalf("codecs %q %v", codecs, err)
+	}
+	if pm != row.MTime {
+		t.Fatalf("probed_mtime %d want %d", pm, row.MTime)
+	}
+	// Missing row is not an error; nil callback is allowed.
+	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil)(context.Background(), jobs.Job{TargetID: 9999}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil)(context.Background(), jobs.Job{TargetID: row.ID}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProbeHandler_CanceledNotPersisted(t *testing.T) {
+	e := setup(t)
+	e.write(t, "x.jpg", "x")
+	e.scan(t)
+	row := e.rel(t, "x.jpg")
+	ctx, cancel := context.WithCancel(context.Background())
+	fake := &execx.Fake{Respond: func(string, []string) ([]byte, error) {
+		cancel()
+		return nil, ctx.Err()
+	}}
+	called := false
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(FileRow) { called = true })
+	err := h(ctx, jobs.Job{Kind: "probe", TargetID: row.ID})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if called {
+		t.Fatal("callback must not run")
+	}
+	var pm, w sql.NullInt64
+	e.d.QueryRow(`SELECT probed_mtime, width FROM files WHERE id=?`, row.ID).Scan(&pm, &w)
+	if pm.Valid || w.Valid {
+		t.Fatal("canceled probe was persisted")
+	}
+}

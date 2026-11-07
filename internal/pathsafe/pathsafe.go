@@ -21,6 +21,7 @@ var (
 // Roots resolves client paths against configured roots by name.
 type Roots struct {
 	byName map[string]config.Root
+	order  []config.Root
 }
 
 func New(roots []config.Root) Roots {
@@ -28,7 +29,12 @@ func New(roots []config.Root) Roots {
 	for _, r := range roots {
 		m[r.Name] = r
 	}
-	return Roots{byName: m}
+	return Roots{byName: m, order: append([]config.Root(nil), roots...)}
+}
+
+// List returns the configured roots in configuration order.
+func (r Roots) List() []config.Root {
+	return append([]config.Root(nil), r.order...)
 }
 
 // Split parses "<root>" or "<root>/<rel>" lexically (no filesystem access).
