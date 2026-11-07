@@ -3,10 +3,12 @@
   let {
     path, error = $bindable(''), canBack, canForward, canUp,
     onBack, onForward, onUp, onGo, onToggleTree, onTogglePreview, onLogout, username,
+    view, tileSize, onView, onSize,
   }: {
     path: string; error?: string; canBack: boolean; canForward: boolean; canUp: boolean
     onBack: () => void; onForward: () => void; onUp: () => void; onGo: (p: string) => void
     onToggleTree: () => void; onTogglePreview: () => void; onLogout: () => void; username: string
+    view: 'grid' | 'details'; tileSize: number; onView: (v: 'grid' | 'details') => void; onSize: (n: number) => void
   } = $props()
 </script>
 
@@ -24,10 +26,16 @@
     <svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
   </button>
   <Breadcrumb {path} bind:error {onGo} />
-  <button class="iconbtn" aria-label="Switch view" title="View" disabled>
-    <svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" /><rect x="9" y="2" width="5" height="5" /><rect x="2" y="9" width="5" height="5" /><rect x="9" y="9" width="5" height="5" /></svg>
+  <button class="iconbtn" aria-label={view === 'grid' ? 'Switch to details view' : 'Switch to grid view'}
+    title={view === 'grid' ? 'Details view' : 'Grid view'} onclick={() => onView(view === 'grid' ? 'details' : 'grid')}>
+    {#if view === 'grid'}
+      <svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
+    {:else}
+      <svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" /><rect x="9" y="2" width="5" height="5" /><rect x="2" y="9" width="5" height="5" /><rect x="9" y="9" width="5" height="5" /></svg>
+    {/if}
   </button>
-  <input class="size" type="range" min="0" max="100" aria-label="Thumbnail size" disabled />
+  <input class="size" type="range" min="96" max="384" step="8" aria-label="Thumbnail size"
+    value={tileSize} disabled={view !== 'grid'} oninput={(e) => onSize(Number(e.currentTarget.value))} />
   <button class="iconbtn" aria-label="Hover sound" title="Hover sound" disabled>
     <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM12 5.5a3.5 3.5 0 010 5" /></svg>
   </button>

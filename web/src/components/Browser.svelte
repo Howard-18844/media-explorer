@@ -1,0 +1,117 @@
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import type { Entry } from '../lib/api'
+  import { clear, remap, type Sel } from '../lib/selection'
+  import { sortEntries, type SortBy } from '../lib/sort'
+  import Grid from './Grid.svelte'
+  import Details from './Details.svelte'
+  import ContextMenu from './ContextMenu.svelte'
+  import KindIcon from './KindIcon.svelte'
+
+  let {
+    entries, view, tileSize, onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange,
+  }: {
+    entries: Entry[]
+    view: 'grid' | 'details'
+    tileSize: number
+    onNavigate: (path: string) => void
+    onOpenItem: (e: Entry) => void
+    onOpenImage: (e: Entry) => void
+    onPreview: (e: Entry) => void
+    onSelectionChange: (e: Entry[]) => void
+  } = $props()
+
+  // Sort is session-only component state.
+  let sortBy = $state<SortBy>('name')
+  let order = $state<'asc' | 'desc'>('asc')
+  const sorted = $derived(sortEntries(entries, sortBy, order))
+
+  // Selection is held as indices into `sorted` (what the lib operates on) and
+  // re-mapped by entry path whenever the sorted list changes (re-sort or reload),
+  // so it survives sorting and reloads; vanished entries drop out.
+  let sel = $state.raw<Sel>(clear())
+  let prevKeys: string[] = []
+  $effect(() => {
+    const keys = sorted.map((e) => e.path)
+    untrack(() => {
+      sel = remap(sel, prevKeys, keys)
+      prevKeys = keys
+    })
+  })
+  $effect(() => {
+    const s = sel
+    const list = untrack(() => sorted)
+    onSelectionChange([...s.selected].sort((a, b) => a - b).map((i) => list[i]).filter(Boolean))
+  })
+
+  function sort(by: SortBy) {
+    if (sortBy === by) order = order === 'asc' ? 'desc' : 'asc'
+    else { sortBy = by; order = 'asc' }
+  }
+
+  function open(e: Entry, forceFolder: boolean) {
+    if (e.kind === 'dir') {
+      if (!forceFolder && e.item && e.item.main.length === 1) onOpenItem(e)
+      else onNavigate(e.path)
+    } else if (e.kind === 'image') onOpenImage(e)
+    else onPreview(e)
+  }
+
+  let menu = $state<{ x: number; y: number; entry: Entry } | null>(null)
+  const menuItems = $derived(
+    menu
+      ? [
+          { label: 'Open', action: () => open(menu!.entry, false) },
+          { label: 'Open folder', hidden: menu.entry.kind !== 'dir', action: () => onNavigate(menu!.entry.path) },
+          {
+            label: 'Open in new tab', hidden: menu.entry.kind === 'dir',
+            action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
+          },
+          { label: 'Properties', action: () => onPreview(menu!.entry) },
+        ]
+      : [],
+  )
+
+  const status = $derived(
+    `${entries.length} items` + (sel.selected.size ? ` · ${sel.selected.size} selected` : ''),
+  )
+</script>
+
+<div class="browser">
+  {#if view === 'grid'}
+    <Grid items={sorted} bind:sel {tileSize} label="Files" onOpen={open}
+      onContext={(x, y, entry) => (menu = { x, y, entry })}>
+      {#snippet tile(e: Entry, size: number)}
+        <div class="tile">
+          <div class="thumb" style="height:{size}px">
+            {#if e.thumb}
+              <img loading="lazy" draggable="false" alt="" src={e.thumb + '&v=' + (size <= 200 ? 256 : 512)} />
+            {:else}
+              <KindIcon kind={e.kind} size={Math.round(size * 0.4)} />
+            {/if}
+          </div>
+          <div class="label" title={e.name}>{e.name}</div>
+        </div>
+      {/snippet}
+    </Grid>
+  {:else}
+    <Details items={sorted} bind:sel {sortBy} {order} onSort={sort} onOpen={open}
+      onContext={(x, y, entry) => (menu = { x, y, entry })} />
+  {/if}
+  <div class="status" role="status">{status}</div>
+  {#if menu}
+    <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => (menu = null)} />
+  {/if}
+</div>
+
+<style>
+  .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .status { flex: none; padding: 4px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); background: var(--surface); }
+  .tile { height: 100%; display: flex; flex-direction: column; padding: 0; }
+  .thumb { flex: none; display: grid; place-items: center; overflow: hidden; width: 100%; }
+  .thumb img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  .label {
+    padding: 4px 4px 0; font-size: 12px; line-height: 16px; text-align: center; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+</style>

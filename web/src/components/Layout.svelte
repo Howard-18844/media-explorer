@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, type Entry } from '../lib/api'
+  import { api, type Entry, type UserSettings } from '../lib/api'
   import { createNav, fromHash, toHash, parentOf } from '../lib/nav'
   import Toolbar from './Toolbar.svelte'
   import Tree from './Tree.svelte'
+  import Browser from './Browser.svelte'
 
   let { username, onLogout }: { username: string; onLogout: () => void } = $props()
 
@@ -17,6 +18,28 @@
   let previewOpen = $state(false)
   let treeWidth = $state(readWidth())
   let roots: string[] = []
+  let view = $state<UserSettings['view']>('grid')
+  let tileSize = $state(160)
+  let previewEntry = $state<Entry | null>(null)
+  let sizeTimer: ReturnType<typeof setTimeout> | undefined
+
+  function setView(v: UserSettings['view']) {
+    view = v
+    api.saveSettings({ view: v }).catch(() => {})
+  }
+  function setSize(n: number) {
+    tileSize = n
+    clearTimeout(sizeTimer)
+    sizeTimer = setTimeout(() => api.saveSettings({ tileSize: n }).catch(() => {}), 300)
+  }
+  function showEntry(e: Entry) {
+    previewEntry = e
+    previewOpen = true
+    treeOpen = false
+  }
+  function selectionChanged(s: Entry[]) {
+    previewEntry = s.length === 1 ? s[0] : null
+  }
 
   function readWidth(): number {
     try {
@@ -101,6 +124,11 @@
   onMount(() => {
     let closeEvents = () => {}
     let alive = true
+    api.settings().then((s) => {
+      if (!alive) return
+      if (s.view === 'grid' || s.view === 'details') view = s.view
+      if (s.tileSize >= 96 && s.tileSize <= 384) tileSize = s.tileSize
+    }).catch(() => {})
     ;(async () => {
       try { roots = (await api.roots()).map((r) => r.name) } catch { /* 401 handled by App */ }
       if (!alive) return
@@ -125,7 +153,7 @@
       if (p && p !== current) go(p)
     }
     window.addEventListener('hashchange', onHash)
-    return () => { alive = false; closeEvents(); window.removeEventListener('hashchange', onHash) }
+    return () => { alive = false; clearTimeout(sizeTimer); closeEvents(); window.removeEventListener('hashchange', onHash) }
   })
 </script>
 
@@ -133,7 +161,7 @@
 
 <div class="app">
   <Toolbar path={current} bind:error={pathError} {canBack} {canForward} canUp={parentOf(current) !== null}
-    onBack={back} onForward={forward} onUp={up} onGo={go} {username} {onLogout}
+    onBack={back} onForward={forward} onUp={up} onGo={go} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
     onToggleTree={() => { treeOpen = !treeOpen; previewOpen = false }}
     onTogglePreview={() => { previewOpen = !previewOpen; treeOpen = false }} />
   <div class="body" style="--tree-w:{treeWidth}px">
@@ -143,14 +171,12 @@
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
     <main>
-      <!-- Placeholder list; Task 15 replaces this with Grid/Details. -->
-      <ul class="plain">
-        {#each entries as e (e.id || e.path)}
-          <li><button onclick={() => e.kind === 'dir' && go(e.path)}>{e.name}</button></li>
-        {/each}
-      </ul>
+      <Browser {entries} {view} {tileSize} onNavigate={go} onOpenItem={showEntry} onOpenImage={showEntry}
+        onPreview={showEntry} onSelectionChange={selectionChanged} />
     </main>
-    <aside class="preview" class:open={previewOpen} aria-label="Preview"></aside>
+    <aside class="preview" class:open={previewOpen} aria-label="Preview">
+      {#if previewEntry}<p class="pname">{previewEntry.name}</p>{/if}
+    </aside>
   </div>
   {#if treeOpen || previewOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -164,11 +190,9 @@
   .tree { width: var(--tree-w); flex: none; overflow: auto; background: var(--surface); padding: 6px 2px; }
   .split { width: 5px; flex: none; cursor: col-resize; background: var(--border); background-clip: content-box; border: 2px solid transparent; border-width: 0 2px; }
   .split:hover, .split:focus-visible { background-color: var(--accent); }
-  main { flex: 1; min-width: 0; overflow: auto; background: var(--surface-2); }
+  main { flex: 1; min-width: 0; overflow: hidden; background: var(--surface-2); }
   .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); }
-  .plain { list-style: none; margin: 0; padding: 8px; }
-  .plain button { background: transparent; border: 0; padding: 4px 8px; border-radius: var(--radius-sm); width: 100%; text-align: left; }
-  .plain button:hover { background: var(--hover); }
+  .pname { margin: 0; padding: 12px; word-break: break-word; }
   .backdrop { display: none; }
   @media (max-width: 767px) {
     .split { display: none; }
