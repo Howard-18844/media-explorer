@@ -5,7 +5,9 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,34 @@ const (
 
 // maxAttempts is the total number of tries before a job is marked failed.
 const maxAttempts = 3
+
+const (
+	claimRetry   = 250 * time.Millisecond
+	finishTries  = 5
+	finishPeriod = 50 * time.Millisecond
+)
+
+// finish runs a state-changing statement for job id, retrying briefly on
+// error. If stopOnCancel is set it gives up early once ctx is done.
+func (q *Queue) finish(ctx context.Context, stopOnCancel bool, id int64, query string, args ...any) {
+	var err error
+	for i := 0; i < finishTries; i++ {
+		if _, err = q.db.Exec(query, args...); err == nil {
+			return
+		}
+		if i == finishTries-1 || (stopOnCancel && ctx.Err() != nil) {
+			break
+		}
+		time.Sleep(finishPeriod)
+	}
+	q.Log.Error("jobs: could not update job state", "job", id, "err", err)
+}
+
+// dbx is the subset of *sql.DB the queue uses; it is also the test seam.
+type dbx interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
 
 type Handler func(ctx context.Context, j Job) error
 
@@ -37,7 +67,10 @@ type Queue struct {
 	// failed attempt. Set before Start.
 	Backoff func(attempt int) time.Duration
 
-	db      *sql.DB
+	// Log receives operational errors. Defaults to slog.Default().
+	Log *slog.Logger
+
+	db      dbx
 	workers int
 	notify  chan struct{}
 
@@ -52,6 +85,7 @@ func New(db *sql.DB, workers int) *Queue {
 	}
 	return &Queue{
 		db:       db,
+		Log:      slog.Default(),
 		workers:  workers,
 		notify:   make(chan struct{}, workers),
 		handlers: map[string]Handler{},
@@ -103,7 +137,9 @@ func (q *Queue) Bump(kind string, target int64, arg string, prio int) error {
 // Start resets interrupted jobs and launches the workers. It returns
 // immediately; workers stop when ctx is canceled.
 func (q *Queue) Start(ctx context.Context) {
-	q.db.Exec(`UPDATE jobs SET state='queued' WHERE state='running'`)
+	if _, err := q.db.Exec(`UPDATE jobs SET state='queued' WHERE state='running'`); err != nil {
+		q.Log.Error("jobs: reset running rows failed", "err", err)
+	}
 	for i := 0; i < q.workers; i++ {
 		go q.worker(ctx)
 	}
@@ -126,12 +162,18 @@ func (q *Queue) Wait() {
 
 func (q *Queue) worker(ctx context.Context) {
 	for ctx.Err() == nil {
-		j, ok := q.claim()
+		j, ok, err := q.claim()
 		if !ok {
+			var retry <-chan time.Time
+			if err != nil {
+				q.Log.Error("jobs: claim failed", "err", err)
+				retry = time.After(claimRetry)
+			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-q.notify:
+			case <-retry:
 			}
 			continue
 		}
@@ -139,7 +181,7 @@ func (q *Queue) worker(ctx context.Context) {
 	}
 }
 
-func (q *Queue) claim() (Job, bool) {
+func (q *Queue) claim() (Job, bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	excl := ""
@@ -157,10 +199,13 @@ func (q *Queue) claim() (Job, bool) {
 		WHERE id=(SELECT id FROM jobs WHERE state='queued'`+excl+` ORDER BY priority DESC, id ASC LIMIT 1)
 		RETURNING id, kind, target_id, arg, priority, attempts`, args...).
 		Scan(&j.ID, &j.Kind, &j.TargetID, &j.Arg, &j.Priority, &j.Attempts)
-	if err != nil {
-		return Job{}, false
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, false, nil
 	}
-	return j, true
+	if err != nil {
+		return Job{}, false, err
+	}
+	return j, true, nil
 }
 
 func (q *Queue) run(ctx context.Context, j Job) {
@@ -168,36 +213,36 @@ func (q *Queue) run(ctx context.Context, j Job) {
 	h := q.handlers[j.Kind]
 	q.mu.Unlock()
 	if h == nil {
-		q.fail(j, fmt.Errorf("no handler for kind %s", j.Kind))
+		q.fail(ctx, j, fmt.Errorf("no handler for kind %s", j.Kind))
 		return
 	}
 	err := safeCall(ctx, h, j)
 	switch {
 	case err == nil:
-		q.db.Exec(`DELETE FROM jobs WHERE id=?`, j.ID)
+		q.finish(ctx, true, j.ID, `DELETE FROM jobs WHERE id=?`, j.ID)
 	case ctx.Err() != nil:
 		// Interrupted by shutdown: put it back without counting the attempt.
-		q.db.Exec(`UPDATE jobs SET state='queued', attempts=attempts-1 WHERE id=?`, j.ID)
+		q.finish(ctx, false, j.ID, `UPDATE jobs SET state='queued', attempts=attempts-1 WHERE id=?`, j.ID)
 	default:
-		q.fail(j, err)
+		q.fail(ctx, j, err)
 	}
 }
 
-func (q *Queue) fail(j Job, err error) {
+func (q *Queue) fail(ctx context.Context, j Job, err error) {
 	if j.Attempts >= maxAttempts {
-		q.db.Exec(`UPDATE jobs SET state='failed', error=? WHERE id=?`, err.Error(), j.ID)
+		q.finish(ctx, true, j.ID, `UPDATE jobs SET state='failed', error=? WHERE id=?`, err.Error(), j.ID)
 		return
 	}
 	d := q.Backoff(j.Attempts)
 	if d <= 0 {
-		q.db.Exec(`UPDATE jobs SET state='queued', error=? WHERE id=?`, err.Error(), j.ID)
+		q.finish(ctx, true, j.ID, `UPDATE jobs SET state='queued', error=? WHERE id=?`, err.Error(), j.ID)
 		q.wake()
 		return
 	}
 	q.mu.Lock()
 	q.delayed[j.ID] = struct{}{}
 	q.mu.Unlock()
-	q.db.Exec(`UPDATE jobs SET state='queued', error=? WHERE id=?`, err.Error(), j.ID)
+	q.finish(ctx, true, j.ID, `UPDATE jobs SET state='queued', error=? WHERE id=?`, err.Error(), j.ID)
 	time.AfterFunc(d, func() {
 		q.mu.Lock()
 		delete(q.delayed, j.ID)

@@ -4,13 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/db"
+	_ "modernc.org/sqlite"
 )
 
 func newQ(t *testing.T, workers int) (*Queue, *sql.DB) {
@@ -267,5 +270,69 @@ func TestPanic_CountsAsFailure(t *testing.T) {
 	}
 	if state != "failed" || msg != "panic: oops" {
 		t.Fatalf("state=%s err=%q", state, msg)
+	}
+}
+
+// flaky wraps a real DB and fails the first N matching calls.
+type flaky struct {
+	dbx
+	mu        sync.Mutex
+	failQuery int // QueryRow calls (claims) to fail
+	failExec  int // Exec calls starting with execPfx to fail
+	execPfx   string
+}
+
+func (f *flaky) QueryRow(query string, args ...any) *sql.Row {
+	f.mu.Lock()
+	fail := f.failQuery > 0
+	if fail {
+		f.failQuery--
+	}
+	f.mu.Unlock()
+	if fail {
+		// A closed DB yields a non-ErrNoRows error.
+		bad, _ := sql.Open("sqlite", filepath.Join(os.TempDir(), "nonexistent-dir-xyz", "x.db"))
+		return bad.QueryRow("SELECT 1")
+	}
+	return f.dbx.QueryRow(query, args...)
+}
+
+func (f *flaky) Exec(query string, args ...any) (sql.Result, error) {
+	f.mu.Lock()
+	fail := f.failExec > 0 && strings.HasPrefix(query, f.execPfx)
+	if fail {
+		f.failExec--
+	}
+	f.mu.Unlock()
+	if fail {
+		return nil, errors.New("injected exec failure")
+	}
+	return f.dbx.Exec(query, args...)
+}
+
+func TestClaimError_RecoversWithoutEnqueue(t *testing.T) {
+	q, _ := newQ(t, 1)
+	var handled atomic.Int32
+	q.Handle("k", func(ctx context.Context, j Job) error { handled.Add(1); return nil })
+	q.Enqueue("k", 1, "", 10)
+	q.db = &flaky{dbx: q.db, failQuery: 2}
+	start(t, q)
+	waitDone(t, q)
+	if handled.Load() != 1 {
+		t.Fatalf("handled %d", handled.Load())
+	}
+}
+
+func TestFinishError_RetriesThenSucceeds(t *testing.T) {
+	q, d := newQ(t, 1)
+	q.Handle("k", func(ctx context.Context, j Job) error { return nil })
+	q.Enqueue("k", 1, "", 10)
+	q.db = &flaky{dbx: q.db, failExec: 2, execPfx: "DELETE"}
+	start(t, q)
+	waitDone(t, q)
+	var n int
+	d.QueryRow(`SELECT COUNT(*) FROM jobs`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("rows left: %d", n)
 	}
 }
