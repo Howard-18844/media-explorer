@@ -95,7 +95,20 @@ Rules:
 - **Hover** (after a configurable delay, default 300 ms): play `cover.mp4` inside the tile. If there is no cover.mp4, show `cover.jpg`. If neither exists, folder.jpg stays.
 - **Hover sound:** a global setting (muted / with sound), a 🔊/🔇 toolbar toggle, and a volume slider. Browser autoplay policy means sound starts working after the first click on the page in a session. The UI shows a one-time hint about this.
 - **Double-click / Enter** on an item folder plays the main media. If there are several main files, it opens the folder instead. A modifier (Ctrl+Enter, or right-click → "Open folder") always opens the folder.
-- In the player, audio items show `cover.mp4` (looped, muted) or `cover.jpg` as the visual.
+- **Audio items, player visual.** The indexer records whether the audio file has embedded cover art (ffprobe `attached_pic` stream, or ID3 `APIC` / RIFF tags in WAV). The visual is chosen like this:
+
+  | Embedded cover art in audio | `cover.mp4` in folder | Shown in player |
+  |---|---|---|
+  | Yes | No | Embedded cover art |
+  | No | Yes | `cover.mp4` as the video |
+  | No | No | `cover.jpg` |
+  | Yes | Yes | `cover.mp4` as the video |
+
+  In other words, `cover.mp4` always wins. Embedded art is used only when there is no `cover.mp4`. `cover.jpg` is used only when there is neither.
+  - "As the video" means `cover.mp4` plays looped and muted behind the player controls, with sound coming from the audio file. If the audio is longer than the cover, the cover loops. Seeking the audio does not seek the cover.
+  - Fallback if the chosen source is missing or unreadable: `folder.jpg`, then a generic music icon.
+  - Embedded art is extracted once to the thumbnail cache (WebP) and never written back into the folder.
+- The **hover preview** on the tile uses the same precedence: `cover.mp4`, then embedded art (audio items only), then `cover.jpg`.
 - Folders not following the convention behave like normal Explorer folders. Their tiles show a mosaic of the first few thumbnails.
 
 ## 4. Supported formats
@@ -305,7 +318,7 @@ services:
 
 ## 10. Testing
 
-- **Unit (Go):** subtitle parsers and converters, item-folder detection, compatibility classification, fix-ladder selection, path safety, search query building, conflict handling.
+- **Unit (Go):** subtitle parsers and converters, item-folder detection, audio cover precedence (all four table rows, plus fallbacks), compatibility classification, fix-ladder selection, path safety, search query building, conflict handling.
 - **Integration:** a fixture library (small mp4, mkv, ts, mp3, wav, deliberately broken or odd-codec files, and srt/ass/vtt/sup/idx subtitles) run through index → thumbs → stream → fix.
 - **UI (Playwright):** browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, folder subtitle auto-selected over embedded, subtitle upload, image edit save.
 - **Hardware smoke test** (run on the N95): VAAPI decode and encode of a 4K HEVC 10-bit clip, tone mapping, and measured transcode speed (target ≥ 1× real time for a 4K → 4K H.264 transcode).
