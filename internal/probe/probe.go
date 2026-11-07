@@ -20,6 +20,8 @@ type Result struct {
 	VideoCodec, AudioCodec string
 	HasEmbeddedArt         bool
 	Broken                 string
+	// Canceled is set when ctx ended mid-probe; the result must not be persisted.
+	Canceled bool
 }
 
 var rawExts = map[string]bool{".cr2": true, ".nef": true, ".arw": true, ".dng": true}
@@ -46,6 +48,9 @@ func Probe(ctx context.Context, r execx.Runner, absPath string) Result {
 	}
 	out, err := r.Run(ctx, "ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", absPath)
 	if err != nil {
+		if canceled(ctx, err) {
+			return Result{Canceled: true}
+		}
 		return Result{Broken: brokenReason(err)}
 	}
 	var p ffprobeOut
@@ -79,6 +84,9 @@ func Probe(ctx context.Context, r execx.Runner, absPath string) Result {
 func probeRAW(ctx context.Context, r execx.Runner, absPath string) Result {
 	out, err := r.Run(ctx, "exiftool", "-j", "-ImageWidth", "-ImageHeight", absPath)
 	if err != nil {
+		if canceled(ctx, err) {
+			return Result{Canceled: true}
+		}
 		return Result{Broken: brokenReason(err)}
 	}
 	var arr []struct{ ImageWidth, ImageHeight int }
@@ -108,4 +116,8 @@ func brokenReason(err error) string {
 		first = first[:200]
 	}
 	return "probe failed: " + first
+}
+
+func canceled(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

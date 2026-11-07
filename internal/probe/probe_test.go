@@ -32,8 +32,8 @@ func TestProbe_Video4KHEVC(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	want := []string{"ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "/m/a.mp4"}
-	if strings.Join(f.Calls[0], " ") != strings.Join(want, " ") {
-		t.Fatalf("call = %v", f.Calls[0])
+	if strings.Join(f.CallsSnapshot()[0], " ") != strings.Join(want, " ") {
+		t.Fatalf("call = %v", f.CallsSnapshot()[0])
 	}
 }
 
@@ -110,7 +110,15 @@ func TestProbe_RAWUsesExiftool(t *testing.T) {
 	if r.Width != 6000 || r.Height != 4000 || r.Broken != "" {
 		t.Fatalf("%+v", r)
 	}
-	if got := strings.Join(f.Calls[0], " "); got != "exiftool -j -ImageWidth -ImageHeight /m/a.CR2" {
+	if got := strings.Join(f.CallsSnapshot()[0], " "); got != "exiftool -j -ImageWidth -ImageHeight /m/a.CR2" {
 		t.Fatalf("call = %s", got)
+	}
+}
+
+func TestProbe_Canceled(t *testing.T) {
+	f := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return nil, context.Canceled }}
+	r := Probe(context.Background(), f, "/m/a.mp4")
+	if !r.Canceled || r.Broken != "" {
+		t.Fatalf("%+v", r)
 	}
 }

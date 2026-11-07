@@ -42,6 +42,9 @@ func (o OS) Run(ctx context.Context, name string, args ...string) ([]byte, error
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return stdout.Bytes(), ctxErr
+		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			return stdout.Bytes(), &ExitError{Code: ee.ExitCode(), Stderr: stderr.String()}
@@ -67,4 +70,15 @@ func (f *Fake) Run(_ context.Context, name string, args ...string) ([]byte, erro
 		return nil, nil
 	}
 	return respond(name, args)
+}
+
+// CallsSnapshot returns a copy of the recorded calls, safe during concurrent use.
+func (f *Fake) CallsSnapshot() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([][]string, len(f.Calls))
+	for i, c := range f.Calls {
+		out[i] = append([]string(nil), c...)
+	}
+	return out
 }
