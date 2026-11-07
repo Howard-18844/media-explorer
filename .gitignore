@@ -4,3 +4,4 @@ web/dist/*
 web/node_modules/
 testdata/library/
 e2e/node_modules/
+testdata/fixtures/

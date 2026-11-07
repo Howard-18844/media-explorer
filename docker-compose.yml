@@ -1,0 +1,22 @@
+services:
+  app:
+    build: .
+    ports: ["8750:8750"]
+    devices: ["/dev/dri:/dev/dri"]
+    group_add: ["${RENDER_GID:-render}"]
+    volumes:
+      - ${MEDIA_DIR:-/srv/media}:/media
+      - ./data:/data
+    environment:
+      ME_PORT: "8750"
+      ME_MEDIA_ROOTS: /media
+      ME_THUMB_WORKERS: "2"
+    restart: unless-stopped
+
+  # Phase 4 placeholder
+  # whisper:
+  #   image: ...
+
+  # Phase 6 placeholder
+  # scripts:
+  #   image: ...

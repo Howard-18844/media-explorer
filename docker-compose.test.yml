@@ -1,0 +1,23 @@
+services:
+  test:
+    build:
+      context: .
+      target: test
+    working_dir: /src
+    volumes:
+      - .:/src
+    environment:
+      ME_FIXTURES: /src/testdata/fixtures
+    command: >
+      bash -c "bash testdata/gen-fixtures.sh &&
+      go test -count=1 ./... &&
+      go test -race -short -count=1 ./... &&
+      go test -race -short -count=1 -tags integration ./..."
+
+  app-e2e:
+    build: .
+    ports: ["8750:8750"]
+    volumes:
+      - ./testdata/library:/media:ro
+    tmpfs:
+      - /data:uid=1000,gid=1000

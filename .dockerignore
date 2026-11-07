@@ -1,0 +1,6 @@
+data/
+testdata/library/
+testdata/fixtures/
+**/node_modules
+.git
+.superpowers
