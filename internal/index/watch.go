@@ -1,0 +1,397 @@
+package index
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/davidho/media-explorer/internal/config"
+	"github.com/fsnotify/fsnotify"
+)
+
+const (
+	defaultDebounce   = 2 * time.Second
+	defaultStableWait = 2 * time.Second
+	defaultRescan     = time.Hour
+)
+
+// Watcher keeps the index current using filesystem notifications, with a
+// periodic full rescan as a safety net (and the only mechanism when watching
+// is limited).
+type Watcher struct {
+	S          *Scanner
+	Debounce   time.Duration // quiet period per directory before it is rescanned
+	StableWait time.Duration // gap between the two size checks of a changed file
+	Rescan     time.Duration // interval of the full rescan
+	Warn       func(string)  // called once when watching becomes limited
+
+	// Test hooks; nil means the default.
+	add     func(path string) error
+	scanDir func(ctx context.Context, root config.Root, rel string, recursive bool) error
+	onReady func() // called once the startup walk is done
+
+	addFn func(string) error // resolved in Run
+
+	mu       sync.Mutex
+	pending  map[dirKey]*pendEntry
+	closed   bool
+	wg       sync.WaitGroup
+	degraded string
+	rescanCh chan struct{}
+	ctx      context.Context
+}
+
+type dirKey struct{ root, rel string }
+
+type pendEntry struct {
+	recursive bool
+	files     map[string]struct{} // names changed in this dir
+	timer     *time.Timer
+}
+
+// NewWatcher builds a Watcher; zero durations select the defaults.
+func NewWatcher(s *Scanner, debounce, stableWait, rescan time.Duration, warn func(string)) *Watcher {
+	w := &Watcher{S: s, Debounce: debounce, StableWait: stableWait, Rescan: rescan, Warn: warn}
+	w.applyDefaults()
+	return w
+}
+
+func (w *Watcher) applyDefaults() {
+	if w.Debounce <= 0 {
+		w.Debounce = defaultDebounce
+	}
+	if w.StableWait <= 0 {
+		w.StableWait = defaultStableWait
+	}
+	if w.Rescan <= 0 {
+		w.Rescan = defaultRescan
+	}
+	if w.Warn == nil {
+		w.Warn = func(s string) { slog.Default().Warn(s) }
+	}
+}
+
+// Degraded returns "" when watching is fully working, else the reason.
+func (w *Watcher) Degraded() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.degraded
+}
+
+// setDegraded records the first reason only and warns exactly once.
+func (w *Watcher) setDegraded(err error) {
+	reason := fmt.Sprintf("file watching limited: %v; relying on periodic rescan", err)
+	w.mu.Lock()
+	first := w.degraded == ""
+	if first {
+		w.degraded = reason
+	}
+	w.mu.Unlock()
+	if first {
+		w.Warn(reason)
+	}
+}
+
+func (w *Watcher) kickRescan() {
+	select {
+	case w.rescanCh <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Watcher) handleError(err error) {
+	w.setDegraded(err)
+	w.kickRescan()
+}
+
+// Run blocks until ctx is cancelled and then returns nil. It does not run an
+// initial full scan; the first periodic one happens after Rescan.
+func (w *Watcher) Run(ctx context.Context) error {
+	w.applyDefaults()
+	w.ctx = ctx
+	w.mu.Lock()
+	w.pending = map[dirKey]*pendEntry{}
+	w.closed = false
+	w.mu.Unlock()
+	w.rescanCh = make(chan struct{}, 1)
+
+	fsw, err := fsnotify.NewWatcher()
+	if err != nil {
+		w.setDegraded(err)
+		fsw = nil
+	}
+	w.addFn = w.add
+	if w.addFn == nil && fsw != nil {
+		w.addFn = fsw.Add
+	}
+	if w.addFn == nil {
+		w.addFn = func(string) error { return nil }
+	}
+
+	if fsw != nil {
+		for _, r := range w.S.Roots.List() {
+			w.addTree(r.Path)
+		}
+	}
+	if w.onReady != nil {
+		w.onReady()
+	}
+
+	var loops sync.WaitGroup
+	loops.Add(1)
+	go func() {
+		defer loops.Done()
+		w.rescanLoop(ctx)
+	}()
+	if fsw != nil {
+		loops.Add(1)
+		go func() {
+			defer loops.Done()
+			w.eventLoop(ctx, fsw)
+		}()
+	}
+	<-ctx.Done()
+	loops.Wait()
+
+	w.mu.Lock()
+	w.closed = true
+	for _, e := range w.pending {
+		if e.timer != nil {
+			e.timer.Stop()
+		}
+	}
+	w.mu.Unlock()
+	w.wg.Wait()
+	if fsw != nil {
+		fsw.Close()
+	}
+	return nil
+}
+
+func (w *Watcher) hiddenSkipped(name string) bool {
+	return !w.S.ShowHidden && strings.HasPrefix(name, ".")
+}
+
+// addTree watches dir and every non-hidden, non-symlinked subdirectory.
+func (w *Watcher) addTree(dir string) {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // vanished or unreadable: skip
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if p != dir && w.hiddenSkipped(d.Name()) {
+			return filepath.SkipDir
+		}
+		if err := w.addFn(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			w.setDegraded(err)
+		}
+		return nil
+	})
+}
+
+func (w *Watcher) rescanLoop(ctx context.Context) {
+	t := time.NewTicker(w.Rescan)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-w.rescanCh:
+			select { // brief pause so a burst of errors collapses into one scan
+			case <-ctx.Done():
+				return
+			case <-time.After(w.Debounce):
+			}
+		}
+		if err := w.S.ScanAll(ctx); err != nil && ctx.Err() == nil {
+			slog.Default().Warn("watch: rescan failed", "err", err)
+		}
+	}
+}
+
+func (w *Watcher) eventLoop(ctx context.Context, fsw *fsnotify.Watcher) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-fsw.Events:
+			if !ok {
+				return
+			}
+			w.handleEvent(ev)
+		case err, ok := <-fsw.Errors:
+			if !ok {
+				return
+			}
+			w.handleError(err)
+		}
+	}
+}
+
+// locate maps an absolute path to its root and root-relative slash path.
+func (w *Watcher) locate(path string) (config.Root, string, bool) {
+	for _, r := range w.S.Roots.List() {
+		rel, err := filepath.Rel(r.Path, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if rel == "." {
+			return r, "", true
+		}
+		return r, filepath.ToSlash(rel), true
+	}
+	return config.Root{}, "", false
+}
+
+func (w *Watcher) handleEvent(ev fsnotify.Event) {
+	if ev.Op&(fsnotify.Create|fsnotify.Write|fsnotify.Remove|fsnotify.Rename) == 0 {
+		return
+	}
+	root, rel, ok := w.locate(ev.Name)
+	if !ok || rel == "" {
+		return
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if w.hiddenSkipped(seg) {
+			return
+		}
+	}
+	parent, name := "", rel
+	if i := strings.LastIndexByte(rel, '/'); i >= 0 {
+		parent, name = rel[:i], rel[i+1:]
+	}
+	if ev.Op&fsnotify.Create != 0 {
+		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() {
+			w.addTree(ev.Name)
+			w.mark(dirKey{root.Name, parent}, false, "")
+			w.mark(dirKey{root.Name, rel}, true, "")
+			return
+		}
+	}
+	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+		w.mark(dirKey{root.Name, parent}, false, "")
+		return
+	}
+	w.mark(dirKey{root.Name, parent}, false, name)
+}
+
+// mark merges a change into the directory's pending entry and (re)arms its
+// trailing debounce timer.
+func (w *Watcher) mark(k dirKey, recursive bool, file string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return
+	}
+	e := w.pending[k]
+	if e == nil {
+		e = &pendEntry{files: map[string]struct{}{}}
+		w.pending[k] = e
+	}
+	e.recursive = e.recursive || recursive
+	if file != "" {
+		e.files[file] = struct{}{}
+	}
+	if e.timer == nil {
+		e.timer = time.AfterFunc(w.Debounce, func() { w.fire(k) })
+	} else {
+		e.timer.Reset(w.Debounce)
+	}
+}
+
+func (w *Watcher) rootByName(name string) (config.Root, bool) {
+	for _, r := range w.S.Roots.List() {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return config.Root{}, false
+}
+
+func (w *Watcher) fire(k dirKey) {
+	w.mu.Lock()
+	e := w.pending[k]
+	if e == nil || w.closed {
+		w.mu.Unlock()
+		return
+	}
+	delete(w.pending, k)
+	w.wg.Add(1)
+	w.mu.Unlock()
+	defer w.wg.Done()
+
+	ctx := w.ctx
+	root, ok := w.rootByName(k.root)
+	if !ok || ctx.Err() != nil {
+		return
+	}
+	if len(e.files) > 0 && !w.stable(ctx, root, k.rel, e.files) {
+		if ctx.Err() != nil {
+			return
+		}
+		// Still growing: check again after another debounce, keeping the files.
+		for f := range e.files {
+			w.mark(k, e.recursive, f)
+		}
+		return
+	}
+	scan := w.scanDir
+	if scan == nil {
+		scan = w.S.ScanDir
+	}
+	run := func(rel string, rec bool) {
+		if err := scan(ctx, root, rel, rec); err != nil && ctx.Err() == nil {
+			slog.Default().Warn("watch: scan failed", "root", root.Name, "rel", rel, "err", err)
+		}
+	}
+	if e.recursive && k.rel != "" {
+		// The parent goes first so the new directory has its row.
+		parent := ""
+		if i := strings.LastIndexByte(k.rel, '/'); i >= 0 {
+			parent = k.rel[:i]
+		}
+		run(parent, false)
+	}
+	run(k.rel, e.recursive)
+}
+
+// stable reports whether every named file kept its size across StableWait.
+// A file that no longer exists at the first stat is ignored (the scan will
+// drop its row); one that vanishes in between counts as unstable.
+func (w *Watcher) stable(ctx context.Context, root config.Root, rel string, files map[string]struct{}) bool {
+	dir, err := w.S.Roots.Abs(root, rel)
+	if err != nil {
+		return true
+	}
+	first := map[string]int64{}
+	for f := range files {
+		if fi, err := os.Stat(filepath.Join(dir, f)); err == nil && fi.Mode().IsRegular() {
+			first[f] = fi.Size()
+		}
+	}
+	if len(first) == 0 {
+		return true
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(w.StableWait):
+	}
+	for f, size := range first {
+		fi, err := os.Stat(filepath.Join(dir, f))
+		if err != nil || fi.Size() != size {
+			return false
+		}
+	}
+	return true
+}

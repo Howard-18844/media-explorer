@@ -1,0 +1,212 @@
+package index
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/davidho/media-explorer/internal/config"
+	"github.com/fsnotify/fsnotify"
+)
+
+func eventually(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+type watchRun struct {
+	w     *Watcher
+	calls atomic.Int32
+	done  chan error
+}
+
+// startWatcher launches a Watcher on the env and waits until its startup walk is done.
+func startWatcher(t *testing.T, e *env, rescan time.Duration, mutate func(*Watcher)) *watchRun {
+	t.Helper()
+	wr := &watchRun{done: make(chan error, 1)}
+	w := NewWatcher(e.sc, 50*time.Millisecond, 50*time.Millisecond, rescan, nil)
+	w.scanDir = func(ctx context.Context, r config.Root, rel string, rec bool) error {
+		wr.calls.Add(1)
+		return e.sc.ScanDir(ctx, r, rel, rec)
+	}
+	ready := make(chan struct{})
+	var once sync.Once
+	w.onReady = func() { once.Do(func() { close(ready) }) }
+	if mutate != nil {
+		mutate(w)
+	}
+	wr.w = w
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { wr.done <- w.Run(ctx) }()
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("watcher never became ready")
+	}
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-wr.done:
+			if err != nil {
+				t.Errorf("Run returned %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("Run did not stop after cancel")
+		}
+	})
+	return wr
+}
+
+func (e *env) hasRow(t *testing.T, rel string) bool {
+	return e.count(t, `SELECT count(*) FROM files WHERE root=? AND rel=?`, e.root.Name, rel) == 1
+}
+
+func TestWatcher_NewFileIndexed(t *testing.T) {
+	e := setup(t)
+	startWatcher(t, e, time.Hour, nil)
+	e.write(t, "a.jpg", "x")
+	eventually(t, time.Second, "a.jpg row", func() bool { return e.hasRow(t, "a.jpg") })
+}
+
+func TestWatcher_DebouncesBurst(t *testing.T) {
+	e := setup(t)
+	wr := startWatcher(t, e, time.Hour, nil)
+	for i := 0; i < 50; i++ {
+		e.write(t, "f"+string(rune('a'+i%26))+string(rune('a'+i/26))+".jpg", "x")
+	}
+	eventually(t, 2*time.Second, "all rows", func() bool {
+		return e.count(t, `SELECT count(*) FROM files WHERE kind='image'`) == 50
+	})
+	time.Sleep(200 * time.Millisecond)
+	if n := wr.calls.Load(); n > 3 {
+		t.Fatalf("ScanDir called %d times, want <= 3", n)
+	}
+}
+
+func TestWatcher_WaitsForStableSize(t *testing.T) {
+	e := setup(t)
+	startWatcher(t, e, time.Hour, nil)
+	p := filepath.Join(e.dir, "v.mp4")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	for i := 0; i < 10; i++ {
+		time.Sleep(20 * time.Millisecond)
+		f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(strings.Repeat("x", 1024))
+		f.Close()
+		if n := e.probeJobs(t); n != 0 {
+			t.Fatalf("probe job queued while file still growing (i=%d)", i)
+		}
+	}
+	eventually(t, 2*time.Second, "one probe job", func() bool { return e.probeJobs(t) >= 1 })
+	time.Sleep(300 * time.Millisecond)
+	if n := e.probeJobs(t); n != 1 {
+		t.Fatalf("probe jobs = %d, want exactly 1", n)
+	}
+}
+
+func TestWatcher_NewSubdirWatched(t *testing.T) {
+	e := setup(t)
+	startWatcher(t, e, time.Hour, nil)
+	if err := os.Mkdir(filepath.Join(e.dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, time.Second, "sub row", func() bool { return e.hasRow(t, "sub") })
+	time.Sleep(150 * time.Millisecond) // let the new watch be established
+	e.write(t, "sub/x.jpg", "x")
+	eventually(t, 2*time.Second, "sub/x.jpg row", func() bool { return e.hasRow(t, "sub/x.jpg") })
+}
+
+func TestWatcher_RemovedFileDropped(t *testing.T) {
+	e := setup(t)
+	p := e.write(t, "a.jpg", "x")
+	e.scan(t)
+	startWatcher(t, e, time.Hour, nil)
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, time.Second, "row removed", func() bool { return !e.hasRow(t, "a.jpg") })
+}
+
+func TestWatcher_FallsBackWhenAddFails(t *testing.T) {
+	e := setup(t)
+	var warns atomic.Int32
+	var reason atomic.Value
+	wr := startWatcher(t, e, 100*time.Millisecond, func(w *Watcher) {
+		w.add = func(string) error { return syscall.ENOSPC }
+		w.Warn = func(s string) { warns.Add(1); reason.Store(s) }
+	})
+	d := wr.w.Degraded()
+	if d == "" || !strings.HasPrefix(d, "file watching limited: ") || !strings.HasSuffix(d, "; relying on periodic rescan") {
+		t.Fatalf("Degraded() = %q", d)
+	}
+	e.write(t, "late.jpg", "x")
+	eventually(t, 2*time.Second, "rescan indexes late.jpg", func() bool { return e.hasRow(t, "late.jpg") })
+	if n := warns.Load(); n != 1 {
+		t.Fatalf("Warn called %d times, want 1", n)
+	}
+	if reason.Load().(string) != d {
+		t.Fatalf("warn text %q != degraded %q", reason.Load(), d)
+	}
+}
+
+func TestWatcher_NotExistAddIsNotDegraded(t *testing.T) {
+	e := setup(t)
+	wr := startWatcher(t, e, time.Hour, func(w *Watcher) {
+		w.add = func(string) error { return os.ErrNotExist }
+	})
+	if d := wr.w.Degraded(); d != "" {
+		t.Fatalf("Degraded() = %q, want empty", d)
+	}
+}
+
+func TestWatcher_ErrorsChannelDegradesAndRescans(t *testing.T) {
+	e := setup(t)
+	wr := startWatcher(t, e, time.Hour, nil)
+	e.write(t, "z.jpg", "x")
+	eventually(t, time.Second, "z row", func() bool { return e.hasRow(t, "z.jpg") })
+	wr.w.handleError(fsnotify.ErrEventOverflow)
+	if wr.w.Degraded() == "" {
+		t.Fatal("expected degraded after watcher error")
+	}
+}
+
+func TestWatcher_RunStopsOnCancel(t *testing.T) {
+	e := setup(t)
+	w := NewWatcher(e.sc, 0, 0, 0, nil)
+	if w.Debounce != 2*time.Second || w.StableWait != 2*time.Second || w.Rescan != time.Hour {
+		t.Fatalf("defaults wrong: %v %v %v", w.Debounce, w.StableWait, w.Rescan)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not return")
+	}
+}
