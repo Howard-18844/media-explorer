@@ -3,7 +3,7 @@ services:
     build: .
     ports: ["8750:8750"]
     devices: ["/dev/dri:/dev/dri"]
-    group_add: ["${RENDER_GID:-render}"]
+    group_add: ["${RENDER_GID:?set RENDER_GID in .env - see .env.example}"]
     volumes:
       - ${MEDIA_DIR:-/srv/media}:/media
       - ./data:/data

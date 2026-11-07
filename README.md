@@ -37,3 +37,9 @@ docker compose -f docker-compose.test.yml run --rm test
 ```
 
 Runs all Go tests, `-race`, and the `integration` tests against real ffmpeg, libvips and exiftool.
+
+## Troubleshooting
+
+- `required variable RENDER_GID is missing a value`: copy `.env.example` to `.env` and set `RENDER_GID` to `getent group render | cut -d: -f3`.
+- App cannot write to `/data` (permission denied): if `./data` did not exist before the first `docker compose up`, Docker creates it as root. Run `sudo chown 1000:1000 data` and restart.
+- Check VAAPI hardware decoding with `scripts/hwcheck.sh`; it prints PASS or FAIL with the reason.
