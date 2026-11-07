@@ -1,0 +1,6 @@
+/data/
+web/dist/*
+!web/dist/.keep
+web/node_modules/
+testdata/library/
+e2e/node_modules/
