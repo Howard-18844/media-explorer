@@ -25,6 +25,9 @@ func migrate(d *sql.DB) error {
 	if err := d.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
+	if v > len(steps) {
+		return fmt.Errorf("database is newer than this build (schema v%d, this build knows up to v%d)", v, len(steps))
+	}
 	for i := v; i < len(steps); i++ {
 		if err := applyStep(d, i); err != nil {
 			return fmt.Errorf("migrate to v%d: %w", i+1, err)

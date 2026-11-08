@@ -2,9 +2,11 @@ package db
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -236,5 +238,25 @@ func TestMigrate_Idempotent(t *testing.T) {
 	d.QueryRow("SELECT count(*) FROM libraries").Scan(&n)
 	if v := userVersion(t, d); v != 2 || n != 1 {
 		t.Fatalf("version=%d libraries=%d", v, n)
+	}
+}
+
+func TestOpen_RefusesNewerDatabase(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "me.db")
+	d, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(fmt.Sprintf("PRAGMA user_version = %d", len(steps)+1)); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d, err = Open(p)
+	if err == nil {
+		d.Close()
+		t.Fatal("opened a database newer than this build")
+	}
+	if !strings.Contains(err.Error(), "database is newer than this build") {
+		t.Fatalf("err = %v", err)
 	}
 }
