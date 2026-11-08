@@ -38,6 +38,22 @@ docker compose -f docker-compose.test.yml run --rm test
 
 Runs all Go tests, `-race`, and the `integration` tests against real ffmpeg, libvips and exiftool.
 
+### End-to-end (Playwright)
+
+`e2e/` drives the real app in Google Chrome against the fixture library (`testdata/library`, made by `testdata/gen-fixtures.sh`). Each run needs a fresh container, because the first test creates the admin account:
+
+```sh
+docker compose -f docker-compose.test.yml down
+docker compose -f docker-compose.test.yml up -d --build app-e2e
+npm --prefix e2e ci
+npx --prefix e2e playwright test --config e2e/playwright.config.ts
+docker compose -f docker-compose.test.yml down
+```
+
+### Everything
+
+`scripts/test-all.sh` runs `go test ./...`, the web unit tests, the containerised Go tests and the Playwright suite in order.
+
 ## Troubleshooting
 
 - `required variable RENDER_GID is missing a value`: copy `.env.example` to `.env` and set `RENDER_GID` to `getent group render | cut -d: -f3`.

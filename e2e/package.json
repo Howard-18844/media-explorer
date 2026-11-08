@@ -1,0 +1,8 @@
+{
+  "name": "media-explorer-e2e",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "^1.49.0", "@types/node": "^22.0.0" }
+}
