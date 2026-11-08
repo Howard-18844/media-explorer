@@ -36,7 +36,7 @@ describe('stream kinds', () => {
     expect(endedEarly(info('remux'), 0, 30, 0)).toBe(false) // unknown length
   })
   it('adds the stream offset to a fallback duration', () => {
-    expect(streamDuration(info('remux'), 120, 480)).toBe(600)
+    expect(streamDuration(info('remux'), 120, 480)).toBe(0) // only what has arrived: not a length
     expect(streamDuration(info('direct'), 120, 480)).toBe(480)
     expect(streamDuration(info('remux'), 120, Infinity)).toBe(0)
     expect(streamDuration(info('transcode'), 0, NaN)).toBe(0)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/probe"
 )
 
 // maxRemux is how many ffmpeg remuxes may run at once.
@@ -269,6 +270,7 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		writeOffline(w, vol)
 		return
 	}
+	row = s.probeNow(r.Context(), row)
 	v, a, err := s.codecs(row.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -344,6 +346,36 @@ const (
 	fragMovflags = "empty_moov+default_base_moof"
 	fragDuration = "500000" // µs
 )
+
+// probeNow probes a file the background indexer hasn't reached yet, so
+// playback knows its length and codecs (a piped stream can't tell the
+// browser how long it is). The result is stored like a probe job's. On any
+// failure the row is returned unchanged and playback goes on without it.
+func (s *server) probeNow(ctx context.Context, row index.FileRow) index.FileRow {
+	if row.Probed || s.Gen == nil || s.Gen.R == nil {
+		return row
+	}
+	abs, err := s.absPath(row)
+	if err != nil {
+		return row
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	res := probe.Probe(ctx, s.Gen.R, abs)
+	// A broken result could be a drive hiccup: leave that to the probe job,
+	// which checks the volume before recording it.
+	if res.Canceled || res.Broken != "" {
+		return row
+	}
+	if err := s.Store.SetProbe(row.ID, res, row.MTime); err != nil {
+		slog.Warn("play: store probe result", "err", err)
+		return row
+	}
+	if u, err := s.Store.Get(row.ID); err == nil {
+		return u
+	}
+	return row
+}
 
 // remuxArgs are ffmpeg's arguments to repackage abs (from second t) as
 // fragmented MP4 on stdout without re-encoding.

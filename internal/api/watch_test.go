@@ -765,3 +765,35 @@ func TestKeyframeBefore(t *testing.T) {
 		t.Errorf("bad JSON: got %v", got)
 	}
 }
+
+type fakeProbe struct{ calls int }
+
+func (f *fakeProbe) Run(_ context.Context, name string, _ ...string) ([]byte, error) {
+	f.calls++
+	return []byte(`{"streams":[{"codec_type":"video","codec_name":"h264","width":1920,"height":1080},
+		{"codec_type":"audio","codec_name":"ac3"}],"format":{"duration":"5400.5"}}`), nil
+}
+
+// A file the background indexer hasn't probed yet is probed when played, so
+// the player knows its length (a piped stream can't tell the browser).
+func TestPlay_ProbesUnprobedFile(t *testing.T) {
+	e := newEnv(t)
+	v := e.diskFile("film.mkv", "video")
+	e.db.Exec(`UPDATE files SET probed_mtime=NULL, duration_ms=NULL, codecs=NULL WHERE id=?`, v)
+	fp := &fakeProbe{}
+	e.deps.Gen.R = fp
+	_, c := remuxServer(e, nil)
+
+	var out playResponse
+	if code := c.decode("GET", fmt.Sprintf("/api/play/%d", v), "", &out); code != 200 {
+		t.Fatalf("play %d", code)
+	}
+	if out.DurationMs != 5_400_500 || out.Mode != "transcode" || out.VideoCopy == nil || !*out.VideoCopy {
+		t.Fatalf("want probed length and AC-3 audio conversion, got %+v", out)
+	}
+	// Stored: a second play doesn't probe again.
+	c.decode("GET", fmt.Sprintf("/api/play/%d", v), "", &out)
+	if fp.calls != 1 || out.DurationMs != 5_400_500 {
+		t.Fatalf("calls %d, duration %d", fp.calls, out.DurationMs)
+	}
+}

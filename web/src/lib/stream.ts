@@ -38,11 +38,11 @@ export function endedEarly(info: PlayInfo | null, offsetSec: number, elementSec:
   return at < durationSec - 5
 }
 
-// streamDuration: the length to show when the server didn't know it: a piped stream's element only
-// knows the part after the offset.
-export function streamDuration(info: PlayInfo | null, offsetSec: number, elementDuration: number): number {
-  if (!Number.isFinite(elementDuration) || elementDuration <= 0) return 0
-  return (streamed(info) ? offsetSec : 0) + elementDuration
+// streamDuration: the length to show when the server didn't know it. Only a direct file's element
+// knows its real length; a piped stream's element reports just what has arrived so far.
+export function streamDuration(info: PlayInfo | null, _offsetSec: number, elementDuration: number): number {
+  if (streamed(info) || !Number.isFinite(elementDuration) || elementDuration <= 0) return 0
+  return elementDuration
 }
 
 export function isQuality(v: unknown): v is Quality {
