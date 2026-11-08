@@ -139,9 +139,16 @@ func (s *server) file(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", contentType(row.Name))
-	// Stop a user's .html/.svg from running script on our origin.
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "sandbox")
+	// Stop a user's .html/.svg from running script on our origin. Only the
+	// scriptable types are sandboxed, so PDFs and media still render inline.
+	switch strings.ToLower(path.Ext(row.Name)) {
+	case ".html", ".htm", ".xhtml":
+		h.Set("Content-Security-Policy", "sandbox")
+		h.Set("Content-Disposition", "attachment")
+	case ".svg", ".xml":
+		h.Set("Content-Security-Policy", "sandbox")
+	}
 	http.ServeContent(w, r, row.Name, st.ModTime(), f)
 }
 

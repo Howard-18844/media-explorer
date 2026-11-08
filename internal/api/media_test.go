@@ -109,13 +109,35 @@ func TestFile_DirAndMissing(t *testing.T) {
 
 func TestFile_SecurityHeaders(t *testing.T) {
 	e := newEnv(t)
-	e.writeFile("x.html", []byte("<script>alert(1)</script>"))
-	id := e.add("x.html", "other", 25, 1, false, "")
-	resp := e.get(e.login(), fmt.Sprintf("/api/file/%d", id))
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 || resp.Header.Get("X-Content-Type-Options") != "nosniff" ||
-		resp.Header.Get("Content-Security-Policy") != "sandbox" {
-		t.Fatalf("%d %v", resp.StatusCode, resp.Header)
+	c := e.login()
+	cases := []struct {
+		name, kind  string
+		csp, attach bool
+	}{
+		{"x.html", "other", true, true},
+		{"x.HTM", "other", true, true},
+		{"x.xhtml", "other", true, true},
+		{"x.svg", "image", true, false},
+		{"x.xml", "other", true, false},
+		{"x.pdf", "other", false, false},
+		{"x.jpg", "image", false, false},
+		{"x.mp4", "video", false, false},
+	}
+	for _, tc := range cases {
+		e.writeFile(tc.name, []byte("<script>alert(1)</script>"))
+		id := e.add(tc.name, tc.kind, 25, 1, false, "")
+		resp := e.get(c, fmt.Sprintf("/api/file/%d", id))
+		resp.Body.Close()
+		h := resp.Header
+		if resp.StatusCode != 200 || h.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s: %d %v", tc.name, resp.StatusCode, h)
+		}
+		if got := h.Get("Content-Security-Policy") == "sandbox"; got != tc.csp {
+			t.Errorf("%s: CSP %q, want sandbox=%v", tc.name, h.Get("Content-Security-Policy"), tc.csp)
+		}
+		if got := h.Get("Content-Disposition") == "attachment"; got != tc.attach {
+			t.Errorf("%s: Content-Disposition %q, want attachment=%v", tc.name, h.Get("Content-Disposition"), tc.attach)
+		}
 	}
 }
 
