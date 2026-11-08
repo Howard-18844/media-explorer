@@ -152,7 +152,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		UI:   ui,
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
-		Vols: monitor,
+		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
 				"volumes": volumeCounts(monitor.List())}

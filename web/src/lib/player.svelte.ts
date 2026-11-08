@@ -6,6 +6,7 @@ import { api, type Entry, type PlayInfo } from './api'
 import { nextIndex, prevIndex } from './playlist'
 import { resumeAt, shouldSave, type Progress } from './progress'
 import { clampSeek, displayTime, withStart } from './remux'
+import { endedEarly, readQuality, saveQuality, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
 
 let hevcCache: boolean | null = null
 function canHevc(): boolean {
@@ -35,12 +36,14 @@ class Player {
   volume = $state(readNum('me.volume', 1))
   muted = $state(false)
   rate = $state(1)
+  quality = $state<Quality>(readQuality()) // preferred quality for videos
   viewOpen = $state(false)
   // Progress saved during this page session, by path (overrides what listings say).
   progress = $state<Record<string, Progress | null>>({})
 
   private el: HTMLVideoElement | null = null
-  private offset = 0 // seconds where the current remux stream starts
+  private offset = 0 // seconds where the current piped stream (remux/transcode) starts
+  private forced = false // this load already asked the server to convert (force=1)
   private seekSeq = 0
 
   // keyframeAt: where a remux asked to start at t really starts; t itself if the server can't tell.
@@ -90,11 +93,13 @@ class Player {
     const offs = [
       on('timeupdate', () => {
         if (!this.ready) return
-        this.time = this.info?.mode === 'remux' ? displayTime(this.offset, el.currentTime) : el.currentTime
+        this.time = streamed(this.info) ? displayTime(this.offset, el.currentTime) : el.currentTime
         if (!el.paused && shouldSave(Date.now(), this.lastSaved)) this.save()
       }),
       on('durationchange', () => {
-        if (!this.info?.durationMs && Number.isFinite(el.duration)) this.duration = el.duration
+        if (this.info?.durationMs) return
+        const d = streamDuration(this.info, this.offset, el.duration)
+        if (d > 0) this.duration = d
       }),
       on('play', () => (this.paused = false)),
       on('pause', () => {
@@ -102,6 +107,12 @@ class Player {
         this.save()
       }),
       on('ended', () => {
+        // A piped stream that stops early broke: keep the spot, don't count it as finished.
+        if (endedEarly(this.info, this.offset, el.currentTime, this.duration)) {
+          this.error = 'The video stopped before the end. Press play or seek to continue from here.'
+          this.loading = false
+          return
+        }
         this.time = this.duration
         this.save()
         const n = nextIndex(this.index, this.queue.length)
@@ -109,7 +120,14 @@ class Player {
       }),
       on('error', () => {
         if (!el.getAttribute('src')) return
-        this.error = this.info?.mode === 'remux' ? 'The stream stopped. Try again, or seek to a new spot.' : 'This file could not be played.'
+        // The browser couldn't play what it was given: have the server convert it, once.
+        if (shouldRetry(this.info, this.forced, el.error?.code)) {
+          void this.load(this.index, this.time * 1000, { force: true, keepPaused: el.paused && !this.loading })
+          return
+        }
+        this.error = streamed(this.info)
+          ? 'The video stopped. Another video may be converting on the server; try again in a moment, or seek to a new spot.'
+          : 'This file could not be played.'
         this.loading = false
       }),
       on('seeked', () => {
@@ -147,8 +165,9 @@ class Player {
     await this.load(index, startMs)
   }
 
-  private async load(index: number, startMs?: number) {
+  private async load(index: number, startMs?: number, opts: { force?: boolean; keepPaused?: boolean } = {}) {
     const seq = ++this.loadSeq
+    this.forced = !!opts.force
     const e = this.queue[index]
     // Stop the previous track first, so its events can't be saved as this one's position.
     this.ready = false
@@ -167,7 +186,7 @@ class Player {
     const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
     let info: PlayInfo
     try {
-      info = await api.play(e.id, canHevc())
+      info = await api.play(e.id, canHevc(), { q: this.quality, force: opts.force })
     } catch (err) {
       if (seq !== this.loadSeq) return
       this.loading = false
@@ -179,7 +198,7 @@ class Player {
     if (info.durationMs) this.duration = info.durationMs / 1000
     if (info.mode === 'unsupported') {
       this.loading = false
-      this.error = info.reason || 'This file needs transcoding, which is not available yet.'
+      this.error = info.reason || "This file can't be played in the browser."
       this.el?.pause()
       this.el?.removeAttribute('src')
       return
@@ -189,8 +208,8 @@ class Player {
     if (!el || seq !== this.loadSeq) return
     this.lastSaved = Date.now()
     this.time = start
-    if (info.mode === 'remux') {
-      const k = await this.keyframeAt(e.id, start)
+    if (streamed(info)) {
+      const k = snaps(info) ? await this.keyframeAt(e.id, start) : start
       if (seq !== this.loadSeq) return
       this.offset = k
       this.time = k
@@ -206,7 +225,19 @@ class Player {
       el.src = info.url
     }
     el.playbackRate = this.rate
-    el.play().catch(() => (this.loading = false))
+    if (opts.keepPaused) this.loading = false
+    else el.play().catch(() => (this.loading = false))
+  }
+
+  // setQuality: remember the choice and, for a playing video, reload it at the same spot.
+  setQuality(q: Quality) {
+    if (q === this.quality) return
+    this.quality = q
+    saveQuality(q)
+    if (this.isVideo && this.info && this.info.mode !== 'unsupported') {
+      const el = this.el
+      void this.load(this.index, this.time * 1000, { keepPaused: !!el && el.paused })
+    }
   }
 
   // setMeta runs f once on the next loadedmetadata of this load only.
@@ -227,29 +258,36 @@ class Player {
   toggle() {
     const el = this.el
     if (!el || !this.info || this.info.mode === 'unsupported') return
+    // A piped stream that ended early would restart from its own start: reload at the kept spot.
+    if (el.ended && streamed(this.info)) {
+      this.error = ''
+      this.seek(this.time, true)
+      return
+    }
     if (el.paused) el.play().catch(() => {})
     else el.pause()
   }
 
-  seek(t: number) {
+  // seek: jump to t seconds; play: start playing afterwards even if paused now.
+  seek(t: number, play = false) {
     const el = this.el
     if (!el || !this.info || this.info.mode === 'unsupported') return
     t = clampSeek(t, this.duration)
     this.time = t
-    if (this.info.mode === 'remux') {
+    if (streamed(this.info)) {
       const wasPaused = el.paused
       const info = this.info
       const id = this.current?.id
       const seq = ++this.seekSeq
       this.loading = true
-      void this.keyframeAt(id, t).then((k) => {
+      void (snaps(info) ? this.keyframeAt(id, t) : Promise.resolve(t)).then((k) => {
         // A newer seek or another file wins.
         if (seq !== this.seekSeq || this.info !== info || this.el !== el) return
         this.offset = k
         this.time = k
         el.src = withStart(info.url, k)
         el.playbackRate = this.rate
-        if (!wasPaused) el.play().catch(() => {})
+        if (!wasPaused || play) el.play().catch(() => {})
       })
     } else el.currentTime = t
     this.save()

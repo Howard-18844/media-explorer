@@ -36,6 +36,7 @@
     return null
   })
   const bg = $derived(data.backdrop || data.poster || '')
+  const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
   let list: HTMLOListElement | undefined = $state()
   $effect(() => {
@@ -45,8 +46,12 @@
   })
 </script>
 
-<div class="page" class:has-bg={!!bg}>
-  {#if bg}
+<div class="page" class:has-bg={!!bg || !!data.backdropVideo}>
+  {#if data.backdropVideo && !reduceMotion}
+    <!-- cover.mp4 stands in for a missing backdrop image: muted, looping, behind the shade. -->
+    <video class="bg video" src={data.backdropVideo} autoplay muted loop playsinline
+      disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1"></video>
+  {:else if bg}
     <div class="bg" class:blur={!data.backdrop} style="background-image:url('{bg}')" aria-hidden="true"></div>
   {/if}
   <div class="shade" aria-hidden="true"></div>
@@ -112,6 +117,7 @@
 <style>
   .page { position: relative; height: 100%; overflow: auto; isolation: isolate; background: var(--bg); }
   .bg { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -2; background-size: cover; background-position: center 20%; }
+  .bg.video { width: 100%; object-fit: cover; object-position: center 20%; pointer-events: none; }
   .bg.blur { filter: blur(28px) saturate(1.2); transform: scale(1.15); opacity: 0.6; }
   .shade { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -1; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 30%, transparent) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 45%, var(--bg) 85%); }
   .page:not(.has-bg) .shade { background: radial-gradient(900px 400px at 10% 0%, var(--accent-soft), transparent 70%); }

@@ -43,16 +43,23 @@ type Deps struct {
 	UI      fs.FS // built web UI served at "/" (may be nil)
 	Libs    libraries.Store
 	Vols    VolumeSource // nil: every volume is online
+	// VAAPI: the GPU can decode and encode, so video transcodes try it first.
+	VAAPI bool
+	// TranscodeLimit is how many video re-encodes may run at once; 0 turns
+	// video transcoding off (audio-only conversion still works).
+	TranscodeLimit int
 }
 
 type server struct {
 	Deps
 	hb time.Duration // SSE heartbeat interval
 
-	probeSem chan struct{}                                       // running keyframe probes
-	remuxSem chan struct{}                                       // running remuxes
-	remuxCmd func(ctx context.Context, args ...string) *exec.Cmd // ffmpeg; tests replace it
-	probeCmd func(ctx context.Context, args ...string) *exec.Cmd // ffprobe; tests replace it
+	probeSem     chan struct{}                                       // running keyframe probes
+	remuxSem     chan struct{}                                       // running remuxes and audio conversions
+	transfers    transferCache                                       // HDR transfer function per file version
+	transcodeSem chan struct{}                                       // running video re-encodes; nil when turned off
+	remuxCmd     func(ctx context.Context, args ...string) *exec.Cmd // ffmpeg; tests replace it
+	probeCmd     func(ctx context.Context, args ...string) *exec.Cmd // ffprobe; tests replace it
 }
 
 const maxBody = 1 << 20
@@ -62,7 +69,11 @@ const maxBody = 1 << 20
 func New(d Deps) http.Handler { return newServer(d).handler() }
 
 func newServer(d Deps) *server {
-	return &server{Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	var tsem chan struct{}
+	if d.TranscodeLimit > 0 {
+		tsem = make(chan struct{}, d.TranscodeLimit)
+	}
+	return &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
 }
 
 func (s *server) handler() http.Handler {

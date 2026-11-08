@@ -36,6 +36,23 @@ func TestLoad_BackgroundWorkers(t *testing.T) {
 	}
 }
 
+func TestLoad_TranscodeLimit(t *testing.T) {
+	c, err := Load(env(nil))
+	if err != nil || c.TranscodeLimit != 1 {
+		t.Fatalf("default: %d %v", c.TranscodeLimit, err)
+	}
+	for v, want := range map[string]int{"0": 0, "3": 3} {
+		if c, err := Load(env(map[string]string{"ME_TRANSCODE_LIMIT": v})); err != nil || c.TranscodeLimit != want {
+			t.Errorf("%s: got %d, %v", v, c.TranscodeLimit, err)
+		}
+	}
+	for _, bad := range []string{"-1", "x"} {
+		if _, err := Load(env(map[string]string{"ME_TRANSCODE_LIMIT": bad})); err == nil {
+			t.Errorf("ME_TRANSCODE_LIMIT=%q: want error", bad)
+		}
+	}
+}
+
 func TestLoad_Roots(t *testing.T) {
 	c, err := Load(env(map[string]string{"ME_MEDIA_ROOTS": "Movies=/srv/movies,/srv/photos"}))
 	if err != nil {

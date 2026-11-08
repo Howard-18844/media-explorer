@@ -45,8 +45,15 @@ export type ContinueItem = {
   folder: string
   folderName: string
 }
-export type FolderData = { entry: Entry; title: string; backdrop?: string; poster?: string; tracks: Entry[] }
-export type PlayInfo = { mode: 'direct' | 'remux' | 'unsupported'; url: string; durationMs: number; reason?: string }
+export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; poster?: string; tracks: Entry[] }
+export type PlayInfo = {
+  mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
+  url: string
+  durationMs: number
+  reason?: string
+  videoCopy?: boolean // transcode: true when only the audio is converted
+  qualities?: string[] // videos: 'original' plus lower heights the server can convert to
+}
 
 export class ApiError extends Error {
   status: number
@@ -138,7 +145,10 @@ export const api = {
   folder: (path: string) => call<FolderData>('GET', `/api/folder?path=${q(path)}`),
   // keyframe: the time a remux asked to start at t really starts at (stream copy starts on a keyframe).
   keyframe: (id: number, t: number) => call<{ t: number }>('GET', `/api/keyframe/${id}?t=${t}`),
-  play: (id: number, hevc: boolean) => call<PlayInfo>('GET', `/api/play/${id}?hevc=${hevc ? 1 : 0}`),
+  // play: how to stream a file. q: the preferred quality ('1080', '720'; ignored when not offered);
+  // force: the browser failed on the direct/remux stream, convert instead.
+  play: (id: number, hevc: boolean, opts: { q?: string; force?: boolean } = {}) =>
+    call<PlayInfo>('GET', `/api/play/${id}?hevc=${hevc ? 1 : 0}` + (opts.q && opts.q !== 'original' ? `&q=${opts.q}` : '') + (opts.force ? '&force=1' : '')),
   health: () => call<Health>('GET', '/api/health'),
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (p: Partial<UserSettings>) => call<UserSettings>('PUT', '/api/settings', p),

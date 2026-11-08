@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -356,32 +357,54 @@ func TestSearch(t *testing.T) {
 
 func TestPlayMode(t *testing.T) {
 	cases := []struct {
-		kind              media.Kind
-		ext, v, a         string
-		hevc              bool
-		mode, reasonMatch string
+		kind      media.Kind
+		ext, v, a string
+		hevc      bool
+		mode      string
+		vcopy     bool
 	}{
-		{media.KindVideo, "mp4", "h264", "aac", false, "direct", ""},
-		{media.KindVideo, "MP4", "", "", false, "direct", ""}, // not probed yet
-		{media.KindVideo, "webm", "vp9", "opus", false, "direct", ""},
-		{media.KindVideo, "mkv", "h264", "aac", false, "remux", ""},
-		{media.KindVideo, "ts", "h264", "mp3", false, "remux", ""},
-		{media.KindVideo, "mkv", "hevc", "aac", true, "remux", ""},
-		{media.KindVideo, "mp4", "hevc", "aac", false, "unsupported", "HEVC"},
-		{media.KindVideo, "mkv", "h264", "dts", false, "unsupported", "DTS"},
-		{media.KindVideo, "mp4", "h264", "ac3", false, "unsupported", "AC-3"},
-		{media.KindVideo, "mkv", "mpeg2video", "aac", false, "unsupported", "MPEG2VIDEO"},
-		{media.KindVideo, "wmv", "", "", false, "unsupported", "format"},
-		{media.KindAudio, "mp3", "", "mp3", false, "direct", ""},
-		{media.KindAudio, "wav", "", "pcm_s16le", false, "direct", ""},
-		{media.KindAudio, "flac", "", "flac", false, "direct", ""},
-		{media.KindAudio, "mka", "", "aac", false, "remux", ""},
-		{media.KindAudio, "wma", "", "wmav2", false, "unsupported", "WMAV2"},
+		{media.KindVideo, "mp4", "h264", "aac", false, "direct", false},
+		{media.KindVideo, "MP4", "", "", false, "direct", false}, // not probed yet
+		{media.KindVideo, "webm", "vp9", "opus", false, "direct", false},
+		{media.KindVideo, "webm", "vp9", "ac3", false, "transcode", true},
+		{media.KindVideo, "mkv", "h264", "aac", false, "remux", false},
+		{media.KindVideo, "ts", "h264", "mp3", false, "remux", false},
+		{media.KindVideo, "mkv", "hevc", "aac", true, "remux", false},
+		{media.KindVideo, "mp4", "hevc", "aac", false, "transcode", false},
+		{media.KindVideo, "mkv", "h264", "dts", false, "transcode", true},
+		{media.KindVideo, "mp4", "h264", "ac3", false, "transcode", true},
+		{media.KindVideo, "mkv", "h264", "truehd", false, "transcode", true},
+		{media.KindVideo, "mkv", "mpeg2video", "mp2", false, "transcode", false},
+		{media.KindVideo, "avi", "mpeg4", "mp3", false, "transcode", false},
+		{media.KindVideo, "wmv", "", "", false, "transcode", false},
+		{media.KindAudio, "mp3", "", "mp3", false, "direct", false},
+		{media.KindAudio, "wav", "", "pcm_s16le", false, "direct", false},
+		{media.KindAudio, "flac", "", "flac", false, "direct", false},
+		{media.KindAudio, "mka", "", "aac", false, "remux", false},
+		{media.KindAudio, "wma", "", "wmav2", false, "transcode", true},
+		{media.KindAudio, "mka", "", "dts", false, "transcode", true},
 	}
 	for _, c := range cases {
-		mode, reason := playMode(c.kind, c.ext, c.v, c.a, c.hevc)
-		if mode != c.mode || (c.reasonMatch != "" && !strings.Contains(reason, c.reasonMatch)) || (c.reasonMatch == "" && reason != "") {
-			t.Errorf("%s %s/%s/%s hevc=%v: %s %q, want %s ~%q", c.kind, c.ext, c.v, c.a, c.hevc, mode, reason, c.mode, c.reasonMatch)
+		mode, vcopy := playMode(c.kind, c.ext, c.v, c.a, c.hevc)
+		if mode != c.mode || vcopy != c.vcopy {
+			t.Errorf("%s %s/%s/%s hevc=%v: %s vcopy=%v, want %s vcopy=%v", c.kind, c.ext, c.v, c.a, c.hevc, mode, vcopy, c.mode, c.vcopy)
+		}
+	}
+}
+
+func TestQualities(t *testing.T) {
+	for _, c := range []struct {
+		h    int
+		want []string
+	}{
+		{2160, []string{"original", "1080", "720"}},
+		{1080, []string{"original", "720"}},
+		{720, []string{"original"}},
+		{480, []string{"original"}},
+		{0, []string{"original", "1080", "720"}}, // not probed yet
+	} {
+		if got := qualities(c.h); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%d: %v, want %v", c.h, got, c.want)
 		}
 	}
 }
@@ -391,13 +414,19 @@ func TestPlay_Endpoint(t *testing.T) {
 	mp4 := e.add("a.mp4", "video", 1, 1, false, "")
 	mkv := e.add("b.mkv", "video", 1, 1, false, "")
 	dts := e.add("c.mkv", "video", 1, 1, false, "")
+	mpeg2 := e.add("e.mkv", "video", 1, 1, false, "")
+	song := e.add("f.mp3", "audio", 1, 1, false, "")
 	img := e.add("d.jpg", "image", 1, 1, false, "")
 	e.addIn("drives", "USB1", "dir", 0, 1, false, "")
 	off := e.addIn("drives", "USB1/x.mp4", "video", 1, 1, false, "")
 	e.setMeta(mkv, 1920, 1080, 123_000)
+	e.setMeta(mp4, 3840, 2160, 60_000)
 	e.db.Exec(`UPDATE files SET codecs=? WHERE id=?`, `{"video":"h264","audio":"aac"}`, mkv)
 	e.db.Exec(`UPDATE files SET codecs=? WHERE id=?`, `{"video":"h264","audio":"dts"}`, dts)
-	c := e.login()
+	e.db.Exec(`UPDATE files SET codecs=? WHERE id=?`, `{"video":"mpeg2video","audio":"mp2"}`, mpeg2)
+	e.db.Exec(`UPDATE files SET codecs=? WHERE id=?`, `{"audio":"mp3"}`, song)
+	e.deps.TranscodeLimit = 1
+	_, c := remuxServer(e, nil)
 
 	var out playResponse
 	get := func(id int64, q string) int {
@@ -405,14 +434,42 @@ func TestPlay_Endpoint(t *testing.T) {
 		out = playResponse{}
 		return c.decode("GET", fmt.Sprintf("/api/play/%d%s", id, q), "", &out)
 	}
-	if code := get(mp4, ""); code != 200 || out.Mode != "direct" || out.URL != fmt.Sprintf("/api/file/%d", mp4) {
+	vc := func() string {
+		if out.VideoCopy == nil {
+			return "nil"
+		}
+		return fmt.Sprint(*out.VideoCopy)
+	}
+	if code := get(mp4, ""); code != 200 || out.Mode != "direct" || out.URL != fmt.Sprintf("/api/file/%d", mp4) ||
+		!reflect.DeepEqual(out.Qualities, []string{"original", "1080", "720"}) || out.VideoCopy != nil {
 		t.Fatalf("mp4 %d %+v", code, out)
 	}
-	if code := get(mkv, "?hevc=1"); code != 200 || out.Mode != "remux" || out.URL != fmt.Sprintf("/api/remux/%d", mkv) || out.DurationMs != 123_000 {
+	if code := get(mkv, "?hevc=1"); code != 200 || out.Mode != "remux" || out.URL != fmt.Sprintf("/api/remux/%d", mkv) || out.DurationMs != 123_000 ||
+		!reflect.DeepEqual(out.Qualities, []string{"original", "720"}) {
 		t.Fatalf("mkv %d %+v", code, out)
 	}
-	if code := get(dts, ""); code != 200 || out.Mode != "unsupported" || out.URL != "" || !strings.Contains(out.Reason, "DTS") {
+	if code := get(dts, ""); code != 200 || out.Mode != "transcode" || out.URL != fmt.Sprintf("/api/transcode/%d?vcopy=1", dts) || vc() != "true" {
 		t.Fatalf("dts %d %+v", code, out)
+	}
+	if code := get(mpeg2, ""); code != 200 || out.Mode != "transcode" || out.URL != fmt.Sprintf("/api/transcode/%d?vcopy=0", mpeg2) || vc() != "false" {
+		t.Fatalf("mpeg2 %d %+v", code, out)
+	}
+	// A lower quality converts even a direct-play file; a quality not offered is ignored.
+	if code := get(mp4, "?q=720"); code != 200 || out.Mode != "transcode" || out.URL != fmt.Sprintf("/api/transcode/%d?vcopy=0&q=720", mp4) {
+		t.Fatalf("mp4 720 %d %+v", code, out)
+	}
+	if code := get(mkv, "?hevc=1&q=1080"); code != 200 || out.Mode != "remux" {
+		t.Fatalf("mkv q=1080 (not offered for 1080p) %d %+v", code, out)
+	}
+	if code := get(dts, "?q=720"); code != 200 || out.URL != fmt.Sprintf("/api/transcode/%d?vcopy=0&q=720", dts) {
+		t.Fatalf("dts q=720 (1080p unknown height: offered) %d %+v", code, out)
+	}
+	// force=1: the browser failed on direct/remux, so convert.
+	if code := get(mkv, "?force=1"); code != 200 || out.Mode != "transcode" || vc() != "false" {
+		t.Fatalf("mkv force %d %+v", code, out)
+	}
+	if code := get(song, "?force=1"); code != 200 || out.Mode != "transcode" || vc() != "true" || out.Qualities != nil {
+		t.Fatalf("song force %d %+v", code, out)
 	}
 	if code := get(img, ""); code != 400 {
 		t.Fatalf("image %d", code)
@@ -425,12 +482,42 @@ func TestPlay_Endpoint(t *testing.T) {
 	}
 }
 
+func TestPlay_TranscodeTurnedOff(t *testing.T) {
+	e := newEnv(t) // TranscodeLimit 0
+	mpeg2 := e.add("e.mkv", "video", 1, 1, false, "")
+	dts := e.add("c.mkv", "video", 1, 1, false, "")
+	e.db.Exec(`UPDATE files SET codecs=? WHERE id=?`, `{"video":"mpeg2video","audio":"mp2"}`, mpeg2)
+	e.db.Exec(`UPDATE files SET codecs=? WHERE id=?`, `{"video":"h264","audio":"dts"}`, dts)
+	c := e.login()
+	var out playResponse
+	if code := c.decode("GET", fmt.Sprintf("/api/play/%d", mpeg2), "", &out); code != 200 || out.Mode != "unsupported" || !strings.Contains(out.Reason, "ME_TRANSCODE_LIMIT") {
+		t.Fatalf("mpeg2 %d %+v", code, out)
+	}
+	out = playResponse{}
+	if code := c.decode("GET", fmt.Sprintf("/api/play/%d", dts), "", &out); code != 200 || out.Mode != "transcode" {
+		t.Fatalf("audio-only conversion still works: %d %+v", code, out)
+	}
+	// No quality menu, a requested height is ignored, and a failed browser stays on direct play.
+	mp4 := e.add("a.mp4", "video", 1, 1, false, "")
+	e.setMeta(mp4, 3840, 2160, 60_000)
+	for _, q := range []string{"?q=720", "?force=1"} {
+		out = playResponse{}
+		if code := c.decode("GET", fmt.Sprintf("/api/play/%d%s", mp4, q), "", &out); code != 200 || out.Mode != "direct" || out.Qualities != nil {
+			t.Fatalf("mp4%s with transcoding off: %d %+v", q, code, out)
+		}
+	}
+	if code, _ := c.body("GET", fmt.Sprintf("/api/transcode/%d", mpeg2), ""); code != 409 {
+		t.Fatalf("transcode endpoint when off: %d", code)
+	}
+}
+
 type folderResp struct {
-	Entry    Entry
-	Title    string
-	Backdrop string
-	Poster   string
-	Tracks   []Entry
+	Entry         Entry
+	Title         string
+	Backdrop      string
+	BackdropVideo string
+	Poster        string
+	Tracks        []Entry
 }
 
 func TestFolder_ItemWithBackdrop(t *testing.T) {
@@ -464,6 +551,30 @@ func TestFolder_ItemWithBackdrop(t *testing.T) {
 	}
 	if out.Tracks[0].Progress == nil {
 		t.Fatal("track progress missing")
+	}
+}
+
+func TestFolder_CoverVideoBackdrop(t *testing.T) {
+	e := newEnv(t)
+	d := e.add("Film", "dir", 0, 1, false, "")
+	fi := e.add("Film/folder.jpg", "image", 1, 1, false, "")
+	cv := e.add("Film/cover.mp4", "video", 1, 1, false, "")
+	m := e.add("Film/movie.mkv", "video", 1, 1, false, "")
+	e.item(d, fi, cv, 0, m)
+	c := e.login()
+	var out folderResp
+	if code := c.decode("GET", "/api/folder?path=media/Film", "", &out); code != 200 {
+		t.Fatalf("folder %d", code)
+	}
+	if out.Backdrop != "" || out.BackdropVideo != fmt.Sprintf("/api/file/%d", cv) {
+		t.Fatalf("no backdrop image: want cover.mp4 as backdropVideo, got %q / %q", out.Backdrop, out.BackdropVideo)
+	}
+	// A backdrop image wins over cover.mp4.
+	e.add("Film/fanart.jpg", "image", 1, 1, false, "")
+	out = folderResp{}
+	c.decode("GET", "/api/folder?path=media/Film", "", &out)
+	if out.Backdrop == "" || out.BackdropVideo != "" {
+		t.Fatalf("with fanart: got %q / %q", out.Backdrop, out.BackdropVideo)
 	}
 }
 
@@ -510,7 +621,7 @@ func TestHelperRemux(t *testing.T) {
 	if os.Getenv("ME_HELPER_REMUX") != "1" {
 		return
 	}
-	if os.Getenv("ME_HELPER_MODE") == "fail" {
+	if m := os.Getenv("ME_HELPER_MODE"); m == "fail" || (m == "failvaapi" && slices.Contains(os.Args, "h264_vaapi")) {
 		fmt.Fprint(os.Stderr, "Invalid data found when processing input")
 		os.Exit(1)
 	}

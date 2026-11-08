@@ -29,6 +29,7 @@ func (s *server) registerWatch(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/folder", s.folder)
 	mux.HandleFunc("GET /api/play/{id}", s.play)
 	mux.HandleFunc("GET /api/remux/{id}", s.remux)
+	mux.HandleFunc("GET /api/transcode/{id}", s.transcode)
 	mux.HandleFunc("GET /api/keyframe/{id}", s.keyframe)
 }
 

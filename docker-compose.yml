@@ -20,6 +20,7 @@ services:
       ME_THUMB_WORKERS: "${THUMB_WORKERS:-2}"
       ME_BACKGROUND_WORKERS: "${BACKGROUND_WORKERS:-1}"
       ME_RESCAN_INTERVAL: "${RESCAN_INTERVAL:-6h}"
+      ME_TRANSCODE_LIMIT: "${TRANSCODE_LIMIT:-1}"
     restart: unless-stopped
 
   # Phase 4 placeholder

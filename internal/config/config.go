@@ -22,9 +22,11 @@ type Config struct {
 	// BackgroundWorkers caps how many of the ThumbWorkers may run
 	// background (whole-library) jobs at once.
 	BackgroundWorkers int
-	RescanInterval    time.Duration
-	ShowHidden        bool
-	VolumeCheck       string // "mount" | "exists"
+	// TranscodeLimit is how many video transcodes may run at once (0 = off).
+	TranscodeLimit int
+	RescanInterval time.Duration
+	ShowHidden     bool
+	VolumeCheck    string // "mount" | "exists"
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -52,6 +54,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.BackgroundWorkers, err = strconv.Atoi(get("ME_BACKGROUND_WORKERS", "1")); err != nil || c.BackgroundWorkers < 1 {
 		return Config{}, fmt.Errorf("ME_BACKGROUND_WORKERS: must be a positive integer")
+	}
+	if c.TranscodeLimit, err = strconv.Atoi(get("ME_TRANSCODE_LIMIT", "1")); err != nil || c.TranscodeLimit < 0 {
+		return Config{}, fmt.Errorf("ME_TRANSCODE_LIMIT: must be 0 or a positive integer")
 	}
 	// The watcher catches changes as they happen; the full rescan is only a
 	// safety net, and walking several large drives is not free.

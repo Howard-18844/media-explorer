@@ -3,6 +3,7 @@
   import { fmtTime } from '../lib/time'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
 
   const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
   const cur = $derived(player.current)
@@ -12,6 +13,8 @@
   let dragT = $state<number | null>(null)
   const shownT = $derived(dragT ?? player.time)
   const pct = $derived(player.duration > 0 ? Math.min(100, (shownT / player.duration) * 100) : 0)
+  const quals = $derived(offeredQualities(player.info))
+  const mode = $derived(badge(player.info))
   const thumb = $derived(cur?.thumb ? cur.thumb + '&v=256' : player.source.poster || '')
 </script>
 
@@ -65,6 +68,14 @@
   </div>
 
   <div class="right">
+    {#if mode}<span class="badge" class:busy={mode.startsWith('Trans') || mode.startsWith('Conv')} title="How the server is sending this file">{mode}</span>{/if}
+    {#if quals.length}
+      <select class="rate quality" aria-label="Quality" title="Quality (lower uses less bandwidth; converted on the server)"
+        value={shownQuality(player.quality, quals)}
+        onchange={(e) => { const v = e.currentTarget.value; if (isQuality(v)) player.setQuality(v) }}>
+        {#each quals as q (q)}<option value={q}>{qualityLabel(q)}</option>{/each}
+      </select>
+    {/if}
     <select class="rate" aria-label="Playback speed" title="Playback speed" disabled={idle}
       value={player.rate} onchange={(e) => player.setRate(Number(e.currentTarget.value))}>
       {#each RATES as r (r)}<option value={r}>{r}×</option>{/each}
@@ -116,6 +127,11 @@
   .seek input { flex: 1; }
   .right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
   .vol { width: 90px; }
+  .badge {
+    flex: none; margin-right: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+    color: var(--muted); background: var(--surface-3); border: 1px solid var(--border);
+  }
+  .badge.busy { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
   .rate { height: 30px; padding: 0 4px; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted); font-size: 12px; }
   input[type='range'] {
     -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer;
@@ -130,7 +146,7 @@
   input[type='range']:hover::-webkit-slider-thumb, input[type='range']:focus-visible::-webkit-slider-thumb { opacity: 1; }
   input[type='range']:disabled { cursor: default; opacity: 0.5; }
   @media (max-width: 900px) {
-    .vol, .rate { display: none; }
+    .vol, .rate:not(.quality), .badge { display: none; }
   }
   @media (max-width: 767px) {
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }

@@ -70,6 +70,7 @@ After first start the app works through every drive in the background: it reads 
 - `BACKGROUND_WORKERS=1` — background jobs at once (raise to finish the first pass sooner).
 - `THUMB_WORKERS=2` — all jobs at once, including what you are looking at.
 - `RESCAN_INTERVAL=6h` — full safety-net rescan of all drives.
+- `TRANSCODE_LIMIT=1` — videos converted at once while you watch. Files the browser can't play (HEVC, MPEG-2, DTS/AC-3 audio, …) and the 1080p/720p quality choices are converted on the fly, on the Intel GPU when it's available (`/dev/dri`), otherwise on the CPU. Audio-only conversion is cheap and doesn't count. `0` turns video conversion off.
 
 To hard-cap the app's CPU, create `docker-compose.override.yml` next to the compose file (git ignores it):
 

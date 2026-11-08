@@ -359,7 +359,7 @@ Built together because the UI for them is one piece of work.
 - `GET /api/tags` → `[{name, count}]`. `PUT /api/tags` with `{path, tags: string[]}` replaces that path's tags; unused tags are deleted.
 - `PUT /api/progress` with `{path, positionMs, durationMs}`. A position under 10 s, or within the last 5 % (or 30 s) of the duration, clears the row (not started / finished).
 - `GET /api/continue?limit=20` → `[{entry, positionMs, durationMs, updatedAt, folder, folderName}]`, newest first. `folder` is the path of the folder to open. Rows whose file no longer exists are skipped; offline ones come back with `entry.offline`.
-- `GET /api/folder?path=` → `{entry, title, backdrop?, poster?, tracks: Entry[]}`. `tracks` are the folder's audio and video files in natural order (an item folder's main files). `backdrop` is the URL of `backdrop.*`, `fanart.*` or `background.*` in the folder (jpg/jpeg/png/webp), and `poster` the folder's tile image.
+- `GET /api/folder?path=` → `{entry, title, backdrop?, backdropVideo?, poster?, tracks: Entry[]}`. `backdropVideo` is the item folder's `cover.*` video, given only when there is no backdrop image; the folder page plays it muted and looping behind the shade (a still poster when the viewer prefers reduced motion). `tracks` are the folder's audio and video files in natural order (an item folder's main files). `backdrop` is the URL of `backdrop.*`, `fanart.*` or `background.*` in the folder (jpg/jpeg/png/webp), and `poster` the folder's tile image.
 - `GET /api/play/{id}?hevc=0|1` → `{mode: "direct"|"remux"|"unsupported", url, durationMs, reason?}`. Direct when the browser can play the container and codecs (mp4/m4v/mov/webm with h264/vp9/av1, hevc only when `hevc=1`; audio aac/mp3/opus/vorbis/flac/pcm; and mp3/m4a/aac/flac/wav/ogg/opus audio files). Remux when the codecs are fine but the container is not (mkv, ts, m2ts, avi). Otherwise `unsupported` with a reason (e.g. "DTS audio needs transcoding, coming later").
 - `GET /api/remux/{id}?t=<seconds>` streams fragmented MP4 from `ffmpeg -ss t -i … -map 0:v:0? -map 0:a:0? -c copy -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1`. No range requests: the client seeks by reloading with a new `t`. At most 2 remuxes run at once (429 beyond that); ffmpeg is killed when the client disconnects.
 
@@ -371,6 +371,28 @@ Built together because the UI for them is one piece of work.
 - **Sort menu:** name, date added, item count, tags (by first tag A→Z, untagged last), plus the existing size/date/type/duration/resolution.
 - **Tags:** chips with an add box (suggestions from `/api/tags`) in the right panel, and "Tags…" in the right-click menu. Tiles show up to two tag chips.
 - **Search:** the toolbar box searches as you type (200 ms debounce) and shows results in the main area, with kind and tag filters and a "this folder only" switch. Esc clears.
+
+### 5.14 Transcoding (phase 2b)
+
+Same delivery as remux: progressive fragmented MP4 over plain HTTP, seeking by reloading with `t`. No HLS: one code path, no segment cache to clean up, and Cloudflare passes it through.
+
+**`GET /api/play/{id}?hevc=0|1&q=original|1080|720&force=0|1`** → `{mode, url, durationMs, reason?, videoCopy?: boolean, qualities?: string[]}`. Modes are now `direct`, `remux`, `transcode`, `unsupported`.
+- `transcode` when the audio can't play (AC-3, E-AC-3, DTS, TrueHD, …): `videoCopy: true`, the video is copied and only the audio is converted (cheap).
+- `transcode` with `videoCopy: false` when the video can't play (HEVC without client support, MPEG-2, VC-1, MPEG-4 ASP/XviD, WMV, H.264 10-bit, …), when `q` is below the source height (a lower quality picked by the user, e.g. watching over the internet), or when `force=1` (the browser failed on a direct/remux stream: the player retries once with `force=1`, step 3 of the §7.2 ladder done live).
+- `unsupported` is left only for things ffmpeg can't decode at all, or the server's transcode limit being configured to 0.
+- `qualities` lists the choices for the picker: `original` plus the heights below the source among 1080 and 720.
+
+**`GET /api/transcode/{id}?t=&q=&vcopy=0|1`** streams fMP4:
+- Audio is always AAC stereo 192 kb/s (`-ac 2`).
+- `vcopy=1`: `-c:v copy`. The client snaps `t` to a keyframe with `/api/keyframe` as for remux.
+- Video re-encode with VAAPI when available (`-hwaccel vaapi -hwaccel_output_format vaapi`, `scale_vaapi=w=-2:h=<q>:format=nv12`, `h264_vaapi`, `-rc_mode CQP -qp 23` for original, a bitrate cap of 8 Mb/s at 1080 and 4 Mb/s at 720). HDR sources (transfer `smpte2084` or `arib-std-b67`, read with ffprobe at play time) go through `tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709`. If the hardware path fails to start, or VAAPI isn't available, it uses `libx264 -preset veryfast -crf 23`, `-pix_fmt yuv420p`, and scales in software.
+- Re-encoding starts exactly at `t`, so no keyframe snap is needed. `-g` is set to 2 s of frames so later seeks start quickly.
+- At most `ME_TRANSCODE_LIMIT` (default 1, the N95's GPU) video re-encodes run at once; audio-only conversions share the remux limit. Over the limit → 429, which the player shows as "Another video is being converted; try again when it finishes".
+- ffmpeg runs at `nice` 0 (playback beats background thumbnails) and is killed when the client disconnects.
+
+**Player:** a quality menu in the bottom bar (Original / 1080p / 720p, only the ones offered). The choice is remembered per browser. Changing it reloads the stream at the current time. A small badge shows "Direct", "Remux", "Converting audio" or "Transcoding 720p" so you can see what the server is doing.
+
+**Deferred** (still §7.2): background fix jobs that save a converted copy to the cache or next to the original, and the fix-mode setting.
 
 ## 6. UI
 

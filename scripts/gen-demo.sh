@@ -31,3 +31,14 @@ for t in 1 2 3 4; do
 done
 
 img "$D/Photos/中文 相片/山.jpg" "testsrc2=size=1200x800:duration=1"
+
+# A film with cover.mp4 and no backdrop image (the folder page plays cover.mp4 behind it)
+img "$D/Movies/Cover Video Film/folder.jpg" "gradients=size=600x900:c0=0x003049:c1=0xfcbf49:duration=1"
+vid "$D/Movies/Cover Video Film/cover.mp4" 8 200 "${mp4[@]}"
+vid "$D/Movies/Cover Video Film/Cover Video Film.mp4" 60 250 "${mp4[@]}"
+
+# Needs transcoding: AC-3 audio (audio-only conversion) and MPEG-2 video (full transcode)
+vid "$D/Movies/AC3 Audio Film/AC3 Audio Film.mkv" 120 120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a ac3
+img "$D/Movies/AC3 Audio Film/folder.jpg" "gradients=size=600x900:c0=0x22223b:c1=0xc9ada7:duration=1"
+vid "$D/Movies/MPEG2 Film/MPEG2 Film.mkv" 120 300 -c:v mpeg2video -q:v 4 -c:a mp2
+img "$D/Movies/MPEG2 Film/folder.jpg" "gradients=size=600x900:c0=0x2b2d42:c1=0xef233c:duration=1"

@@ -53,11 +53,13 @@ func acquire(ctx context.Context, sem chan struct{}) bool {
 // ---- folder page ----
 
 type folderResponse struct {
-	Entry    Entry   `json:"entry"`
-	Title    string  `json:"title"`
-	Backdrop string  `json:"backdrop,omitempty"`
-	Poster   string  `json:"poster,omitempty"`
-	Tracks   []Entry `json:"tracks"`
+	Entry    Entry  `json:"entry"`
+	Title    string `json:"title"`
+	Backdrop string `json:"backdrop,omitempty"`
+	// BackdropVideo is the item folder's cover.mp4, used when there is no backdrop image.
+	BackdropVideo string  `json:"backdropVideo,omitempty"`
+	Poster        string  `json:"poster,omitempty"`
+	Tracks        []Entry `json:"tracks"`
 }
 
 var (
@@ -155,6 +157,8 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 	out := folderResponse{Entry: self[0], Title: row.Name, Tracks: trackEntries}
 	if b, ok := backdropOf(children); ok {
 		out.Backdrop = "/api/file/" + strconv.FormatInt(b.ID, 10)
+	} else if isItem && it.CoverVideo != 0 {
+		out.BackdropVideo = "/api/file/" + strconv.FormatInt(it.CoverVideo, 10)
 	}
 	if out.Entry.Item != nil {
 		out.Poster = out.Entry.Item.Tile
@@ -165,10 +169,14 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 // ---- playback decision ----
 
 type playResponse struct {
-	Mode       string `json:"mode"` // direct | remux | unsupported
+	Mode       string `json:"mode"` // direct | remux | transcode | unsupported
 	URL        string `json:"url,omitempty"`
 	DurationMs int64  `json:"durationMs"`
 	Reason     string `json:"reason,omitempty"`
+	// VideoCopy is set for transcode: true when only the audio is converted.
+	VideoCopy *bool `json:"videoCopy,omitempty"`
+	// Qualities are the choices for the player's quality menu (videos only).
+	Qualities []string `json:"qualities,omitempty"`
 }
 
 var (
@@ -189,24 +197,10 @@ func videoOK(codec string, hevc bool) bool {
 	return false
 }
 
-// audioName is a codec as people know it, for reasons.
-func audioName(c string) string {
-	switch {
-	case strings.HasPrefix(c, "dts"):
-		return "DTS"
-	case c == "truehd":
-		return "TrueHD"
-	case c == "ac3":
-		return "Dolby Digital (AC-3)"
-	case c == "eac3":
-		return "Dolby Digital Plus (E-AC-3)"
-	}
-	return strings.ToUpper(c)
-}
-
-// playMode decides how a file can reach the browser. Empty codecs (not
-// probed yet) are given the benefit of the doubt.
-func playMode(kind media.Kind, ext, vcodec, acodec string, hevc bool) (mode, reason string) {
+// playMode decides how a file can reach the browser: "direct", "remux" or
+// "transcode" (vcopy: only the audio is converted). Empty codecs (not probed
+// yet) are given the benefit of the doubt.
+func playMode(kind media.Kind, ext, vcodec, acodec string, hevc bool) (mode string, vcopy bool) {
 	ext = strings.ToLower(ext)
 	aOK := func(inMP4 bool) bool {
 		if acodec == "" {
@@ -217,40 +211,34 @@ func playMode(kind media.Kind, ext, vcodec, acodec string, hevc bool) (mode, rea
 		}
 		return mp4Audio[acodec] || acodec == "vorbis" || strings.HasPrefix(acodec, "pcm_")
 	}
-	audioReason := func() string { return audioName(acodec) + " audio needs transcoding, coming later" }
 	if kind == media.KindAudio {
 		switch {
 		case directAudioExt[ext] && aOK(false):
-			return "direct", ""
+			return "direct", false
 		case mp4Audio[acodec]:
-			return "remux", ""
-		case acodec == "":
-			return "unsupported", "this audio format can't play in the browser yet"
+			return "remux", false
 		}
-		return "unsupported", audioReason()
+		return "transcode", true
 	}
 	if vcodec != "" && !videoOK(vcodec, hevc) {
-		if vcodec == "hevc" {
-			return "unsupported", "HEVC (H.265) video isn't supported by this browser; transcoding is coming later"
-		}
-		return "unsupported", strings.ToUpper(vcodec) + " video needs transcoding, coming later"
+		return "transcode", false
 	}
 	switch {
 	case directVideoExt[ext]:
 		if ext == "webm" && acodec != "" && acodec != "opus" && acodec != "vorbis" {
-			return "unsupported", audioReason()
+			return "transcode", true
 		}
 		if ext != "webm" && !aOK(true) {
-			return "unsupported", audioReason()
+			return "transcode", true
 		}
-		return "direct", ""
+		return "direct", false
 	case remuxVideoExt[ext], vcodec != "":
 		if !aOK(true) {
-			return "unsupported", audioReason()
+			return "transcode", true
 		}
-		return "remux", ""
+		return "remux", false
 	}
-	return "unsupported", "this video format can't play in the browser yet"
+	return "transcode", false // unknown container, not probed yet: let ffmpeg try
 }
 
 func (s *server) codecs(id int64) (video, audio string, err error) {
@@ -286,17 +274,65 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	q := r.URL.Query()
 	ext := strings.TrimPrefix(path.Ext(row.Name), ".")
-	mode, reason := playMode(row.Kind, ext, v, a, r.URL.Query().Get("hevc") == "1")
-	out := playResponse{Mode: mode, DurationMs: row.DurationMs, Reason: reason}
+	mode, vcopy := playMode(row.Kind, ext, v, a, q.Get("hevc") == "1")
+	out := playResponse{DurationMs: row.DurationMs}
+	height := 0
+	canTranscode := s.transcodeSem != nil
+	// With transcoding off there is no quality to choose, and a requested
+	// height is ignored: a file that plays direct never becomes unsupported.
+	if row.Kind == media.KindVideo && canTranscode {
+		out.Qualities = qualities(row.Height)
+		if h, err := strconv.Atoi(q.Get("q")); err == nil && indexOf(out.Qualities, q.Get("q")) > 0 {
+			height = h
+		}
+	}
+	// A lower quality, or a browser that failed on the direct/remux stream,
+	// means converting the video too.
+	force := q.Get("force") == "1" && (mode == "direct" || mode == "remux")
+	switch {
+	case row.Kind == media.KindVideo && canTranscode && (height > 0 || force):
+		mode, vcopy = "transcode", false
+	case force && row.Kind == media.KindAudio:
+		mode, vcopy = "transcode", true
+	}
 	id := strconv.FormatInt(row.ID, 10)
 	switch mode {
 	case "direct":
 		out.URL = "/api/file/" + id
 	case "remux":
 		out.URL = "/api/remux/" + id
+	case "transcode":
+		if !vcopy && s.transcodeSem == nil {
+			mode = "unsupported"
+			out.Reason = "this video needs transcoding, which is turned off on this server (ME_TRANSCODE_LIMIT=0)"
+			break
+		}
+		u := "/api/transcode/" + id + "?vcopy=0"
+		if vcopy {
+			u = "/api/transcode/" + id + "?vcopy=1"
+		}
+		if height > 0 {
+			u += "&q=" + strconv.Itoa(height)
+		}
+		out.URL = u
+		out.VideoCopy = &vcopy
 	}
+	out.Mode = mode
 	writeJSON(w, http.StatusOK, out)
+}
+
+// qualities are the quality choices for a video of the given height:
+// "original" plus the standard heights below it (both when unknown).
+func qualities(height int) []string {
+	out := []string{"original"}
+	for _, h := range []int{1080, 720} {
+		if height == 0 || height > h {
+			out = append(out, strconv.Itoa(h))
+		}
+	}
+	return out
 }
 
 // ---- remux ----
@@ -380,30 +416,52 @@ func (s *server) remux(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { <-s.remuxSem }()
-	cmd := s.remuxCmd(r.Context(), remuxArgs(abs, t, row.Kind == media.KindAudio)...)
-	cmd.WaitDelay = 2 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &limitedWriter{w: &stderr, n: 4096}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if err := cmd.Start(); err != nil {
-		slog.Error("remux: start ffmpeg", "err", err)
-		writeErr(w, http.StatusInternalServerError, "could not start ffmpeg")
-		return
-	}
-	// Hold the headers back until ffmpeg produced output, so a failure can
-	// still be answered with an error.
+	s.streamFFmpeg(w, r, row, [][]string{remuxArgs(abs, t, row.Kind == media.KindAudio)},
+		"this file could not be repackaged for the browser")
+}
+
+// streamFFmpeg runs ffmpeg with each argument list in turn until one produces
+// output, and streams that output as MP4. The headers are held back until
+// output exists, so a failure can still be answered with an error (failMsg,
+// 422) and the next attempt can take over.
+func (s *server) streamFFmpeg(w http.ResponseWriter, r *http.Request, row index.FileRow, attempts [][]string, failMsg string) {
+	var (
+		cmd    *exec.Cmd
+		stdout io.Reader
+		stderr bytes.Buffer
+		n      int
+		rerr   error
+	)
 	buf := make([]byte, 64<<10)
-	n, rerr := io.ReadAtLeast(stdout, buf, 1)
-	if n == 0 {
-		werr := cmd.Wait()
-		if r.Context().Err() == nil {
-			slog.Warn("remux failed", "file", row.Rel, "err", werr, "rerr", rerr, "stderr", strings.TrimSpace(stderr.String()))
-			writeErr(w, http.StatusUnprocessableEntity, "this file could not be repackaged for the browser")
+	for i, args := range attempts {
+		stderr.Reset()
+		c := s.remuxCmd(r.Context(), args...)
+		c.WaitDelay = 2 * time.Second
+		c.Stderr = &limitedWriter{w: &stderr, n: 4096}
+		p, err := c.StdoutPipe()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
 		}
+		if err := c.Start(); err != nil {
+			slog.Error("start ffmpeg", "err", err)
+			writeErr(w, http.StatusInternalServerError, "could not start ffmpeg")
+			return
+		}
+		n, rerr = io.ReadAtLeast(p, buf, 1)
+		if n > 0 {
+			cmd, stdout = c, p
+			break
+		}
+		werr := c.Wait()
+		if r.Context().Err() != nil {
+			return
+		}
+		slog.Warn("ffmpeg produced no output", "file", row.Rel, "attempt", i+1, "of", len(attempts),
+			"err", werr, "rerr", rerr, "stderr", strings.TrimSpace(stderr.String()))
+	}
+	if cmd == nil {
+		writeErr(w, http.StatusUnprocessableEntity, failMsg)
 		return
 	}
 	h := w.Header()
@@ -432,7 +490,7 @@ func (s *server) remux(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := cmd.Wait(); err != nil && r.Context().Err() == nil {
-		slog.Warn("remux ended with error", "file", row.Rel, "err", err, "stderr", strings.TrimSpace(stderr.String()))
+		slog.Warn("ffmpeg ended with error", "file", row.Rel, "err", err, "stderr", strings.TrimSpace(stderr.String()))
 	}
 }
 
