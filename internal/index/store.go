@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -178,12 +180,22 @@ func ProbeHandler(store Store, roots pathsafe.Roots, r execx.Runner, bus *events
 		if err != nil {
 			return err
 		}
+		// An unreadable source (drive unplugged, file gone) says nothing
+		// about the file: fail for a retry instead of recording it broken.
+		if _, err := os.Stat(abs); err != nil {
+			return fmt.Errorf("probe %s/%s: source unavailable: %w", row.Root, row.Rel, err)
+		}
 		res := probe.Probe(ctx, r, abs)
 		if res.Canceled {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			return context.Canceled
+		}
+		if res.Broken != "" {
+			if _, err := os.Stat(abs); err != nil { // vanished while probing
+				return fmt.Errorf("probe %s/%s: source unavailable: %w", row.Root, row.Rel, err)
+			}
 		}
 		if err := store.SetProbe(row.ID, res, row.MTime); err != nil {
 			return err

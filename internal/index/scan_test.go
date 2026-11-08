@@ -968,3 +968,39 @@ func TestScan_AddedAtSetOnInsertOnly(t *testing.T) {
 		t.Fatalf("children %v %v", kids, err)
 	}
 }
+
+// A probe whose source is gone (drive unplugged, file removed) is retried
+// later; it must not be recorded as broken for the current file version.
+func TestProbeHandler_MissingSourceNotPersisted(t *testing.T) {
+	e := setup(t)
+	p := e.write(t, "gone.mp4", "x")
+	e.write(t, "vanish.mp4", "x")
+	e.scan(t)
+	gone, vanish := e.rel(t, "gone.mp4"), e.rel(t, "vanish.mp4")
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	fake := &execx.Fake{Respond: func(_ string, args []string) ([]byte, error) {
+		calls++
+		// The file disappears while ffprobe runs, which then fails.
+		os.Remove(args[len(args)-1])
+		return nil, &execx.ExitError{Code: 1, Stderr: "No such file or directory"}
+	}}
+	called := false
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, func(FileRow, int) { called = true })
+	for _, row := range []FileRow{gone, vanish} {
+		if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: row.ID}); err == nil {
+			t.Fatalf("%s: want a retryable error", row.Rel)
+		}
+		var pm sql.NullInt64
+		var broken sql.NullString
+		e.d.QueryRow(`SELECT probed_mtime, broken FROM files WHERE id=?`, row.ID).Scan(&pm, &broken)
+		if pm.Valid || broken.Valid {
+			t.Fatalf("%s: persisted probed_mtime=%v broken=%q", row.Rel, pm, broken.String)
+		}
+	}
+	if calls != 1 || called {
+		t.Fatalf("ffprobe calls %d (want 1: none for the missing file), callback %v", calls, called)
+	}
+}
