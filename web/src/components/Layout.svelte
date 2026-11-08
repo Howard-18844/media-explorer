@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, type Entry, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing } from '../lib/nav'
   import Toolbar from './Toolbar.svelte'
   import Tree from './Tree.svelte'
   import Browser from './Browser.svelte'
   import SettingsDialog from './SettingsDialog.svelte'
   import Toast from './Toast.svelte'
-  import PreviewPane from './PreviewPane.svelte'
+  import PreviewPane, { invalidateMains } from './PreviewPane.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import { keysBlocked } from '../lib/overlay'
   import { tracker } from '../lib/thumbs'
@@ -122,16 +122,42 @@
       return 'fail'
     }
   }
+  // Background refresh of the open folder after a server "dir" event. It is not a navigation: it
+  // never bumps loadSeq (so it cannot supersede a pending user navigation), is skipped while one is
+  // loading, is dropped if a navigation started or the folder changed meanwhile, and stays silent
+  // on errors. Bursts are debounced.
+  let navLoads = 0
+  let refreshSeq = 0
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(refresh, 300)
+  }
+  async function refresh() {
+    const path = current
+    if (!path || navLoads > 0) return
+    const nav0 = loadSeq
+    const seq = ++refreshSeq
+    try {
+      const r = await api.ls(path)
+      if (seq !== refreshSeq || nav0 !== loadSeq || navLoads > 0 || path !== current) return
+      entries = r.entries
+    } catch { /* keep the current listing */ }
+  }
+  async function navLoad(path: string) {
+    navLoads++
+    try { return await load(path) } finally { navLoads-- }
+  }
   // Navigation commits to history, hash and tree only after a successful load.
   async function go(path: string) {
     if (path === current) return
-    if ((await load(path)) !== 'ok') return
+    if ((await navLoad(path)) !== 'ok') return
     nav.go(path)
     commit()
   }
   async function move(target: string | null, apply: () => void) {
     if (target === null) return
-    if ((await load(target)) !== 'ok') return
+    if ((await navLoad(target)) !== 'ok') return
     apply()
     commit()
   }
@@ -199,8 +225,10 @@
       history.replaceState(null, '', toHash(start))
       if (!alive) return
       closeEvents = api.events((type, data) => {
-        if (type === 'dir' && data === current) load(current)
-        else if (type === 'thumb' && data && typeof data.id === 'number') tracker.ready(data.id, String(data.v))
+        if (type === 'dir') {
+          if (typeof data === 'string') invalidateMains(data)
+          if (affectsListing(data, current)) scheduleRefresh()
+        } else if (type === 'thumb' && data && typeof data.id === 'number') tracker.ready(data.id, String(data.v))
       })
     })()
     const onHash = () => {
@@ -212,7 +240,7 @@
     const onMq = () => (narrow = mq.matches)
     onMq()
     mq.addEventListener('change', onMq)
-    return () => { alive = false; clearTimeout(sizeTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); mq.removeEventListener('change', onMq) }
+    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); mq.removeEventListener('change', onMq) }
   })
 </script>
 

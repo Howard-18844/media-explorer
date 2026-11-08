@@ -128,9 +128,10 @@ func TestRegisterJobs_VisibleProbeThenThumbSeeksTenPercent(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	gen := &thumbs.Gen{CacheDir: t.TempDir(), R: fake, Store: store, Roots: roots, Bus: events.NewBus()}
+	bus := events.NewBus()
+	gen := &thumbs.Gen{CacheDir: t.TempDir(), R: fake, Store: store, Roots: roots, Bus: bus}
 	q := jobs.New(database, 1)
-	registerJobs(q, store, roots, fake, gen)
+	registerJobs(q, store, roots, fake, gen, bus)
 
 	sc := &index.Scanner{Store: store, Roots: roots, Q: q}
 	if err := sc.ScanAll(context.Background()); err != nil {

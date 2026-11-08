@@ -1,5 +1,22 @@
 import { describe, it, expect } from 'vitest'
-import { createNav, toHash, fromHash } from './nav'
+import { createNav, toHash, fromHash, affectsListing } from './nav'
+
+describe('affectsListing', () => {
+  it('matches the folder itself and its direct children only', () => {
+    expect(affectsListing('media/a', 'media/a')).toBe(true)
+    expect(affectsListing('media/a/b', 'media/a')).toBe(true)
+    expect(affectsListing('media/a/b/c', 'media/a')).toBe(false)
+    expect(affectsListing('media', 'media/a')).toBe(false)
+    expect(affectsListing('media/ab', 'media/a')).toBe(false)
+    expect(affectsListing('media/a', 'media')).toBe(true)
+    expect(affectsListing('other', 'media')).toBe(false)
+  })
+  it('ignores malformed data and an empty current path', () => {
+    expect(affectsListing(undefined, 'media')).toBe(false)
+    expect(affectsListing(42, 'media')).toBe(false)
+    expect(affectsListing('media', '')).toBe(false)
+  })
+})
 
 describe('nav', () => {
   it('back/forward/up', () => {

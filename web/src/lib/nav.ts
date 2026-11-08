@@ -54,6 +54,14 @@ export function parentOf(path: string): string | null {
   return k < 0 ? null : path.slice(0, k)
 }
 
+// affectsListing reports whether a "dir" event for eventPath changes the listing of current: the
+// folder itself changed, or one of its direct children did (e.g. a probe result in a subfolder
+// alters that subfolder's item tile, or a scan of the child rewrote its own entry).
+export function affectsListing(eventPath: unknown, current: string): boolean {
+  if (typeof eventPath !== 'string' || !current) return false
+  return eventPath === current || parentOf(eventPath) === current
+}
+
 export function toHash(path: string): string {
   return '#/b/' + path.split('/').map(encodeURIComponent).join('/')
 }

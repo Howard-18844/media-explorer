@@ -7,7 +7,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sync"
+	"time"
 
+	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/media"
@@ -118,10 +121,45 @@ func (s Store) SetProbe(id int64, p probe.Result, mtime int64) error {
 	return err
 }
 
-// ProbeHandler returns the queue handler for "probe" jobs. onProbed, when
-// non-nil, receives the updated row after it has been persisted, together with
-// the priority the probe job ran at (so follow-up work can inherit it).
-func ProbeHandler(store Store, roots pathsafe.Roots, r execx.Runner, onProbed func(FileRow, int)) jobs.Handler {
+// probeEventWindow is the minimum gap between two "dir" events for the same
+// parent caused by probe results.
+var probeEventWindow = 500 * time.Millisecond
+
+// dirCoalescer publishes a "dir" event per directory at most once per window,
+// on the trailing edge, so a burst of probes in one folder costs open
+// listings a single reload that already sees every result of the burst.
+type dirCoalescer struct {
+	bus     *events.Bus
+	window  time.Duration
+	mu      sync.Mutex
+	pending map[string]bool
+}
+
+func (c *dirCoalescer) notify(data string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending[data] {
+		return
+	}
+	c.pending[data] = true
+	time.AfterFunc(c.window, func() {
+		c.mu.Lock()
+		delete(c.pending, data)
+		c.mu.Unlock()
+		c.bus.Publish(events.Event{Type: "dir", Data: data})
+	})
+}
+
+// ProbeHandler returns the queue handler for "probe" jobs. After a result is
+// persisted it publishes (coalesced) a "dir" event for the file's parent on
+// bus, when non-nil, so open listings pick up the new metadata. onProbed, when
+// non-nil, receives the updated row together with the priority the probe job
+// ran at (so follow-up work can inherit it).
+func ProbeHandler(store Store, roots pathsafe.Roots, r execx.Runner, bus *events.Bus, onProbed func(FileRow, int)) jobs.Handler {
+	var dirs *dirCoalescer
+	if bus != nil {
+		dirs = &dirCoalescer{bus: bus, window: probeEventWindow, pending: map[string]bool{}}
+	}
 	return func(ctx context.Context, j jobs.Job) error {
 		row, err := store.Get(j.TargetID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -147,6 +185,9 @@ func ProbeHandler(store Store, roots pathsafe.Roots, r execx.Runner, onProbed fu
 		}
 		if err := store.SetProbe(row.ID, res, row.MTime); err != nil {
 			return err
+		}
+		if dirs != nil {
+			dirs.notify(eventData(root, row.ParentRel))
 		}
 		if onProbed != nil {
 			updated, err := store.Get(row.ID)

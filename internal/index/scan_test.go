@@ -367,7 +367,7 @@ func TestProbeHandler_PersistsAndCallsBack(t *testing.T) {
 	fake := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return jpegJSON(), nil }}
 	var got FileRow
 	gotPrio := -1
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(r FileRow, prio int) { got, gotPrio = r, prio })
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, func(r FileRow, prio int) { got, gotPrio = r, prio })
 	if row.Probed {
 		t.Fatal("row probed before the probe ran")
 	}
@@ -394,10 +394,10 @@ func TestProbeHandler_PersistsAndCallsBack(t *testing.T) {
 		t.Fatalf("probed_mtime %d want %d", pm, row.MTime)
 	}
 	// Missing row is not an error; nil callback is allowed.
-	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil)(context.Background(), jobs.Job{TargetID: 9999}); err != nil {
+	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, nil)(context.Background(), jobs.Job{TargetID: 9999}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil)(context.Background(), jobs.Job{TargetID: row.ID}); err != nil {
+	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, nil)(context.Background(), jobs.Job{TargetID: row.ID}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -413,7 +413,7 @@ func TestProbeHandler_CanceledNotPersisted(t *testing.T) {
 		return nil, ctx.Err()
 	}}
 	called := false
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(FileRow, int) { called = true })
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, func(FileRow, int) { called = true })
 	err := h(ctx, jobs.Job{Kind: "probe", TargetID: row.ID})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
@@ -513,5 +513,54 @@ func TestFileRow_ProbedTracksMTime(t *testing.T) {
 	e.scan(t)
 	if e.rel(t, "v.mp4").Probed {
 		t.Fatal("changed file must be unprobed again")
+	}
+}
+
+func TestProbeHandler_PublishesCoalescedParentDirEvent(t *testing.T) {
+	old := probeEventWindow
+	probeEventWindow = 100 * time.Millisecond
+	t.Cleanup(func() { probeEventWindow = old })
+	e := setup(t)
+	for _, n := range []string{"a/x.jpg", "a/y.jpg", "a/z.jpg", "top.jpg"} {
+		e.write(t, n, "x")
+	}
+	e.scan(t)
+	fake := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return jpegJSON(), nil }}
+	ch, unsub := e.bus.Subscribe()
+	defer unsub()
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, e.bus, nil)
+	for _, n := range []string{"a/x.jpg", "a/y.jpg", "a/z.jpg", "top.jpg"} {
+		if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: e.rel(t, n).ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := map[string]int{}
+	deadline := time.After(time.Second)
+collect:
+	for {
+		select {
+		case ev := <-ch:
+			if ev.Type != "dir" {
+				t.Fatalf("event %+v", ev)
+			}
+			got[ev.Data.(string)]++
+		case <-deadline:
+			break collect
+		}
+	}
+	if !reflect.DeepEqual(got, map[string]int{"media/a": 1, "media": 1}) {
+		t.Fatalf("events %v", got)
+	}
+	// After the window a new probe publishes again.
+	if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: e.rel(t, "a/x.jpg").ID}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-ch:
+		if ev.Type != "dir" || ev.Data != "media/a" {
+			t.Fatalf("event %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no event after the window")
 	}
 }

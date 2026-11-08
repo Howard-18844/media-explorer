@@ -3,6 +3,12 @@
 
   // Main files of an item folder, cached per path for the session.
   const mainsCache = new Map<string, Promise<Entry[]>>()
+  // Bumped when a cached path is invalidated so a shown item refetches its main files.
+  const mainsVersion = $state({ n: 0 })
+  // invalidateMains drops the cached main files of an item folder whose listing changed.
+  export function invalidateMains(path: string) {
+    if (mainsCache.delete(path)) mainsVersion.n++
+  }
   function loadMains(e: Entry): Promise<Entry[]> {
     let p = mainsCache.get(e.path)
     if (!p) {
@@ -49,6 +55,7 @@
   const mains = $derived(mainsState.path === itemPath ? mainsState.list : [])
   $effect(() => {
     const p = itemPath
+    void mainsVersion.n // refetch after invalidateMains; the old list stays until the new one lands
     if (!p) return
     const e = untrack(() => entry!)
     loadMains(e).then((list) => { if (untrack(() => itemPath) === p) mainsState = { path: p, list } }, () => {})
