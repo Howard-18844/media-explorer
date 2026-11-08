@@ -50,7 +50,7 @@
       <div class="row" class:sel={current === n.path}>
         {#if n.hasChildren}
           <button class="twist" aria-label={open[n.path] ? 'Collapse ' + n.name : 'Expand ' + n.name}
-            onclick={() => (open[n.path] = !open[n.path])}>{open[n.path] ? '▾' : '▸'}</button>
+            onclick={() => (offline(n) ? onOffline(n.name) : (open[n.path] = !open[n.path]))}>{open[n.path] ? '▾' : '▸'}</button>
         {:else}<span class="twist"></span>{/if}
         <button class="name" class:offline={offline(n)} title={offline(n) ? 'Drive offline' : undefined}
           onclick={() => (offline(n) ? onOffline(n.name) : onGo(n.path))}>{n.drive ? '💾 ' : ''}{n.name}</button>

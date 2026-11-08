@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { affectsLibrary, defaultSort, visibleEntries, TYPE_ICONS, libViewKey, tileBadges, offlineMessage } from './library'
+import { affectsLibrary, defaultSort, visibleEntries, TYPE_ICONS, libViewKey, tileBadges, offlineMessage, inVolume } from './library'
 import type { Library, Entry } from './api'
 
 const lib = (rel: string, root = 'media'): Library => ({
@@ -64,5 +64,19 @@ describe('tileBadges', () => {
 describe('offlineMessage', () => {
   it('names the drive', () => {
     expect(offlineMessage('USB1')).toBe('Drive offline: USB1. Reconnect it to open this.')
+  })
+})
+
+describe('inVolume', () => {
+  it('matches folders on a removable drive by label', () => {
+    expect(inVolume('drives/USB1', 'drives', 'USB1')).toBe(true)
+    expect(inVolume('drives/USB1/Films/x', 'drives', 'USB1')).toBe(true)
+    expect(inVolume('drives/USB10/Films', 'drives', 'USB1')).toBe(false)
+    expect(inVolume('drives', 'drives', 'USB1')).toBe(false)
+  })
+  it('a normal root is one volume', () => {
+    expect(inVolume('media/Movies', 'media', '')).toBe(true)
+    expect(inVolume('media', 'media', '')).toBe(true)
+    expect(inVolume('mediax/a', 'media', '')).toBe(false)
   })
 })

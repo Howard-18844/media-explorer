@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { api, ApiError, type Entry, type Library, type LibraryView, type UserSettings } from '../lib/api'
   import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId } from '../lib/nav'
-  import { affectsLibrary, defaultSort, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
+  import { affectsLibrary, defaultSort, inVolume, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
   import Toolbar from './Toolbar.svelte'
   import Libraries from './Libraries.svelte'
   import Tree from './Tree.svelte'
@@ -321,9 +321,10 @@
           if (hit) scheduleRefresh()
         } else if (type === 'volume' || type === 'library') {
           scheduleLibs()
-          if (isLibrary(current)) scheduleRefresh()
-          if (type === 'volume' && data && typeof data.root === 'string')
-            volumeSignal = { root: data.root, seq: (volumeSignal?.seq ?? 0) + 1 }
+          const vol = type === 'volume' && data && typeof data.root === 'string' ? data : null
+          // A library, or a folder on the volume that changed (its root, or under its label).
+          if (isLibrary(current) || (vol && inVolume(current, vol.root, vol.rel ?? ''))) scheduleRefresh()
+          if (vol) volumeSignal = { root: vol.root, seq: (volumeSignal?.seq ?? 0) + 1 }
         } else if (type === 'thumb' && data && typeof data.id === 'number') tracker.ready(data.id, String(data.v))
       })
     })()

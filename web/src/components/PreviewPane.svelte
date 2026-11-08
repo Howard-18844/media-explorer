@@ -39,6 +39,7 @@
   import { untrack } from 'svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import { offlineMessage } from '../lib/library'
 
   let { entry, selection, autoplay, paused = false }: {
     entry: Entry | null // the single entry to show
@@ -48,9 +49,11 @@
   } = $props()
 
   const isItem = $derived(!!entry && entry.kind === 'dir' && !!entry.item)
+  // An entry on an offline drive never reaches the server's file routes: no mains fetch, no player.
+  const offline = $derived(!!entry?.offline)
   // Keyed by path (a string), so a same-path refresh (new Entry object) neither refetches nor resets
   // mains; the list is only used while its path matches the current item.
-  const itemPath = $derived(isItem ? entry!.path : '')
+  const itemPath = $derived(isItem && !offline ? entry!.path : '')
   let mainsState = $state<{ path: string; list: Entry[] }>({ path: '', list: [] })
   const mains = $derived(mainsState.path === itemPath ? mainsState.list : [])
   $effect(() => {
@@ -63,7 +66,7 @@
 
   // The playable file: the entry itself, or an item folder's first main file.
   const target = $derived.by(() => {
-    if (!entry) return null
+    if (!entry || offline) return null
     const t = isItem ? mains[0] : entry
     return t && (t.kind === 'video' || t.kind === 'audio') ? t : null
   })
@@ -150,6 +153,7 @@
       {#if entry.durationMs}<dt>Duration</dt><dd>{fmtDuration(entry.durationMs)}</dd>{/if}
       <dt>Path</dt><dd>{entry.path}</dd>
     </dl>
+    {#if offline}<p class="warn" role="status">{offlineMessage(entry.location || entry.path.split('/')[0])}</p>{/if}
     {#if entry.broken}<p class="warn" role="alert">⚠ {entry.broken}</p>{/if}
     {#if isItem && mains.length}
       <h3>Main files</h3>

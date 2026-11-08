@@ -42,3 +42,9 @@ export function tileBadges(e: Entry, inLibrary: boolean): { location?: string; o
 export function offlineMessage(location: string): string {
   return `Drive offline: ${location}. Reconnect it to open this.`
 }
+
+// inVolume: path ("<root>/<rel>") is on the volume (root, rel) — the volume's top folder or below.
+export function inVolume(path: string, root: string, rel: string): boolean {
+  const base = rel ? root + '/' + rel : root
+  return path === base || path.startsWith(base + '/')
+}
