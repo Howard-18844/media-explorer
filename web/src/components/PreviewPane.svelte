@@ -75,6 +75,8 @@
     return ''
   })
   const hover = $derived(isItem ? entry!.item!.hover : undefined)
+  // An audio item's hover image that turned out unavailable falls back to the tile, then the icon.
+  let failedHover = $state('')
   const typeLabel = $derived(
     !entry ? '' : isItem ? 'Item folder' : entry.kind === 'dir' ? 'Folder'
       : (entry.name.includes('.') ? entry.name.split('.').pop()!.toUpperCase() + ' ' : '') + 'file (' + entry.kind + ')',
@@ -122,8 +124,9 @@
       {:else if target?.kind === 'audio'}
         {#if hover?.kind === 'video'}
           <video class="art" muted loop autoplay playsinline src={hover.url} use:media></video>
-        {:else if hover?.kind === 'image'}
-          <img class="art" src={hover.url} alt="" />
+        {:else if hover?.kind === 'image' && hover.url !== failedHover}
+          {@const url = hover.url}
+          <div class="art"><ThumbImg {url} kind="audio" iconSize={64} onfail={() => (failedHover = url)} /></div>
         {:else if thumbUrl}
           <div class="art"><ThumbImg url={thumbUrl} kind="audio" iconSize={64} /></div>
         {:else}
@@ -170,7 +173,6 @@
   .art, video, audio { width: 100%; }
   .art { aspect-ratio: 1; max-height: 276px; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }
   .art :global(img) { object-fit: contain; }
-  img.art { object-fit: contain; }
   video { max-height: 276px; background: #000; border-radius: var(--radius); }
   video.art { object-fit: contain; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }

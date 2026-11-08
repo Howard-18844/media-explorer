@@ -6,7 +6,7 @@
 
   // An <img> that understands the thumbnail endpoints: 202 -> shimmer until the SSE "thumb" event
   // (then re-request with a fresh URL); 404/other -> generic kind icon.
-  let { url, kind, iconSize = 40, quiet = false, fade = false, probe = false, onload }: {
+  let { url, kind, iconSize = 40, quiet = false, fade = false, probe = false, onload, onfail }: {
     url: string
     kind?: Entry['kind']
     iconSize?: number
@@ -14,6 +14,7 @@
     fade?: boolean // fade in once loaded (hover crossfade)
     probe?: boolean // invisible loader only (sprite sheet shown as a background elsewhere)
     onload?: () => void
+    onfail?: () => void // the image is unavailable (404 or other error), not merely pending
   } = $props()
 
   let n = $state(0)
@@ -60,6 +61,7 @@
       retry() // became ready between the failed load and the probe
     } else {
       phase = 'fail'
+      onfail?.()
     }
   }
 
