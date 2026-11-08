@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf } from './nav'
+import { HOME, createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf } from './nav'
 
 describe('affectsListing', () => {
   it('matches the folder itself and its direct children only', () => {
@@ -93,5 +93,23 @@ describe('library locations', () => {
     expect(n.back()).toBe('media')
     expect(n.forward()).toBe('lib:3')
     expect(n.forward()).toBe('media/a')
+  })
+})
+
+describe('home and folder pages', () => {
+  it('round-trips through the hash', () => {
+    expect(toHash(HOME)).toBe('#/home')
+    expect(fromHash('#/home')).toBe(HOME)
+    expect(toHash('item:media/Movies/日本 #1')).toBe('#/i/media/Movies/%E6%97%A5%E6%9C%AC%20%231')
+    expect(fromHash(toHash('item:media/Movies/日本 #1'))).toBe('item:media/Movies/日本 #1')
+    expect(fromHash('#/i/')).toBe('')
+  })
+  it('up from a folder page is the folder that holds it', () => {
+    expect(parentOf('item:media/Movies/Item A')).toBe('media/Movies')
+    expect(parentOf(HOME)).toBeNull()
+  })
+  it('folder events reach the folder page', () => {
+    expect(affectsListing('media/Movies/Item A', 'item:media/Movies/Item A')).toBe(true)
+    expect(affectsListing('media', HOME)).toBe(false)
   })
 })

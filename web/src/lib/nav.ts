@@ -49,6 +49,18 @@ export function createNav(start: string) {
   }
 }
 
+// Locations: a folder path, 'lib:<id>' (a library), 'home', or 'item:<folder path>' (a folder page).
+export const HOME = ':home' // a colon never starts a root name
+export const isHome = (loc: string) => loc === HOME
+export const isItemPage = (loc: string) => loc.startsWith('item:')
+export const itemLoc = (path: string) => 'item:' + path
+// folderOf: the folder path a location shows ('' for home and libraries).
+export function folderOf(loc: string): string {
+  if (isItemPage(loc)) return loc.slice(5)
+  if (isHome(loc) || isLibrary(loc)) return ''
+  return loc
+}
+
 export function isLibrary(loc: string): boolean {
   return /^lib:\d+$/.test(loc)
 }
@@ -58,7 +70,8 @@ export function libraryId(loc: string): number | null {
 }
 
 export function parentOf(path: string): string | null {
-  if (isLibrary(path)) return null
+  if (isLibrary(path) || isHome(path)) return null
+  if (isItemPage(path)) path = path.slice(5)
   const k = path.lastIndexOf('/')
   return k < 0 ? null : path.slice(0, k)
 }
@@ -67,23 +80,30 @@ export function parentOf(path: string): string | null {
 // folder itself changed, or one of its direct children did (e.g. a probe result in a subfolder
 // alters that subfolder's item tile, or a scan of the child rewrote its own entry).
 export function affectsListing(eventPath: unknown, current: string): boolean {
-  if (typeof eventPath !== 'string' || !current) return false
+  if (isItemPage(current)) current = current.slice(5)
+  if (typeof eventPath !== 'string' || !current || isHome(current)) return false
   return eventPath === current || parentOf(eventPath) === current
 }
 
 export function toHash(path: string): string {
   const id = libraryId(path)
   if (id !== null) return '#/l/' + id
-  return '#/b/' + path.split('/').map(encodeURIComponent).join('/')
+  if (isHome(path)) return '#/home'
+  if (isItemPage(path)) return '#/i/' + enc(path.slice(5))
+  return '#/b/' + enc(path)
 }
+const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/')
 
 export function fromHash(hash: string): string {
   const m = /^#\/l\/(\d+)$/.exec(hash)
   if (m) return 'lib:' + m[1]
-  const pre = '#/b/'
+  if (hash === '#/home') return HOME
+  const item = hash.startsWith('#/i/')
+  const pre = item ? '#/i/' : '#/b/'
   if (!hash.startsWith(pre)) return ''
   try {
-    return hash.slice(pre.length).split('/').map(decodeURIComponent).join('/')
+    const p = hash.slice(pre.length).split('/').map(decodeURIComponent).join('/')
+    return item ? (p ? 'item:' + p : '') : p
   } catch {
     return ''
   }

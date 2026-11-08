@@ -14,6 +14,9 @@ export type Entry = {
   location?: string
   offline?: boolean
   added?: number
+  count?: number // direct children of a folder
+  tags?: string[]
+  progress?: { positionMs: number; durationMs: number }
   item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[]; mainKind?: 'audio' | 'video' }
 }
 export type UserSettings = {
@@ -31,6 +34,19 @@ export type Library = { id: number; name: string; type: LibraryType; icon: strin
 export type LibraryInput = { name: string; type: LibraryType; icon: string; folders: string[] }
 export type Volume = { root: string; name: string; rel: string; online: boolean; reason?: string; free?: number; total?: number }
 export type LibraryView = 'items' | 'folders' | 'files'
+export type SearchParams = { q: string; kind?: string; tag?: string; in?: string; limit?: number }
+export type SearchResult = { entries: Entry[]; truncated: boolean }
+export type TagCount = { name: string; count: number }
+export type ContinueItem = {
+  entry: Entry
+  positionMs: number
+  durationMs: number
+  updatedAt: number
+  folder: string
+  folderName: string
+}
+export type FolderData = { entry: Entry; title: string; backdrop?: string; poster?: string; tracks: Entry[] }
+export type PlayInfo = { mode: 'direct' | 'remux' | 'unsupported'; url: string; durationMs: number; reason?: string }
 
 export class ApiError extends Error {
   status: number
@@ -106,6 +122,23 @@ export const api = {
   deleteLibrary: (id: number) => call<void>('DELETE', `/api/libraries/${id}`),
   reorderLibraries: (ids: number[]) => call<void>('PUT', '/api/libraries/order', { ids }),
   volumes: () => call<Volume[]>('GET', '/api/volumes'),
+  search(p: SearchParams) {
+    const parts = ['q=' + q(p.q)]
+    if (p.kind) parts.push('kind=' + q(p.kind))
+    if (p.tag) parts.push('tag=' + q(p.tag))
+    if (p.in) parts.push('in=' + q(p.in))
+    if (p.limit) parts.push('limit=' + p.limit)
+    return call<SearchResult>('GET', '/api/search?' + parts.join('&'))
+  },
+  tags: () => call<TagCount[]>('GET', '/api/tags'),
+  setTags: (path: string, tags: string[]) => call<void>('PUT', '/api/tags', { path, tags }),
+  saveProgress: (path: string, positionMs: number, durationMs: number) =>
+    call<void>('PUT', '/api/progress', { path, positionMs: Math.round(positionMs), durationMs: Math.round(durationMs) }),
+  continueWatching: (limit = 20) => call<ContinueItem[]>('GET', `/api/continue?limit=${limit}`),
+  folder: (path: string) => call<FolderData>('GET', `/api/folder?path=${q(path)}`),
+  // keyframe: the time a remux asked to start at t really starts at (stream copy starts on a keyframe).
+  keyframe: (id: number, t: number) => call<{ t: number }>('GET', `/api/keyframe/${id}?t=${t}`),
+  play: (id: number, hevc: boolean) => call<PlayInfo>('GET', `/api/play/${id}?hevc=${hevc ? 1 : 0}`),
   health: () => call<Health>('GET', '/api/health'),
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (p: Partial<UserSettings>) => call<UserSettings>('PUT', '/api/settings', p),

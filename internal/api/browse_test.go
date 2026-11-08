@@ -41,6 +41,7 @@ type env struct {
 	drives string // removable root "drives" (newDrivesEnv only)
 	bus    *events.Bus
 	roots  pathsafe.Roots
+	deps   Deps // what New was built from
 }
 
 func newEnv(t *testing.T) *env { return newEnvWith(t, false, nil) }
@@ -69,14 +70,14 @@ func newEnvWith(t testing.TB, drives bool, vols VolumeSource) *env {
 	q := jobs.New(d, 1)
 	a := &auth.Service{DB: d, Cost: bcrypt.MinCost}
 	bus := events.NewBus()
-	h := New(Deps{Auth: a, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: "test",
+	deps := Deps{Auth: a, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: "test",
 		Libs: libraries.Store{DB: d, Roots: roots, Index: store}, Vols: vols,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": "test", "vaapi": false, "watch": ""}
-		}})
-	srv := httptest.NewServer(h)
+		}}
+	srv := httptest.NewServer(New(deps))
 	t.Cleanup(srv.Close)
-	return &env{t: t, db: d, srv: srv, gen: gen, q: q, auth: a, media: media, drives: drivesDir, bus: bus, roots: roots}
+	return &env{t: t, db: d, srv: srv, gen: gen, q: q, auth: a, media: media, drives: drivesDir, bus: bus, roots: roots, deps: deps}
 }
 
 // add inserts a file row under root "media" and returns its id.

@@ -7,7 +7,7 @@
   let {
     path, error = $bindable(''), libName = '', libView = null, onLibView = () => {}, canBack, canForward, canUp,
     onBack, onForward, onUp, onGo, onToggleTree, onTogglePreview, onLogout, username,
-    view, tileSize, onView, onSize, hoverSound, onToggleSound, onSettings,
+    view, tileSize, onView, onSize, hoverSound, onToggleSound, onSettings, search = '', onSearch = () => {}, onSearchClear = () => {},
   }: {
     path: string; error?: string; libName?: string; libView?: LibraryView | null; onLibView?: (v: LibraryView) => void
     canBack: boolean; canForward: boolean; canUp: boolean
@@ -15,8 +15,31 @@
     onToggleTree: () => void; onTogglePreview: () => void; onLogout: () => void; username: string
     view: 'grid' | 'details'; tileSize: number; onView: (v: 'grid' | 'details') => void; onSize: (n: number) => void
     hoverSound: boolean; onToggleSound: () => void; onSettings: () => void
+    search?: string; onSearch?: (q: string) => void; onSearchClear?: () => void
   } = $props()
+  let searchEl: HTMLInputElement | undefined = $state()
+  // Ctrl+F or "/" focuses search (outside text fields).
+  function winKey(e: KeyboardEvent) {
+    const t = e.target as HTMLElement | null
+    const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
+    if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') || (e.key === '/' && !typing)) {
+      if (t?.closest?.('dialog,[role=dialog]')) return
+      e.preventDefault()
+      searchEl?.focus()
+      searchEl?.select()
+    }
+  }
+  function searchKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      onSearchClear()
+      searchEl?.blur()
+    }
+  }
 </script>
+
+<svelte:window onkeydown={winKey} />
 
 <div class="toolbar">
   <button class="iconbtn narrow" aria-label="Toggle folders" onclick={onToggleTree}>
@@ -32,6 +55,12 @@
     <svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
   </button>
   <Breadcrumb {path} bind:error {libName} {onGo} />
+  <div class="search" role="search">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+    <input bind:this={searchEl} type="search" placeholder="Search files and folders" aria-label="Search" value={search}
+      oninput={(e) => onSearch(e.currentTarget.value)} onkeydown={searchKey} spellcheck="false" autocomplete="off" />
+    {#if search}<button class="clear" aria-label="Clear search" onclick={() => { onSearchClear(); searchEl?.focus() }}>×</button>{/if}
+  </div>
   {#if libView}
     <div class="libview" role="group" aria-label="Library view">
       {#each LIB_VIEWS as o (o.v)}
@@ -69,16 +98,30 @@
 </div>
 
 <style>
-  .toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .toolbar { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .search { position: relative; flex: 0 1 320px; min-width: 140px; display: flex; align-items: center; margin: 0 6px; }
+  .search svg { position: absolute; left: 11px; width: 15px; height: 15px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; pointer-events: none; }
+  .search input {
+    width: 100%; height: 34px; padding: 0 30px 0 34px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+  }
+  .search input::-webkit-search-cancel-button { display: none; }
+  .search input:hover { border-color: var(--border-strong); }
+  .search input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .clear { position: absolute; right: 6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--hover); color: var(--muted); line-height: 1; }
+  .clear:hover { color: var(--text); }
   .size { width: 90px; }
-  .libview { display: flex; flex: none; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-  .libview button { background: transparent; border: 0; padding: 0 10px; height: 30px; font-size: 13px; white-space: nowrap; }
+  .libview { display: flex; flex: none; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .libview button { background: transparent; border: 0; padding: 0 12px; height: 32px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
   .libview button + button { border-left: 1px solid var(--border); }
   .libview button:hover { background: var(--hover); }
-  .libview button[aria-pressed='true'] { background: var(--selected); }
+  .libview button[aria-pressed='true'] { background: var(--selected); color: var(--text); }
   .narrow { display: none; }
   @media (max-width: 767px) {
     .narrow { display: inline-grid; }
     .size { display: none; }
+    .search { flex: 1 1 120px; min-width: 90px; margin: 0 2px; }
+    .toolbar > [aria-label='Forward'], .toolbar > [aria-label='Up'], .toolbar > [aria-label^='Hover sound'] { display: none; }
+    .toolbar { gap: 2px; padding: 0 6px; }
   }
 </style>

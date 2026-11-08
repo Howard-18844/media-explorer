@@ -82,6 +82,37 @@ func (s Store) Children(root, parentRel string) ([]FileRow, error) {
 	return out, rows.Err()
 }
 
+// Select returns the rows of files (aliased f) matching where, in order,
+// keeping only those keep accepts (nil keeps all), and stopping once limit
+// rows are kept (limit <= 0: no limit). where and order are SQL fragments
+// written by the caller; values go in args.
+func (s Store) Select(ctx context.Context, where, order string, args []any, limit int, keep func(FileRow) bool) ([]FileRow, error) {
+	q := `SELECT ` + fileCols + ` FROM files f WHERE ` + where
+	if order != "" {
+		q += ` ORDER BY ` + order
+	}
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FileRow
+	for rows.Next() {
+		r, err := scanRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		if keep != nil && !keep(r) {
+			continue
+		}
+		out = append(out, r)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out, rows.Err()
+}
+
 // Get returns the row with the given id (sql.ErrNoRows when absent).
 func (s Store) Get(id int64) (FileRow, error) {
 	return scanRow(s.DB.QueryRow(`SELECT `+fileCols+` FROM files WHERE id=?`, id))

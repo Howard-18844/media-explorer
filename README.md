@@ -91,6 +91,16 @@ scripts/hwcheck.sh
 
 Runs `docker compose exec app ...` from the host. Inside the container, run it with `ME_IN_CONTAINER=1`. It needs `4K/hevc10.mkv` in the media dir (generate it with `testdata/gen-fixtures.sh`), or set `ME_HW_SAMPLE`.
 
+## Trying it on a Windows PC
+
+You don't need Docker. You need Go, Node.js and ffmpeg (with ffprobe) on your PATH.
+
+1. Make the sample media once, in Git Bash: `bash scripts/gen-demo.sh`. It writes `testdata/demo/` with a movie (mkv), a show, an album and a photo.
+2. Start the app in PowerShell: `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1`.
+3. Open http://localhost:8750 and create an account. Local data is kept in `.dev/`; delete that folder to start fresh.
+
+Image thumbnails stay blank on Windows because libvips isn't installed there. Video thumbnails and everything else work.
+
 ## Tests
 
 ```sh

@@ -1,7 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, ApiError, type Entry, type Library, type LibraryView, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId } from '../lib/nav'
+  import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type UserSettings } from '../lib/api'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf } from '../lib/nav'
+  import Home from './Home.svelte'
+  import FolderPage from './FolderPage.svelte'
+  import PlayerStage from './PlayerStage.svelte'
+  import PlayerBar from './PlayerBar.svelte'
+  import Playlist from './Playlist.svelte'
+  import SearchBar from './SearchBar.svelte'
+  import TagDialog from './TagDialog.svelte'
+  import { player } from '../lib/player.svelte'
+  import { playable } from '../lib/playlist'
+  import { debounce } from '../lib/debounce'
+  import { NO_FILTERS, SEARCH_DEBOUNCE_MS, searchActive, searchParams, type Filters } from '../lib/search'
   import { affectsLibrary, defaultSort, inVolume, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
   import Toolbar from './Toolbar.svelte'
   import Libraries from './Libraries.svelte'
@@ -82,20 +93,113 @@
     }
   })
   let selected = $state<Entry[]>([])
-  let autoplay = $state(0)
   let narrow = $state(false)
   let viewer = $state<{ images: Entry[]; startId: number } | null>(null)
   // An explicit preview request wins over the selection until the selection changes.
   const shown = $derived(previewEntry ?? (selected.length === 1 ? selected[0] : null))
-  const paneActive = $derived(shown !== null || selected.length > 1)
   function showEntry(e: Entry) {
     previewEntry = e
     previewOpen = true
     treeOpen = false
   }
-  function openItem(e: Entry) {
-    showEntry(e)
-    autoplay++
+
+  // Folder pages: the open page's data, and a track to point out (from Continue watching).
+  let folderData = $state<FolderData | null>(null)
+  let highlight = $state<string | null>(null)
+  const folderName = (p: string) => p.slice(p.lastIndexOf('/') + 1) || p
+  // An item folder opens its page; one with a single video starts playing at once.
+  async function openFolder(e: Entry) {
+    clearSearch()
+    if (!(await go(itemLoc(e.path)))) return
+    const d = folderData
+    if (d && e.item?.mainKind === 'video' && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(0)
+  }
+  // playFolder: play the open folder page's tracks from `index` (startMs undefined = resume).
+  function playFolder(index: number, startMs?: number) {
+    const d = folderData
+    if (!d) return
+    const t = d.tracks[index]
+    const queue = playable(d.tracks)
+    const i = queue.findIndex((x) => x.path === t?.path)
+    if (i < 0) {
+      if (t?.offline) offlineToast(t.location || t.path.split('/')[0])
+      return
+    }
+    player.play(queue, i, { folder: folderOf(current), title: d.title || d.entry.name, poster: d.poster, backdrop: d.backdrop }, { startMs })
+  }
+  // playFile: play a file from a listing, with the playable files around it as the queue.
+  function playFile(e: Entry, list: Entry[]) {
+    if (e.offline) { offlineToast(e.location || e.path.split('/')[0]); return }
+    const queue = playable(list)
+    const i = queue.findIndex((x) => x.path === e.path)
+    if (i < 0) { showEntry(e); return }
+    const where = parentOf(e.path) ?? ''
+    const title = searching ? 'Search results' : isLibrary(current) ? libName : folderName(where)
+    player.play(queue, i, { folder: searching || isLibrary(current) ? '' : where, title })
+  }
+  function previewPlay(e: Entry) {
+    if (e.kind === 'dir' && e.item) openFolder(e)
+    else playFile(e, searching ? results : shownEntries)
+  }
+  async function openContinue(c: ContinueItem) {
+    // A file straight under a root has no folder page (roots aren't folders of their own).
+    await go(c.folder.includes('/') ? itemLoc(c.folder) : c.folder, c.entry.path)
+  }
+
+  // Search: the toolbar box and the filters; results replace the main view while active.
+  let searchQ = $state('')
+  let filters = $state<Filters>({ ...NO_FILTERS })
+  let results = $state<Entry[]>([])
+  let truncated = $state(false)
+  let searchLoading = $state(false)
+  let searchErr = $state('')
+  let searchNonce = $state(0)
+  const searching = $derived(searchActive(searchQ, filters))
+  const hereFolder = $derived(isHome(current) || isLibrary(current) ? '' : folderOf(current))
+  let searchSeq = 0
+  const runSearch = debounce(async (p: ReturnType<typeof searchParams>) => {
+    const seq = ++searchSeq
+    try {
+      const r = await api.search(p)
+      if (seq !== searchSeq) return
+      results = r.entries ?? []
+      truncated = !!r.truncated
+      searchErr = ''
+    } catch (e) {
+      if (seq !== searchSeq) return
+      searchErr = (e as Error).message || 'Search failed'
+    } finally {
+      if (seq === searchSeq) searchLoading = false
+    }
+  }, SEARCH_DEBOUNCE_MS)
+  $effect(() => {
+    void searchNonce
+    const p = searchParams(searchQ, filters, hereFolder)
+    if (!searchActive(searchQ, filters)) {
+      runSearch.cancel()
+      searchSeq++
+      results = []
+      searchLoading = false
+      searchErr = ''
+      return
+    }
+    searchLoading = true
+    runSearch(p)
+  })
+  function clearSearch() {
+    searchQ = ''
+    filters = { ...NO_FILTERS }
+  }
+
+  // Tags: the dialog (from the context menu), and keeping every copy of an entry in step.
+  let tagFor = $state<Entry | null>(null)
+  function tagsChanged(path: string, tags: string[]) {
+    const patch = (list: Entry[]) => (list.some((e) => e.path === path) ? list.map((e) => (e.path === path ? { ...e, tags } : e)) : list)
+    entries = patch(entries)
+    results = patch(results)
+    if (previewEntry?.path === path) previewEntry = { ...previewEntry, tags }
+    if (folderData?.entry.path === path) folderData = { ...folderData, entry: { ...folderData.entry, tags } }
+    if (filters.tag) searchNonce++
   }
   function openImage(e: Entry, images: Entry[]) {
     viewer = { images, startId: e.id }
@@ -157,7 +261,7 @@
   }
   async function libDeleted(id: number) {
     await loadLibs()
-    if (libraryId(current) === id) await go(roots[0] ?? '')
+    if (libraryId(current) === id) await go(HOME)
   }
   function reorderLibs(ids: number[]) {
     const byId = new Map(libs.map((l) => [l.id, l]))
@@ -179,8 +283,18 @@
   }
 
   // A location is a folder path or 'lib:<id>' (a library, in its per-library view).
-  type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView }
+  // 'home' has no listing; a folder page ('item:<path>') loads its page data instead.
+  type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView; folder?: FolderData }
   async function fetchListing(path: string): Promise<Listing> {
+    if (isHome(path)) return { entries: [], lib: null, view: 'items' }
+    if (isItemPage(path)) {
+      const folder = await api.folder(folderOf(path))
+      // The poster is a tile URL, which (like item tiles) needs a size.
+      if (folder.poster && folder.poster.startsWith('/api/thumb/') && !/[?&]v=/.test(folder.poster)) {
+        folder.poster += (folder.poster.includes('?') ? '&' : '?') + 'v=512'
+      }
+      return { entries: [], lib: null, view: 'items', folder }
+    }
     const id = libraryId(path)
     if (id === null) return { entries: (await api.ls(path)).entries, lib: null, view: 'items' }
     const view = readLibView(id)
@@ -193,6 +307,7 @@
     entries = l.entries
     currentLib = l.lib
     libView = l.view
+    folderData = l.folder ?? null
   }
   // Only the latest load's result is applied: 'ok', 'fail' or 'stale' (superseded).
   // A folder on an offline drive keeps the previous listing and says so in a toast.
@@ -225,7 +340,7 @@
   }
   async function refresh() {
     const path = current
-    if (!path) return
+    if (!path || isHome(path)) return
     if (navLoads > 0) { scheduleRefresh(); return } // the navigation may fail and leave this folder
     const nav0 = loadSeq
     const seq = ++refreshSeq
@@ -239,20 +354,31 @@
     navLoads++
     try { return await load(path) } finally { navLoads-- }
   }
-  // Navigation commits to history, hash and tree only after a successful load.
-  async function go(path: string) {
-    if (path === current) return
-    if ((await navLoad(path)) !== 'ok') return
+  // Navigation commits to history, hash and tree only after a successful load. It reports whether
+  // the location is now `path`; hl is a track for the folder page to point out.
+  async function go(path: string, hl: string | null = null): Promise<boolean> {
+    if (path === current) { highlight = hl; return true }
+    if ((await navLoad(path)) !== 'ok') return false
     nav.go(path)
+    highlight = hl
     commit()
+    return true
+  }
+  // From the search results, opening something leaves the search.
+  function goFromSearch(path: string) {
+    clearSearch()
+    go(path)
   }
   async function move(target: string | null, apply: () => void) {
     if (target === null) return
     if ((await navLoad(target)) !== 'ok') return
     apply()
+    highlight = null
     commit()
   }
   function commit() {
+    // Going somewhere else leaves the player view (audio keeps playing in the bar).
+    if (player.viewOpen) player.closeView()
     sync()
     const h = toHash(nav.current)
     if (location.hash !== h) history.replaceState(null, '', h)
@@ -265,6 +391,7 @@
   async function openLocation(e: Entry) {
     const p = parentOf(e.path)
     if (p === null) return
+    clearSearch()
     await go(p)
     if (current === p) selectReq = { path: e.path, seq: (selectReq?.seq ?? 0) + 1 }
   }
@@ -312,11 +439,11 @@
       try { roots = (await api.roots()).map((r) => r.name) } catch { /* 401 handled by App */ }
       await libsLoaded
       if (!alive) return
-      let start = fromHash(location.hash)
-      if (!start || (await load(start)) !== 'ok') {
+      let start = fromHash(location.hash) || HOME
+      if ((await load(start)) !== 'ok') {
         if (!alive) return
-        if (start) pathError = ''
-        start = roots[0] ?? ''
+        pathError = ''
+        start = HOME
         await load(start)
       }
       if (!alive) return
@@ -342,7 +469,7 @@
     })()
     const onHash = () => {
       const p = fromHash(location.hash)
-      if (p && p !== current) go(p)
+      if (p && p !== current) { clearSearch(); go(p) }
     }
     window.addEventListener('hashchange', onHash)
     const mq = window.matchMedia('(max-width: 767px)')
@@ -355,30 +482,61 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="app">
-  <Toolbar path={current} bind:error={pathError} {libName} libView={isLibrary(current) ? libView : null} onLibView={setLibView} {canBack} {canForward} canUp={parentOf(current) !== null}
-    onBack={back} onForward={forward} onUp={up} onGo={go} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
+<div class="app" class:fs={player.fullscreen}>
+  <Toolbar path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} {canBack} {canForward} canUp={parentOf(current) !== null}
+    onBack={back} onForward={forward} onUp={up} onGo={(p) => { clearSearch(); go(p) }} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
     hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
+    search={searchQ} onSearch={(q) => (searchQ = q)} onSearchClear={clearSearch}
     onToggleTree={() => { treeOpen = !treeOpen; previewOpen = false }}
     onTogglePreview={() => { previewOpen = !previewOpen; treeOpen = false }} />
   <div class="body" style="--tree-w:{treeWidth}px">
     <aside class="tree" class:open={treeOpen} aria-label="Folders">
-      <Libraries {libs} {current} {isAdmin} onGo={go} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
-      <Tree {current} onGo={go} onOffline={offlineToast} volume={volumeSignal} />
+      <nav class="mainnav" aria-label="Main">
+        <button class="navbtn" aria-current={isHome(current) && !searching ? 'page' : undefined} onclick={() => { clearSearch(); go(HOME) }}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13a1 1 0 01-1 1h-3v-3.5h-3V14h-3a1 1 0 01-1-1z" /></svg>
+          Home
+        </button>
+      </nav>
+      <Libraries {libs} {current} {isAdmin} onGo={(l) => { clearSearch(); go(l) }} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
+      <div class="section">Folders &amp; drives</div>
+      <Tree {current} onGo={(p) => { clearSearch(); go(p) }} onOffline={offlineToast} volume={volumeSignal} />
     </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
     <main>
-      <Browser path={current} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-        onNavigate={go} onOpenItem={openItem} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
-        onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} />
+      {#if searching}
+        <div class="col">
+          <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {truncated} loading={searchLoading} error={searchErr}
+            onChange={(f) => (filters = f)} />
+          <div class="grow">
+            <Browser path="search" flat entries={results} {view} {tileSize} {settings} emptyText={searchLoading ? '' : 'Nothing matches.'}
+              onNavigate={goFromSearch} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry}
+              onSelectionChange={selectionChanged} onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])}
+              onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
+          </div>
+        </div>
+      {:else if isHome(current)}
+        <Home {libs} onOpen={openContinue} onGo={go} onOffline={offlineToast} />
+      {:else if isItemPage(current) && folderData}
+        <FolderPage data={folderData} {highlight} onPlay={playFolder} onBrowse={() => go(folderOf(current))} />
+      {:else}
+        <Browser path={current} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
+          onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
+          onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
+      {/if}
+      {#if player.active}<PlayerStage visible={player.viewOpen} />{/if}
     </main>
-    <aside class="preview" class:open={previewOpen} class:empty={!paneActive} aria-label="Preview">
-      <PreviewPane entry={shown} selection={selected} {autoplay} paused={viewer !== null || (narrow && !previewOpen)} />
+    <aside class="preview" class:open={previewOpen} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+      {#if player.viewOpen}
+        <Playlist />
+      {:else}
+        <PreviewPane entry={shown} selection={selected} onPlay={previewPlay} onTagsChanged={tagsChanged} />
+      {/if}
     </aside>
   </div>
+  <PlayerBar />
   {#if settingsOpen}
     <SettingsDialog {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
   {/if}
@@ -388,6 +546,9 @@
   {#if viewer}
     <ImageViewer images={viewer.images} startId={viewer.startId} onClose={() => (viewer = null)} />
   {/if}
+  {#if tagFor}
+    <TagDialog entry={tagFor} onChanged={tagsChanged} onClose={() => (tagFor = null)} />
+  {/if}
   {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   {#if treeOpen || previewOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -396,29 +557,40 @@
 </div>
 
 <style>
-  .app { height: 100%; display: flex; flex-direction: column; }
+  .app { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
   .body { flex: 1; min-height: 0; display: flex; position: relative; }
-  .tree { width: var(--tree-w); flex: none; overflow: auto; background: var(--surface); padding: 6px 2px; }
+  .tree { width: var(--tree-w); flex: none; overflow: auto; background: var(--surface); padding: 10px 6px; }
+  .mainnav { padding: 0 2px 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .navbtn {
+    width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left;
+    background: transparent; border: 0; border-radius: var(--radius-sm); font-weight: 600; color: var(--muted);
+  }
+  .navbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+  .navbtn:hover { background: var(--hover); color: var(--text); }
+  .navbtn[aria-current='page'] { background: var(--selected); color: var(--text); }
+  .section { padding: 6px 10px 4px; font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
   .split { width: 5px; flex: none; cursor: col-resize; background: var(--border); background-clip: content-box; border: 2px solid transparent; border-width: 0 2px; }
   .split:hover, .split:focus-visible { background-color: var(--accent); }
-  main { flex: 1; min-width: 0; overflow: hidden; background: var(--surface-2); }
-  .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); }
+  main { flex: 1; min-width: 0; overflow: hidden; background: var(--surface-2); position: relative; }
+  .col { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .grow { flex: 1; min-height: 0; }
+  /* The right panel keeps its width whatever is (or is not) selected, so the layout never jumps. */
+  .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); overflow: hidden; }
   .preview { user-select: text; -webkit-user-select: text; }
-  .preview { overflow: hidden; transition: width 0.15s; }
-  @media (min-width: 768px) {
-    .preview.empty { width: 0; border-left-width: 0; }
-    .preview :global(.pane) { width: 300px; }
-  }
-  @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
+  .app.fs :global(.toolbar), .app.fs .tree, .app.fs .split, .app.fs .preview { display: none; }
   .backdrop { display: none; }
+  @media (min-width: 768px) and (max-width: 1100px) {
+    .preview { width: 260px; }
+  }
   @media (max-width: 767px) {
     .split { display: none; }
     .tree, .preview {
-      position: absolute; top: 0; bottom: 0; z-index: 20; transform: translateX(-100%);
-      transition: transform 0.15s; border-right: 1px solid var(--border); width: min(300px, 85vw);
+      position: absolute; top: 0; bottom: 0; z-index: 40; transform: translateX(-100%);
+      transition: transform 0.18s var(--ease); border-right: 1px solid var(--border); width: min(300px, 85vw);
+      box-shadow: var(--shadow-lg);
     }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
     .tree.open, .preview.open { transform: none; }
-    .backdrop { display: block; position: absolute; inset: 0; z-index: 10; background: rgba(0, 0, 0, 0.4); }
+    .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.45); }
   }
 </style>

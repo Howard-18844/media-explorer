@@ -39,17 +39,21 @@
   import { untrack } from 'svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import TagEditor from './TagEditor.svelte'
   import { offlineMessage } from '../lib/library'
+  import { player } from '../lib/player.svelte'
+  import { resumeAt } from '../lib/progress'
+  import { fmtTime } from '../lib/time'
 
-  let { entry, selection, autoplay, paused = false }: {
+  let { entry, selection, onPlay, onTagsChanged }: {
     entry: Entry | null // the single entry to show
     selection: Entry[] // used for the multi-select summary
-    autoplay: number // bumped by "open item" to start playback
-    paused?: boolean // pause playback (viewer open, drawer closed)
+    onPlay: (e: Entry) => void // play a file, or open an item folder's page
+    onTagsChanged: (path: string, tags: string[]) => void
   } = $props()
 
   const isItem = $derived(!!entry && entry.kind === 'dir' && !!entry.item)
-  // An entry on an offline drive never reaches the server's file routes: no mains fetch, no player.
+  // An entry on an offline drive never reaches the server's file routes: no mains fetch, no play.
   const offline = $derived(!!entry?.offline)
   // Keyed by path (a string), so a same-path refresh (new Entry object) neither refetches nor resets
   // mains; the list is only used while its path matches the current item.
@@ -64,12 +68,10 @@
     loadMains(e).then((list) => { if (untrack(() => itemPath) === p) mainsState = { path: p, list } }, () => {})
   })
 
-  // The playable file: the entry itself, or an item folder's first main file.
-  const target = $derived.by(() => {
-    if (!entry || offline) return null
-    const t = isItem ? mains[0] : entry
-    return t && (t.kind === 'video' || t.kind === 'audio') ? t : null
-  })
+  const isMedia = $derived(!!entry && (entry.kind === 'video' || entry.kind === 'audio'))
+  const canPlay = $derived(!!entry && !offline && !entry.broken && (isMedia || isItem))
+  const resume = $derived(entry && isMedia ? resumeAt(player.progressFor(entry)) : 0)
+  const artKind = $derived(isItem ? (entry!.item!.mainKind ?? 'dir') : (entry?.kind ?? 'other'))
 
   const thumbUrl = $derived.by(() => {
     if (!entry) return ''
@@ -77,84 +79,60 @@
     if (entry.thumb && (entry.kind === 'image' || entry.kind === 'video')) return entry.thumb + '&v=512'
     return ''
   })
+  // An audio item's hover image is its best art; if it fails, the tile, then the icon.
   const hover = $derived(isItem ? entry!.item!.hover : undefined)
-  // An audio item's hover image that turned out unavailable falls back to the tile, then the icon.
   let failedHover = $state('')
+  const artUrl = $derived(hover?.kind === 'image' && hover.url !== failedHover ? hover.url : thumbUrl)
+  function artFailed(url: string) {
+    if (hover?.kind === 'image' && url === hover.url) failedHover = url
+  }
   const typeLabel = $derived(
     !entry ? '' : isItem ? 'Item folder' : entry.kind === 'dir' ? 'Folder'
       : (entry.name.includes('.') ? entry.name.split('.').pop()!.toUpperCase() + ' ' : '') + 'file (' + entry.kind + ')',
   )
   const dim = $derived(entry?.width && entry?.height ? `${entry.width} × ${entry.height}` : '')
   const total = $derived(selection.reduce((s, e) => s + (e.kind === 'dir' ? 0 : e.size), 0))
-
-  // Media lifecycle: pause + release on selection change / unmount.
-  function media(node: HTMLMediaElement) {
-    return {
-      destroy() {
-        node.pause()
-        node.removeAttribute('src')
-        node.load()
-      },
-    }
-  }
-  // "Open item" (double-click) requests playback of the entry shown at that moment; it fires once
-  // the media element exists (the item's main files may still be loading).
-  let mediaEl = $state<HTMLMediaElement | null>(null)
-  $effect(() => { if (paused) mediaEl?.pause() })
-  let playFor = $state<string | null>(null)
-  let lastAutoplay = untrack(() => autoplay)
-  $effect(() => {
-    const a = autoplay
-    if (a === lastAutoplay) return
-    lastAutoplay = a
-    playFor = untrack(() => entry?.path ?? null)
-  })
-  $effect(() => {
-    if (playFor === null) return
-    if (entry?.path !== playFor) { playFor = null; return }
-    if (mediaEl) { mediaEl.play().catch(() => {}); playFor = null }
-  })
+  const playLabel = $derived(isItem ? 'Open' : resume ? 'Resume from ' + fmtTime(resume) : 'Play')
 </script>
 
 <div class="pane">
   {#if entry}
     <div class="visual">
-      {#if target?.kind === 'video'}
-        {#key target.id}
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video controls preload="metadata" src={'/api/file/' + target.id} bind:this={mediaEl} use:media></video>
-        {/key}
-      {:else if target?.kind === 'audio'}
-        {#if hover?.kind === 'video'}
-          <video class="art" muted loop autoplay playsinline src={hover.url} use:media></video>
-        {:else if hover?.kind === 'image' && hover.url !== failedHover}
-          {@const url = hover.url}
-          <div class="art"><ThumbImg {url} kind="audio" iconSize={64} onfail={() => (failedHover = url)} /></div>
-        {:else if thumbUrl}
-          <div class="art"><ThumbImg url={thumbUrl} kind="audio" iconSize={64} /></div>
+      <div class="art" class:wide={artKind === 'video'}>
+        {#if artUrl}
+          {#key artUrl}
+            <ThumbImg url={artUrl} kind={artKind} iconSize={64} onfail={() => artFailed(artUrl)} />
+          {/key}
         {:else}
-          <div class="art icon"><KindIcon kind="audio" size={64} /></div>
+          <KindIcon kind={artKind} size={64} />
         {/if}
-        {#key target.id}
-          <audio controls preload="metadata" src={'/api/file/' + target.id} bind:this={mediaEl} use:media></audio>
-        {/key}
-      {:else if thumbUrl}
-        <div class="art"><ThumbImg url={thumbUrl} kind={entry.kind} iconSize={64} /></div>
-      {:else}
-        <div class="art icon"><KindIcon kind={entry.kind} size={64} /></div>
+        {#if canPlay}
+          <button class="play" aria-label={(isItem ? 'Open ' : 'Play ') + entry.name} onclick={() => onPlay(entry!)}>
+            <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>
+          </button>
+        {/if}
+      </div>
+      {#if canPlay}
+        <button class="btn primary wide-btn" onclick={() => onPlay(entry!)}>
+          <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>{playLabel}
+        </button>
       {/if}
     </div>
+    <h2 class="title" title={entry.name}>{entry.name}</h2>
     <dl>
-      <dt>Name</dt><dd>{entry.name}</dd>
       <dt>Type</dt><dd>{typeLabel}</dd>
       {#if entry.kind !== 'dir'}<dt>Size</dt><dd>{fmtSize(entry.size)}</dd>{/if}
-      {#if entry.mtime}<dt>Date modified</dt><dd>{new Date(entry.mtime).toLocaleString()}</dd>{/if}
+      {#if entry.kind === 'dir' && entry.count !== undefined}<dt>Items</dt><dd>{entry.count}</dd>{/if}
+      {#if entry.mtime}<dt>Modified</dt><dd>{new Date(entry.mtime).toLocaleString()}</dd>{/if}
+      {#if entry.added}<dt>Added</dt><dd>{new Date(entry.added).toLocaleString()}</dd>{/if}
       {#if dim}<dt>Resolution</dt><dd>{dim}</dd>{/if}
       {#if entry.durationMs}<dt>Duration</dt><dd>{fmtDuration(entry.durationMs)}</dd>{/if}
-      <dt>Path</dt><dd>{entry.path}</dd>
+      <dt>Path</dt><dd class="path">{entry.path}</dd>
     </dl>
     {#if offline}<p class="warn" role="status">{offlineMessage(entry.location || entry.path.split('/')[0])}</p>{/if}
     {#if entry.broken}<p class="warn" role="alert">⚠ {entry.broken}</p>{/if}
+    <h3>Tags</h3>
+    <TagEditor path={entry.path} tags={entry.tags ?? []} disabled={offline} onChanged={(t) => onTagsChanged(entry!.path, t)} />
     {#if isItem && mains.length}
       <h3>Main files</h3>
       <ul class="mains">
@@ -165,30 +143,47 @@
     {/if}
   {:else if selection.length > 1}
     <div class="multi">
+      <KindIcon kind="dir" size={48} />
       <p class="big">{selection.length} items selected</p>
       <p class="muted">Total size: {fmtSize(total)}</p>
+    </div>
+  {:else}
+    <div class="placeholder">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="10" width="34" height="28" rx="4" /><path d="M7 30l9-8 8 7 6-5 11 9" /><circle cx="31" cy="19" r="3" /></svg>
+      <p>Select a file or folder to see its details here.</p>
     </div>
   {/if}
 </div>
 
 <style>
-  .pane { width: 100%; min-width: 0; padding: 12px; overflow: auto; height: 100%; user-select: text; -webkit-user-select: text; }
-  .visual { display: grid; gap: 8px; margin-bottom: 12px; }
-  .art, video, audio { width: 100%; }
-  .art { aspect-ratio: 1; max-height: 276px; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }
+  .pane { width: 100%; min-width: 0; padding: 16px; overflow: auto; height: 100%; user-select: text; -webkit-user-select: text; }
+  .visual { display: grid; gap: 10px; margin-bottom: 14px; }
+  .art { position: relative; width: 100%; aspect-ratio: 1; max-height: 268px; border-radius: var(--radius); overflow: hidden; background: var(--surface-3); display: grid; place-items: center; }
+  .art.wide { aspect-ratio: 16 / 9; }
   .art :global(img) { object-fit: contain; }
-  video { max-height: 276px; background: #000; border-radius: var(--radius); }
-  video.art { object-fit: contain; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+  .play {
+    position: absolute; width: 52px; height: 52px; border-radius: 50%; border: 0; display: grid; place-items: center;
+    background: rgba(0, 0, 0, 0.55); color: #fff; backdrop-filter: blur(6px); opacity: 0; transition: opacity 0.15s, transform 0.15s;
+  }
+  .art:hover .play, .play:focus-visible { opacity: 1; }
+  .play:hover { transform: scale(1.06); }
+  .play svg { width: 20px; height: 20px; fill: currentColor; margin-left: 2px; }
+  .wide-btn { justify-content: center; }
+  .title { margin: 0 0 10px; font: 700 16px/1.3 var(--font-display); word-break: break-word; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
   dt { color: var(--muted); white-space: nowrap; }
   dd { margin: 0; word-break: break-word; }
+  .path { color: var(--muted); font-size: 12px; }
   .warn { color: var(--danger); font-size: 13px; margin: 12px 0 0; }
-  h3 { font-size: 13px; margin: 16px 0 6px; }
+  h3 { font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; margin: 20px 0 8px; }
   .mains { list-style: none; margin: 0; padding: 0; font-size: 13px; display: grid; gap: 4px; }
   .mains li { display: flex; gap: 8px; justify-content: space-between; }
   .mname { word-break: break-word; }
   .mdur { color: var(--muted); flex: none; }
-  .multi { text-align: center; padding-top: 24px; }
-  .big { font-size: 16px; margin: 0 0 6px; }
+  .multi { text-align: center; padding-top: 32px; display: grid; justify-items: center; gap: 4px; color: var(--muted); }
+  .big { font-size: 16px; margin: 8px 0 2px; color: var(--text); font-weight: 600; }
   .muted { color: var(--muted); margin: 0; }
+  .placeholder { height: 100%; min-height: 240px; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; color: var(--faint); padding: 0 12px; }
+  .placeholder svg { width: 56px; height: 56px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+  .placeholder p { margin: 0; font-size: 13px; max-width: 200px; }
 </style>

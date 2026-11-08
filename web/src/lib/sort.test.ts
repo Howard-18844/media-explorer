@@ -55,3 +55,18 @@ describe('sortEntries without dirs first (library views)', () => {
     expect(sortEntries(src, 'mtime', 'desc').map((x) => x.name)).toEqual(['Album', 'b.jpg'])
   })
 })
+
+describe('sortEntries count and tag', () => {
+  const d = (name: string, count?: number, tags?: string[]): Entry =>
+    ({ id: 0, name, path: name, kind: 'dir', size: 0, mtime: 0, count, tags })
+  it('count sorts numerically with missing last', () => {
+    const src = [d('a', 3), d('b'), d('c', 10), d('e', 0)]
+    expect(sortEntries(src, 'count', 'desc').map((x) => x.name)).toEqual(['c', 'a', 'e', 'b'])
+    expect(sortEntries(src, 'count', 'asc').map((x) => x.name)).toEqual(['e', 'a', 'c', 'b'])
+  })
+  it('tag sorts by the first tag A to Z, untagged last', () => {
+    const src = [d('x'), d('y', 0, ['Zoo', 'action']), d('z', 0, ['Comedy']), d('w', 0, ['comedy'])]
+    expect(sortEntries(src, 'tag', 'asc').map((x) => x.name)).toEqual(['y', 'w', 'z', 'x'])
+    expect(sortEntries(src, 'tag', 'desc').map((x) => x.name)).toEqual(['z', 'w', 'y', 'x'])
+  })
+})

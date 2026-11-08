@@ -172,7 +172,7 @@ func TestMigrate_FreshIsLatest(t *testing.T) {
 	if v := userVersion(t, d); v != schemaVersion {
 		t.Fatalf("user_version = %d", v)
 	}
-	tables := []string{"files", "item_folders", "jobs", "users", "sessions", "user_settings", "volumes", "libraries", "library_folders"}
+	tables := []string{"files", "item_folders", "jobs", "users", "sessions", "user_settings", "volumes", "libraries", "library_folders", "watch_progress", "tags", "file_tags", "files_fts"}
 	for _, tbl := range tables {
 		var n int
 		if err := d.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", tbl).Scan(&n); err != nil || n != 1 {
@@ -353,5 +353,67 @@ func TestOpen_RefusesNewerDatabase(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "database is newer than this build") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// v4 adds name search: existing rows are backfilled and the triggers keep the
+// index in step. Trigram matching finds a substring of a Chinese name.
+func TestMigrate_V4SearchIndex(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "me.db")
+	raw, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range steps[:3] {
+		if _, err := raw.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw.Exec("PRAGMA user_version = 3")
+	if _, err := raw.Exec(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind) VALUES('m','a','','千與千尋 (2001)',1,'dir')`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	d, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	match := func(q string) []string {
+		t.Helper()
+		rows, err := d.Query(`SELECT f.name FROM files_fts JOIN files f ON f.id = files_fts.rowid WHERE files_fts MATCH ? ORDER BY f.name`, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var n string
+			rows.Scan(&n)
+			out = append(out, n)
+		}
+		return out
+	}
+	if got := match(`"與千尋"`); len(got) != 1 {
+		t.Fatalf("backfilled chinese substring: %v", got)
+	}
+	d.Exec(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind) VALUES('m','b.mkv','','Spirited Away.mkv',0,'video')`)
+	if got := match(`"rited"`); len(got) != 1 {
+		t.Fatalf("inserted: %v", got)
+	}
+	if got := match(`"SPIRITED"`); len(got) != 1 {
+		t.Fatalf("case-insensitive: %v", got)
+	}
+	d.Exec(`UPDATE files SET name='Totoro.mkv' WHERE rel='b.mkv'`)
+	if got := match(`"rited"`); len(got) != 0 {
+		t.Fatalf("renamed away: %v", got)
+	}
+	if got := match(`"toro"`); len(got) != 1 {
+		t.Fatalf("renamed: %v", got)
+	}
+	d.Exec(`DELETE FROM files WHERE rel='b.mkv'`)
+	if got := match(`"toro"`); len(got) != 0 {
+		t.Fatalf("deleted: %v", got)
 	}
 }

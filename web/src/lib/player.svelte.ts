@@ -1,0 +1,349 @@
+// The one media player of the app. The <video> element lives in PlayerStage (kept mounted while
+// something is queued, so audio keeps playing when the player view is closed); PlayerBar and the
+// playlist drive it through this store.
+import { tick } from 'svelte'
+import { api, type Entry, type PlayInfo } from './api'
+import { nextIndex, prevIndex } from './playlist'
+import { resumeAt, shouldSave, type Progress } from './progress'
+import { clampSeek, displayTime, withStart } from './remux'
+
+let hevcCache: boolean | null = null
+function canHevc(): boolean {
+  if (hevcCache === null) {
+    try {
+      const v = document.createElement('video')
+      hevcCache = !!v.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"')
+    } catch {
+      hevcCache = false
+    }
+  }
+  return hevcCache
+}
+
+export type QueueSource = { folder: string; title: string; poster?: string; backdrop?: string }
+
+class Player {
+  queue = $state<Entry[]>([])
+  index = $state(-1)
+  source = $state<QueueSource>({ folder: '', title: '' })
+  info = $state<PlayInfo | null>(null)
+  loading = $state(false)
+  error = $state('')
+  time = $state(0) // seconds, real media time
+  duration = $state(0) // seconds
+  paused = $state(true)
+  volume = $state(readNum('me.volume', 1))
+  muted = $state(false)
+  rate = $state(1)
+  viewOpen = $state(false)
+  // Progress saved during this page session, by path (overrides what listings say).
+  progress = $state<Record<string, Progress | null>>({})
+
+  private el: HTMLVideoElement | null = null
+  private offset = 0 // seconds where the current remux stream starts
+  private seekSeq = 0
+
+  // keyframeAt: where a remux asked to start at t really starts; t itself if the server can't tell.
+  private async keyframeAt(id: number | undefined, t: number): Promise<number> {
+    if (!(t > 0) || id === undefined) return t
+    try {
+      const k = (await api.keyframe(id, Math.round(t * 1000) / 1000)).t
+      return Number.isFinite(k) && k >= 0 && k <= t ? k : t
+    } catch {
+      return t
+    }
+  }
+  private lastSaved = 0
+  private loadSeq = 0
+  // ready: the element is playing the current track at the right spot. Until then its events
+  // belong to the previous track or to position 0 before the resume seek, so nothing is saved.
+  private ready = false
+  private onMeta: (() => void) | null = null
+  private detach: (() => void) | null = null
+
+  get current(): Entry | null {
+    return this.queue[this.index] ?? null
+  }
+  get active(): boolean {
+    return this.queue.length > 0
+  }
+  get isVideo(): boolean {
+    return this.current?.kind === 'video'
+  }
+
+  // progressFor: the freshest known progress of an entry.
+  progressFor(e: Entry): Progress | null {
+    if (e.path in this.progress) return this.progress[e.path]
+    return e.progress ?? null
+  }
+
+  attach(el: HTMLVideoElement) {
+    this.detach?.()
+    this.el = el
+    el.volume = this.volume
+    el.muted = this.muted
+    el.playbackRate = this.rate
+    const on = <K extends keyof HTMLMediaElementEventMap>(t: K, f: () => void) => {
+      el.addEventListener(t, f)
+      return () => el.removeEventListener(t, f)
+    }
+    const offs = [
+      on('timeupdate', () => {
+        if (!this.ready) return
+        this.time = this.info?.mode === 'remux' ? displayTime(this.offset, el.currentTime) : el.currentTime
+        if (!el.paused && shouldSave(Date.now(), this.lastSaved)) this.save()
+      }),
+      on('durationchange', () => {
+        if (!this.info?.durationMs && Number.isFinite(el.duration)) this.duration = el.duration
+      }),
+      on('play', () => (this.paused = false)),
+      on('pause', () => {
+        this.paused = true
+        this.save()
+      }),
+      on('ended', () => {
+        this.time = this.duration
+        this.save()
+        const n = nextIndex(this.index, this.queue.length)
+        if (n >= 0) this.jump(n)
+      }),
+      on('error', () => {
+        if (!el.getAttribute('src')) return
+        this.error = this.info?.mode === 'remux' ? 'The stream stopped. Try again, or seek to a new spot.' : 'This file could not be played.'
+        this.loading = false
+      }),
+      on('seeked', () => {
+        if (this.info && this.info.mode !== 'unsupported' && el.getAttribute('src')) this.ready = true
+      }),
+      on('playing', () => {
+        if (el.getAttribute('src')) this.ready = true
+        this.loading = false
+        this.error = ''
+      }),
+      on('waiting', () => (this.loading = true)),
+    ]
+    this.detach = () => offs.forEach((f) => f())
+  }
+  release(el: HTMLVideoElement) {
+    if (this.el !== el) return
+    this.detach?.()
+    this.detach = null
+    this.el = null
+  }
+
+  // play: start a queue at index; startMs undefined = resume where the user stopped.
+  async play(queue: Entry[], index: number, source: QueueSource, opts: { startMs?: number; openView?: boolean } = {}) {
+    if (!queue[index]) return
+    this.save()
+    this.queue = queue
+    this.source = source
+    if (opts.openView !== false) this.viewOpen = true
+    await this.load(index, opts.startMs)
+  }
+
+  async jump(index: number, startMs?: number) {
+    if (!this.queue[index]) return
+    if (index !== this.index) this.save()
+    await this.load(index, startMs)
+  }
+
+  private async load(index: number, startMs?: number) {
+    const seq = ++this.loadSeq
+    const e = this.queue[index]
+    // Stop the previous track first, so its events can't be saved as this one's position.
+    this.ready = false
+    this.clearMeta()
+    if (this.el) {
+      this.el.pause()
+      this.el.removeAttribute('src')
+      this.el.load()
+    }
+    this.index = index
+    this.info = null
+    this.error = ''
+    this.loading = true
+    this.time = 0
+    this.duration = (e.durationMs ?? 0) / 1000
+    const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
+    let info: PlayInfo
+    try {
+      info = await api.play(e.id, canHevc())
+    } catch (err) {
+      if (seq !== this.loadSeq) return
+      this.loading = false
+      this.error = (err as Error).message || 'Could not start playback.'
+      return
+    }
+    if (seq !== this.loadSeq) return
+    this.info = info
+    if (info.durationMs) this.duration = info.durationMs / 1000
+    if (info.mode === 'unsupported') {
+      this.loading = false
+      this.error = info.reason || 'This file needs transcoding, which is not available yet.'
+      this.el?.pause()
+      this.el?.removeAttribute('src')
+      return
+    }
+    await tick() // the stage mounts the element once the queue is set
+    const el = this.el
+    if (!el || seq !== this.loadSeq) return
+    this.lastSaved = Date.now()
+    this.time = start
+    if (info.mode === 'remux') {
+      const k = await this.keyframeAt(e.id, start)
+      if (seq !== this.loadSeq) return
+      this.offset = k
+      this.time = k
+      this.setMeta(el, seq, () => (this.ready = true))
+      el.src = withStart(info.url, k)
+    } else {
+      this.offset = 0
+      // The resume seek happens once metadata is in; 'seeked' then marks the element ready.
+      this.setMeta(el, seq, () => {
+        if (start > 0) el.currentTime = start
+        else this.ready = true
+      })
+      el.src = info.url
+    }
+    el.playbackRate = this.rate
+    el.play().catch(() => (this.loading = false))
+  }
+
+  // setMeta runs f once on the next loadedmetadata of this load only.
+  private setMeta(el: HTMLVideoElement, seq: number, f: () => void) {
+    this.clearMeta()
+    const h = () => {
+      this.clearMeta()
+      if (seq === this.loadSeq && this.el === el) f()
+    }
+    el.addEventListener('loadedmetadata', h)
+    this.onMeta = () => el.removeEventListener('loadedmetadata', h)
+  }
+  private clearMeta() {
+    this.onMeta?.()
+    this.onMeta = null
+  }
+
+  toggle() {
+    const el = this.el
+    if (!el || !this.info || this.info.mode === 'unsupported') return
+    if (el.paused) el.play().catch(() => {})
+    else el.pause()
+  }
+
+  seek(t: number) {
+    const el = this.el
+    if (!el || !this.info || this.info.mode === 'unsupported') return
+    t = clampSeek(t, this.duration)
+    this.time = t
+    if (this.info.mode === 'remux') {
+      const wasPaused = el.paused
+      const info = this.info
+      const id = this.current?.id
+      const seq = ++this.seekSeq
+      this.loading = true
+      void this.keyframeAt(id, t).then((k) => {
+        // A newer seek or another file wins.
+        if (seq !== this.seekSeq || this.info !== info || this.el !== el) return
+        this.offset = k
+        this.time = k
+        el.src = withStart(info.url, k)
+        el.playbackRate = this.rate
+        if (!wasPaused) el.play().catch(() => {})
+      })
+    } else el.currentTime = t
+    this.save()
+  }
+  seekBy(d: number) {
+    this.seek(this.time + d)
+  }
+
+  next() {
+    const n = nextIndex(this.index, this.queue.length)
+    if (n >= 0) this.jump(n, 0)
+  }
+  prev() {
+    const p = prevIndex(this.index, this.queue.length, this.time)
+    if (p.index < 0) return
+    if (p.restart) this.seek(0)
+    else this.jump(p.index, 0)
+  }
+  get hasNext() {
+    return nextIndex(this.index, this.queue.length) >= 0
+  }
+
+  setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, v))
+    this.muted = this.volume === 0
+    if (this.el) {
+      this.el.volume = this.volume
+      this.el.muted = this.muted
+    }
+    try { localStorage.setItem('me.volume', String(this.volume)) } catch { /* storage unavailable */ }
+  }
+  toggleMute() {
+    this.muted = !this.muted
+    if (this.el) this.el.muted = this.muted
+  }
+  setRate(r: number) {
+    this.rate = r
+    if (this.el) this.el.playbackRate = r
+  }
+
+  // Fullscreen covers the whole app; the layout hides everything but the stage and the bar.
+  fullscreen = $state(false)
+  toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    else {
+      this.openView()
+      document.documentElement.requestFullscreen?.().catch(() => {})
+    }
+  }
+  syncFullscreen() {
+    this.fullscreen = !!document.fullscreenElement
+  }
+
+  openView() {
+    if (this.active) this.viewOpen = true
+  }
+  // closeView: back to browsing. Audio keeps playing; video pauses.
+  closeView() {
+    this.viewOpen = false
+    if (this.isVideo) this.el?.pause()
+    this.save()
+  }
+  stop() {
+    this.save()
+    this.loadSeq++
+    this.el?.pause()
+    this.viewOpen = false
+    this.queue = []
+    this.index = -1
+    this.info = null
+    this.error = ''
+    this.loading = false
+    this.time = 0
+    this.duration = 0
+    this.paused = true
+  }
+
+  // save: store the position of the current track (the server clears it when finished).
+  save() {
+    const e = this.current
+    if (!e || !this.ready || !this.info || this.info.mode === 'unsupported' || !(this.duration > 0)) return
+    this.lastSaved = Date.now()
+    const p = { positionMs: this.time * 1000, durationMs: this.duration * 1000 }
+    this.progress = { ...this.progress, [e.path]: p }
+    api.saveProgress(e.path, p.positionMs, p.durationMs).catch(() => {})
+  }
+}
+
+function readNum(key: string, def: number): number {
+  try {
+    const v = Number(localStorage.getItem(key))
+    if (localStorage.getItem(key) !== null && v >= 0 && v <= 1) return v
+  } catch { /* storage unavailable */ }
+  return def
+}
+
+export const player = new Player()

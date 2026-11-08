@@ -17,7 +17,8 @@ export async function login(page: Page) {
   const state = JSON.parse(readFileSync(statePath, 'utf8'))
   await page.context().addCookies(state.cookies)
   await page.goto('/')
-  await expect(page.getByRole('listbox').first()).toBeVisible()
+  // The start page is Home (no file list); the sidebar shows once the app is in.
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
 }
 
 export async function open(page: Page, path: string) {

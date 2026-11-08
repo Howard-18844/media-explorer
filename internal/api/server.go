@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os/exec"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
@@ -46,14 +48,25 @@ type Deps struct {
 type server struct {
 	Deps
 	hb time.Duration // SSE heartbeat interval
+
+	probeSem chan struct{}                                       // running keyframe probes
+	remuxSem chan struct{}                                       // running remuxes
+	remuxCmd func(ctx context.Context, args ...string) *exec.Cmd // ffmpeg; tests replace it
+	probeCmd func(ctx context.Context, args ...string) *exec.Cmd // ffprobe; tests replace it
 }
 
 const maxBody = 1 << 20
 
 // New builds the API handler. Public: GET/POST /api/setup, POST /api/login,
 // GET /api/health. Everything else under /api/ requires a session.
-func New(d Deps) http.Handler {
-	s := &server{Deps: d, hb: 25 * time.Second}
+func New(d Deps) http.Handler { return newServer(d).handler() }
+
+func newServer(d Deps) *server {
+	return &server{Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+}
+
+func (s *server) handler() http.Handler {
+	d := s.Deps
 	top := http.NewServeMux()
 	top.HandleFunc("GET /api/setup", s.getSetup)
 	top.HandleFunc("POST /api/setup", s.postSetup)
@@ -74,6 +87,7 @@ func New(d Deps) http.Handler {
 	in.HandleFunc("PUT /api/settings", s.putSettings)
 	s.registerLibraries(in)
 	s.registerMedia(in)
+	s.registerWatch(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

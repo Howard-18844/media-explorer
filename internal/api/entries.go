@@ -40,6 +40,15 @@ type Entry struct {
 	Location   string    `json:"location,omitempty"` // root name or drive label; library responses only
 	Offline    bool      `json:"offline,omitempty"`
 	Added      int64     `json:"added,omitempty"` // ms
+	Count      *int      `json:"count,omitempty"` // folders only: direct children
+	Tags       []string  `json:"tags,omitempty"`
+	Progress   *Progress `json:"progress,omitempty"` // audio/video the user has started
+}
+
+// Progress is where the user stopped in an audio or video file.
+type Progress struct {
+	PositionMs int64 `json:"positionMs"`
+	DurationMs int64 `json:"durationMs"`
 }
 
 // ItemInfo describes an item folder's tile and hover preview. MainKind is the
@@ -99,6 +108,20 @@ type listing struct {
 	items map[int64]media.Item
 	refs  map[int64]index.FileRow
 	mos   map[int64][]int64
+	count map[int64]int       // folder id -> direct children
+	tags  map[string][]string // pathKey -> tag names, A to Z
+	prog  map[string]Progress // pathKey -> this user's progress
+}
+
+// pathKey keys tags and progress, which are stored by (root, rel).
+func pathKey(root, rel string) string { return root + "\x00" + rel }
+
+// firstTag is the tag a row sorts by ("" when untagged).
+func (l *listing) firstTag(f index.FileRow) string {
+	if t := l.tags[pathKey(f.Root, f.Rel)]; len(t) > 0 {
+		return t[0]
+	}
+	return ""
 }
 
 // itemQuery loads item folders with, in the same row, the few columns their
@@ -228,7 +251,9 @@ func split[T any](ids []T) [][]T {
 // loadListing loads what entries of rows need, with the item query split
 // across concurrent readers, and copies each item folder's first main file
 // width, height and duration onto its row (for sorting and the entry).
-func (d *Deps) loadListing(rows []index.FileRow) (*listing, error) {
+// Child counts, tags and the user's progress (uid 0: none) are loaded
+// alongside.
+func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 	var dirs []index.FileRow
 	for _, f := range rows {
 		if f.IsDir {
@@ -239,15 +264,31 @@ func (d *Deps) loadListing(rows []index.FileRow) (*listing, error) {
 	type part struct {
 		items map[int64]media.Item
 		refs  map[int64]index.FileRow
+		count map[int64]int
 		err   error
 	}
 	res := make([]part, len(parts))
+	l := &listing{}
+	var tagErr, progErr error
 	var wg sync.WaitGroup
 	for i, p := range parts {
-		wg.Go(func() { res[i].items, res[i].refs, res[i].err = d.items(p) })
+		wg.Go(func() {
+			res[i].items, res[i].refs, res[i].err = d.items(p)
+			if res[i].err == nil {
+				res[i].count, res[i].err = d.childCounts(p)
+			}
+		})
 	}
+	wg.Go(func() { l.tags, tagErr = d.allTags() })
+	wg.Go(func() { l.prog, progErr = d.userProgress(uid) })
 	wg.Wait()
-	l := &listing{items: res[0].items, refs: res[0].refs}
+	if tagErr != nil {
+		return nil, tagErr
+	}
+	if progErr != nil {
+		return nil, progErr
+	}
+	l.items, l.refs, l.count = res[0].items, res[0].refs, res[0].count
 	for i, p := range res {
 		if p.err != nil {
 			return nil, p.err
@@ -255,6 +296,7 @@ func (d *Deps) loadListing(rows []index.FileRow) (*listing, error) {
 		if i > 0 {
 			maps.Copy(l.items, p.items)
 			maps.Copy(l.refs, p.refs)
+			maps.Copy(l.count, p.count)
 		}
 	}
 	var plain []int64
@@ -277,6 +319,71 @@ func (d *Deps) loadListing(rows []index.FileRow) (*listing, error) {
 	var err error
 	l.mos, err = d.mosaics(plain)
 	return l, err
+}
+
+// childCounts returns the number of direct, non-hidden children of each of
+// dirs. Rows with no children are absent (count 0).
+func (d *Deps) childCounts(dirs []index.FileRow) (map[int64]int, error) {
+	out := make(map[int64]int, len(dirs))
+	ids := make([]int64, len(dirs))
+	for i, f := range dirs {
+		ids[i] = f.ID
+	}
+	err := d.eachRow(`SELECT p.id, COUNT(c.id) FROM files p
+		JOIN files c ON c.root=p.root AND c.parent_rel=p.rel
+		WHERE p.id IN `+idSet+` AND c.name NOT LIKE '.%' GROUP BY p.id`, ids, func(rows *sql.Rows) error {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return err
+		}
+		out[id] = n
+		return nil
+	})
+	return out, err
+}
+
+// allTags loads every tagged path's tags, A to Z. Tags are added by hand, so
+// the table stays small enough to read whole for any listing.
+func (d *Deps) allTags() (map[string][]string, error) {
+	out := map[string][]string{}
+	rows, err := d.Store.DB.Query(`SELECT ft.root, ft.rel, t.name FROM file_tags ft
+		JOIN tags t ON t.id=ft.tag_id ORDER BY t.name COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var root, rel, name string
+		if err := rows.Scan(&root, &rel, &name); err != nil {
+			return nil, err
+		}
+		k := pathKey(root, rel)
+		out[k] = append(out[k], name)
+	}
+	return out, rows.Err()
+}
+
+// userProgress loads the user's saved positions (none for uid 0).
+func (d *Deps) userProgress(uid int64) (map[string]Progress, error) {
+	out := map[string]Progress{}
+	if uid == 0 {
+		return out, nil
+	}
+	rows, err := d.Store.DB.Query(`SELECT root, rel, position_ms, duration_ms FROM watch_progress WHERE user_id=?`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var root, rel string
+		var p Progress
+		if err := rows.Scan(&root, &rel, &p.PositionMs, &p.DurationMs); err != nil {
+			return nil, err
+		}
+		out[pathKey(root, rel)] = p
+	}
+	return out, rows.Err()
 }
 
 func (d *Deps) rootByName(name string) (config.Root, bool) {
@@ -393,12 +500,13 @@ func usable(f index.FileRow, art bool, failed map[failKey]bool) bool {
 // buildEntries sorts rows (from any roots and parents) and turns them into
 // entries. Thumbnails are prioritised for the first visibleLimit rows; rows on
 // an offline volume never queue work.
-func buildEntries(d Deps, rows []index.FileRow, ord sortSpec) ([]Entry, error) {
-	l, err := d.loadListing(rows)
+// uid is the viewer, for their progress (0: none).
+func buildEntries(d Deps, uid int64, rows []index.FileRow, ord sortSpec) ([]Entry, error) {
+	l, err := d.loadListing(rows, uid)
 	if err != nil {
 		return nil, err
 	}
-	sortRows(rows, ord.Key, ord.Desc, ord.DirsFirst)
+	sortRows(rows, ord.Key, ord.Desc, ord.DirsFirst, l)
 	offline := d.offlineFunc()
 
 	// Failure markers are only checked for the visible window (the first
@@ -441,6 +549,14 @@ func buildEntries(d Deps, rows []index.FileRow, ord sortSpec) ([]Entry, error) {
 			ID: f.ID, Name: f.Name, Path: join(f.Root, f.Rel), Kind: string(f.Kind),
 			Size: f.Size, MTime: f.MTime, Width: f.Width, Height: f.Height,
 			DurationMs: f.DurationMs, Broken: f.Broken, Offline: off, Added: f.AddedAt,
+		}
+		k := pathKey(f.Root, f.Rel)
+		e.Tags = l.tags[k]
+		if f.IsDir {
+			n := l.count[f.ID]
+			e.Count = &n
+		} else if p, ok := l.prog[k]; ok && (f.Kind == media.KindAudio || f.Kind == media.KindVideo) {
+			e.Progress = &p
 		}
 		q := queue
 		if i >= visibleLimit || off {

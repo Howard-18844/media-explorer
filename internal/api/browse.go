@@ -146,21 +146,45 @@ func lessBy(sortKey string, a, b index.FileRow) (less, tie bool) {
 // validSort reports whether key is a sort key of /api/ls and library views.
 func validSort(key string) bool {
 	switch key {
-	case "name", "size", "mtime", "kind", "added", "duration", "resolution":
+	case "name", "size", "mtime", "kind", "added", "duration", "resolution", "count", "tags":
 		return true
 	}
 	return false
 }
 
 // sortRows sorts rows by sortKey, ties name-ascending; with dirsFirst,
-// directories come before files.
-func sortRows(rows []index.FileRow, sortKey string, desc, dirsFirst bool) {
+// directories come before files. l supplies child counts and tags for the
+// "count" and "tags" keys. Tags sort by first tag, untagged rows last in
+// either order.
+func sortRows(rows []index.FileRow, sortKey string, desc, dirsFirst bool, l *listing) {
+	var tagOf map[int64]string
+	if sortKey == "tags" {
+		tagOf = make(map[int64]string, len(rows))
+		for _, f := range rows {
+			if t := l.firstTag(f); t != "" {
+				tagOf[f.ID] = strings.ToLower(t)
+			}
+		}
+	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if dirsFirst && a.IsDir != b.IsDir {
 			return a.IsDir
 		}
-		less, tie := lessBy(sortKey, a, b)
+		var less, tie bool
+		switch sortKey {
+		case "count":
+			ca, cb := l.count[a.ID], l.count[b.ID]
+			less, tie = ca < cb, ca == cb
+		case "tags":
+			ta, tb := tagOf[a.ID], tagOf[b.ID]
+			if (ta == "") != (tb == "") {
+				return tb == "" // untagged last, whatever the order
+			}
+			less, tie = ta < tb, ta == tb
+		default:
+			less, tie = lessBy(sortKey, a, b)
+		}
 		if tie {
 			return media.NaturalLess(a.Name, b.Name) // ties always name-ascending
 		}
@@ -209,7 +233,7 @@ func (s *server) ls(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	entries, err := buildEntries(s.Deps, rows, sortSpec{Key: sortKey, Desc: order == "desc", DirsFirst: true})
+	entries, err := buildEntries(s.Deps, userID(r), rows, sortSpec{Key: sortKey, Desc: order == "desc", DirsFirst: true})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

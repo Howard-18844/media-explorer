@@ -4,7 +4,7 @@
   import { createHover } from '../lib/hover'
   import { clear, click, remap, selectAll, type Sel } from '../lib/selection'
   import { isLibrary } from '../lib/nav'
-  import { sortEntries, type SortBy } from '../lib/sort'
+  import { SORT_LABELS, sortEntries, type SortBy } from '../lib/sort'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
   import ContextMenu from './ContextMenu.svelte'
@@ -12,8 +12,8 @@
   import { keysBlocked } from '../lib/overlay'
 
   let {
-    path, entries, view, tileSize, settings, initialSort = null, select = null,
-    onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation,
+    path, entries, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = 'This folder is empty',
+    onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags,
   }: {
     path: string
     entries: Entry[]
@@ -24,16 +24,21 @@
     initialSort?: { sort: SortBy; order: 'asc' | 'desc' } | null
     // A request to select the entry with this path once it is listed (seq makes repeats distinct).
     select?: { path: string; seq: number } | null
+    // A flat list from many folders (search results): sorted like a library, with locations shown.
+    flat?: boolean
+    emptyText?: string
     onNavigate: (path: string) => void
-    onOpenItem: (e: Entry) => void
+    onOpenFolder: (e: Entry) => void // an item folder: its folder page
+    onPlay: (e: Entry, list: Entry[]) => void // a video or audio file, with the list it is in
     onOpenImage: (e: Entry, images: Entry[]) => void
     onPreview: (e: Entry) => void
     onSelectionChange: (e: Entry[]) => void
     onOffline: (e: Entry) => void
     onOpenLocation: (e: Entry) => void
+    onTags: (e: Entry) => void
   } = $props()
 
-  const inLibrary = $derived(isLibrary(path))
+  const inLibrary = $derived(isLibrary(path) || flat)
 
   // Sort is session-only component state.
   let sortBy = $state<SortBy>('name')
@@ -154,9 +159,10 @@
   function open(e: Entry, forceFolder: boolean) {
     if (e.offline) { onOffline(e); return }
     if (e.kind === 'dir') {
-      if (!forceFolder && e.item && e.item.main.length === 1) onOpenItem(e)
+      if (!forceFolder && e.item) onOpenFolder(e)
       else onNavigate(e.path)
     } else if (e.kind === 'image') onOpenImage(e, sorted.filter((x) => x.kind === 'image' && !x.offline))
+    else if (e.kind === 'video' || e.kind === 'audio') onPlay(e, sorted)
     else onPreview(e)
   }
 
@@ -165,25 +171,48 @@
     menu
       ? [
           { label: 'Open', action: () => open(menu!.entry, false) },
+          {
+            label: 'Play', hidden: !(menu.entry.kind === 'video' || menu.entry.kind === 'audio' || menu.entry.item),
+            disabled: !!menu.entry.offline, action: () => open(menu!.entry, false),
+          },
           { label: 'Open folder', hidden: menu.entry.kind !== 'dir', action: () => open(menu!.entry, true) },
           {
             label: 'Open in new tab', hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
             action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
           },
           { label: 'Open file location', hidden: !inLibrary, action: () => onOpenLocation(menu!.entry) },
+          { label: 'Tags…', disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
           { label: 'Properties', action: () => onPreview(menu!.entry) },
         ]
       : [],
   )
 
   const status = $derived(
-    `${entries.length} items` + (sel.selected.size ? ` · ${sel.selected.size} selected` : ''),
+    `${entries.length} ${entries.length === 1 ? 'item' : 'items'}` + (sel.selected.size ? ` · ${sel.selected.size} selected` : ''),
   )
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
 
 <div class="browser" bind:this={root}>
+  <div class="sortbar">
+    <span class="count"></span>
+    <label class="sortby">
+      <span>Sort by</span>
+      <select class="field" aria-label="Sort by" value={sortBy} onchange={(e) => { sortBy = e.currentTarget.value as SortBy }}>
+        {#each SORT_LABELS as o (o.by)}<option value={o.by}>{o.label}</option>{/each}
+      </select>
+    </label>
+    <button class="iconbtn" aria-label={order === 'asc' ? 'Ascending' : 'Descending'} title={order === 'asc' ? 'Ascending' : 'Descending'}
+      onclick={() => (order = order === 'asc' ? 'desc' : 'asc')}>
+      {#if order === 'asc'}
+        <svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
+      {:else}
+        <svg viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4" /></svg>
+      {/if}
+    </button>
+  </div>
+  {#if entries.length === 0}<p class="empty">{emptyText}</p>{/if}
   {#if view === 'grid'}
     <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {tileSize} label="Files" onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
@@ -207,5 +236,11 @@
 
 <style>
   .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .status { flex: none; padding: 4px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); background: var(--surface); }
+  .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); background: var(--surface); }
+  .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); }
+  .count { flex: 1; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .sortby { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .sortby select { height: 30px; font-size: 13px; font-weight: 500; }
+  .empty { position: absolute; top: 120px; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; }
+  .browser { position: relative; }
 </style>

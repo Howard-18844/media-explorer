@@ -344,6 +344,34 @@ A **library** is a named group of folders that is shown as one place. The folder
 - Filesystems: ext4, exFAT and NTFS (`ntfs3`) drives all work. The README explains mounting with `uid=1000,gid=1000,nofail` (fstab by UUID, recommended) or automatic mounting with `udiskie`, and raising `fs.inotify.max_user_watches` for large drives.
 - Trash (Phase 5) is kept per volume (`<volume>/.trash/`), so deleting from a drive never copies files to another disk.
 
+### 5.13 Watching, tags, search and the player view (phases 2a + 3)
+
+Built together because the UI for them is one piece of work.
+
+**Database (migration v4).** Progress and tags are keyed by `(root, rel)`, not file id, so they survive a file being re-indexed.
+- `watch_progress(user_id, root, rel, position_ms, duration_ms, updated_at, PRIMARY KEY(user_id, root, rel))`
+- `tags(id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE)` and `file_tags(root, rel, tag_id REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY(root, rel, tag_id))`. Tags are shared by all users. Any signed-in user can edit them.
+- `files_fts`: an FTS5 table using the **trigram** tokenizer (so Chinese and Japanese names match on any substring), rowid = `files.id`, kept in step by triggers on `files`. Queries shorter than 3 characters fall back to `name LIKE`.
+
+**API** (all signed-in; writes need the CSRF header like every other write):
+- `Entry` gains `count` (direct children of a folder, hidden files excluded), `tags: string[]`, and `progress: {positionMs, durationMs}` for audio/video the user has started.
+- `GET /api/search?q=&kind=&tag=&in=<path>&limit=200` → `{entries: Entry[], truncated: boolean}`. Each entry's `location` is its parent folder path. `in` limits to that folder and its subfolders. `q` may be empty when `tag` or `kind` is set. Offline drives are excluded.
+- `GET /api/tags` → `[{name, count}]`. `PUT /api/tags` with `{path, tags: string[]}` replaces that path's tags; unused tags are deleted.
+- `PUT /api/progress` with `{path, positionMs, durationMs}`. A position under 10 s, or within the last 5 % (or 30 s) of the duration, clears the row (not started / finished).
+- `GET /api/continue?limit=20` → `[{entry, positionMs, durationMs, updatedAt, folder, folderName}]`, newest first. `folder` is the path of the folder to open. Rows whose file no longer exists are skipped; offline ones come back with `entry.offline`.
+- `GET /api/folder?path=` → `{entry, title, backdrop?, poster?, tracks: Entry[]}`. `tracks` are the folder's audio and video files in natural order (an item folder's main files). `backdrop` is the URL of `backdrop.*`, `fanart.*` or `background.*` in the folder (jpg/jpeg/png/webp), and `poster` the folder's tile image.
+- `GET /api/play/{id}?hevc=0|1` → `{mode: "direct"|"remux"|"unsupported", url, durationMs, reason?}`. Direct when the browser can play the container and codecs (mp4/m4v/mov/webm with h264/vp9/av1, hevc only when `hevc=1`; audio aac/mp3/opus/vorbis/flac/pcm; and mp3/m4a/aac/flac/wav/ogg/opus audio files). Remux when the codecs are fine but the container is not (mkv, ts, m2ts, avi). Otherwise `unsupported` with a reason (e.g. "DTS audio needs transcoding, coming later").
+- `GET /api/remux/{id}?t=<seconds>` streams fragmented MP4 from `ffmpeg -ss t -i … -map 0:v:0? -map 0:a:0? -c copy -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1`. No range requests: the client seeks by reloading with a new `t`. At most 2 remuxes run at once (429 beyond that); ffmpeg is killed when the client disconnects.
+
+**UI**
+- **Layout never jumps:** the sidebar (libraries and drives) and the right panel keep their width at all times. The right panel shows a quiet placeholder when nothing is selected. The **player bar** is always at the bottom (idle state "Nothing playing").
+- **Home** (top of the sidebar, and the start page): "Continue watching" cards with the thumbnail, a progress bar and the exact time (`12:34 / 1:45:02`). Clicking a card opens that video's folder with the video highlighted and a "Resume from 12:34" button.
+- **Folder page** (item folders, i.e. movie/album/show folders): the backdrop fills the main area behind a dark gradient, with poster, title, Play/Resume button and the track list (name, duration, progress). An item folder with exactly one video starts playing straight away in the player view. Ordinary folders still open in the normal grid.
+- **Player view:** fills the main area; the sidebar is untouched. Back button top-left, the video (or cover art for audio) in the middle, the folder's tracks as a playlist in the right panel, and the controls in the bottom bar: previous, play/pause, next, seek bar with exact times, volume, speed, fullscreen. Space plays/pauses, ←/→ seek 10 s. Audio keeps playing when you leave the player view; video pauses. Progress is saved every 10 s and on pause, track change and leaving.
+- **Sort menu:** name, date added, item count, tags (by first tag A→Z, untagged last), plus the existing size/date/type/duration/resolution.
+- **Tags:** chips with an add box (suggestions from `/api/tags`) in the right panel, and "Tags…" in the right-click menu. Tiles show up to two tag chips.
+- **Search:** the toolbar box searches as you type (200 ms debounce) and shows results in the main area, with kind and tag filters and a "this folder only" switch. Esc clears.
+
 ## 6. UI
 
 ```
@@ -475,7 +503,7 @@ Each phase ends with something usable.
 
 1. **Browse:** Compose setup, indexer and watcher, Explorer UI (tree, breadcrumb, grid, details view), folder.jpg tiles, generated thumbnails, cover hover with the sound toggle, image viewer.
 1.5. **Libraries:** external drives (removable roots, volumes, offline handling, compose propagation), libraries with the folder picker, Items/Folders/All files views, source badges, sidebar section (§5.12).
-2. **Play:** player; direct play, remux and VAAPI transcode; mp4, mkv, ts, mp3 and wav; resume position; auto-fix (§7.2).
+2. **Play:** player (2a: direct play, remux, resume, player view, built with phase 3 — see §5.13; 2b: VAAPI transcode and auto-fix); direct play, remux and VAAPI transcode; mp4, mkv, ts, mp3 and wav; resume position; auto-fix (§7.2).
 3. **Search:** FTS5 search and filters.
 4. **Subtitles:** folder and embedded subtitles in all formats, folder-first auto-selection, picker with None, subtitle upload, then OpenSubtitles, then Whisper.
 5. **Edit:** file operations with trash, image edits, tags and metadata.

@@ -276,7 +276,7 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 		writeLibErr(w, err)
 		return
 	}
-	entries, err := buildEntries(s.Deps, rows, sortSpec{Key: sortKey, Desc: order == "desc"})
+	entries, err := buildEntries(s.Deps, userID(r), rows, sortSpec{Key: sortKey, Desc: order == "desc"})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

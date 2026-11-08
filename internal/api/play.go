@@ -1,0 +1,553 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/media"
+)
+
+// maxRemux is how many ffmpeg remuxes may run at once.
+const maxRemux = 3
+
+// maxProbe is how many keyframe lookups (ffprobe) may run at once.
+const maxProbe = 2
+
+// slotWait is how long a remux or keyframe request waits for a free slot.
+// After a seek the old stream's slot frees only once ffmpeg has exited.
+var slotWait = 5 * time.Second
+
+// acquire takes a slot from sem, waiting up to slotWait. It fails when the
+// wait runs out or the request ends.
+func acquire(ctx context.Context, sem chan struct{}) bool {
+	select {
+	case sem <- struct{}{}:
+		return true
+	default:
+	}
+	t := time.NewTimer(slotWait)
+	defer t.Stop()
+	select {
+	case sem <- struct{}{}:
+		return true
+	case <-t.C:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// ---- folder page ----
+
+type folderResponse struct {
+	Entry    Entry   `json:"entry"`
+	Title    string  `json:"title"`
+	Backdrop string  `json:"backdrop,omitempty"`
+	Poster   string  `json:"poster,omitempty"`
+	Tracks   []Entry `json:"tracks"`
+}
+
+var (
+	backdropNames = []string{"backdrop", "fanart", "background"}
+	backdropExts  = []string{"jpg", "jpeg", "png", "webp"}
+)
+
+// backdropOf picks the folder's backdrop image among its children:
+// backdrop.* before fanart.* before background.*, then by extension.
+func backdropOf(children []index.FileRow) (index.FileRow, bool) {
+	best, bestRank := index.FileRow{}, -1
+	for _, c := range children {
+		if c.IsDir || c.Kind != media.KindImage {
+			continue
+		}
+		dot := strings.LastIndexByte(c.Name, '.')
+		if dot < 0 {
+			continue
+		}
+		base, ext := strings.ToLower(c.Name[:dot]), strings.ToLower(c.Name[dot+1:])
+		bi, ei := indexOf(backdropNames, base), indexOf(backdropExts, ext)
+		if bi < 0 || ei < 0 {
+			continue
+		}
+		if rank := bi*len(backdropExts) + ei; bestRank < 0 || rank < bestRank {
+			best, bestRank = c, rank
+		}
+	}
+	return best, bestRank >= 0
+}
+
+func indexOf(list []string, s string) int {
+	for i, v := range list {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *server) folder(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("path")
+	root, row, code, msg := s.resolveEntry(p)
+	if code != 0 {
+		writeErr(w, code, msg)
+		return
+	}
+	if !row.IsDir {
+		writeErr(w, http.StatusBadRequest, "not a directory")
+		return
+	}
+	if vol, off := s.offlineVolume(root.Name, row.Rel); off {
+		writeOffline(w, vol)
+		return
+	}
+	uid := userID(r)
+	children, err := s.Store.Children(root.Name, row.Rel)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	it, isItem, err := s.Store.Item(row.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	var tracks []index.FileRow
+	if isItem {
+		main := map[int64]bool{}
+		for _, id := range it.Main {
+			main[id] = true
+		}
+		for _, c := range children {
+			if main[c.ID] {
+				tracks = append(tracks, c)
+			}
+		}
+	} else {
+		for _, c := range children {
+			if isPlayable(c) && !strings.HasPrefix(c.Name, ".") {
+				tracks = append(tracks, c)
+			}
+		}
+	}
+	self, err := buildEntries(s.Deps, uid, []index.FileRow{row}, sortSpec{Key: "name"})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	trackEntries, err := buildEntries(s.Deps, uid, tracks, sortSpec{Key: "name"})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	out := folderResponse{Entry: self[0], Title: row.Name, Tracks: trackEntries}
+	if b, ok := backdropOf(children); ok {
+		out.Backdrop = "/api/file/" + strconv.FormatInt(b.ID, 10)
+	}
+	if out.Entry.Item != nil {
+		out.Poster = out.Entry.Item.Tile
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- playback decision ----
+
+type playResponse struct {
+	Mode       string `json:"mode"` // direct | remux | unsupported
+	URL        string `json:"url,omitempty"`
+	DurationMs int64  `json:"durationMs"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+var (
+	directVideoExt = map[string]bool{"mp4": true, "m4v": true, "mov": true, "webm": true}
+	remuxVideoExt  = map[string]bool{"mkv": true, "ts": true, "m2ts": true, "mts": true, "avi": true}
+	directAudioExt = map[string]bool{"mp3": true, "m4a": true, "aac": true, "flac": true, "wav": true, "ogg": true, "oga": true, "opus": true}
+	// audio codecs a browser plays inside MP4 (what a remux produces)
+	mp4Audio = map[string]bool{"aac": true, "mp3": true, "opus": true, "flac": true}
+)
+
+func videoOK(codec string, hevc bool) bool {
+	switch codec {
+	case "h264", "vp8", "vp9", "av1":
+		return true
+	case "hevc":
+		return hevc
+	}
+	return false
+}
+
+// audioName is a codec as people know it, for reasons.
+func audioName(c string) string {
+	switch {
+	case strings.HasPrefix(c, "dts"):
+		return "DTS"
+	case c == "truehd":
+		return "TrueHD"
+	case c == "ac3":
+		return "Dolby Digital (AC-3)"
+	case c == "eac3":
+		return "Dolby Digital Plus (E-AC-3)"
+	}
+	return strings.ToUpper(c)
+}
+
+// playMode decides how a file can reach the browser. Empty codecs (not
+// probed yet) are given the benefit of the doubt.
+func playMode(kind media.Kind, ext, vcodec, acodec string, hevc bool) (mode, reason string) {
+	ext = strings.ToLower(ext)
+	aOK := func(inMP4 bool) bool {
+		if acodec == "" {
+			return true
+		}
+		if inMP4 {
+			return mp4Audio[acodec]
+		}
+		return mp4Audio[acodec] || acodec == "vorbis" || strings.HasPrefix(acodec, "pcm_")
+	}
+	audioReason := func() string { return audioName(acodec) + " audio needs transcoding, coming later" }
+	if kind == media.KindAudio {
+		switch {
+		case directAudioExt[ext] && aOK(false):
+			return "direct", ""
+		case mp4Audio[acodec]:
+			return "remux", ""
+		case acodec == "":
+			return "unsupported", "this audio format can't play in the browser yet"
+		}
+		return "unsupported", audioReason()
+	}
+	if vcodec != "" && !videoOK(vcodec, hevc) {
+		if vcodec == "hevc" {
+			return "unsupported", "HEVC (H.265) video isn't supported by this browser; transcoding is coming later"
+		}
+		return "unsupported", strings.ToUpper(vcodec) + " video needs transcoding, coming later"
+	}
+	switch {
+	case directVideoExt[ext]:
+		if ext == "webm" && acodec != "" && acodec != "opus" && acodec != "vorbis" {
+			return "unsupported", audioReason()
+		}
+		if ext != "webm" && !aOK(true) {
+			return "unsupported", audioReason()
+		}
+		return "direct", ""
+	case remuxVideoExt[ext], vcodec != "":
+		if !aOK(true) {
+			return "unsupported", audioReason()
+		}
+		return "remux", ""
+	}
+	return "unsupported", "this video format can't play in the browser yet"
+}
+
+func (s *server) codecs(id int64) (video, audio string, err error) {
+	var raw sql.NullString
+	if err := s.Store.DB.QueryRow(`SELECT codecs FROM files WHERE id=?`, id).Scan(&raw); err != nil {
+		return "", "", err
+	}
+	if !raw.Valid || raw.String == "" {
+		return "", "", nil
+	}
+	var c struct{ Video, Audio string }
+	if err := json.Unmarshal([]byte(raw.String), &c); err != nil {
+		return "", "", nil // unreadable: treat as not probed
+	}
+	return strings.ToLower(c.Video), strings.ToLower(c.Audio), nil
+}
+
+func (s *server) play(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.rowByID(w, r)
+	if !ok {
+		return
+	}
+	if !isPlayable(row) {
+		writeErr(w, http.StatusBadRequest, "not an audio or video file")
+		return
+	}
+	if vol, off := s.offlineVolume(row.Root, row.Rel); off {
+		writeOffline(w, vol)
+		return
+	}
+	v, a, err := s.codecs(row.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	ext := strings.TrimPrefix(path.Ext(row.Name), ".")
+	mode, reason := playMode(row.Kind, ext, v, a, r.URL.Query().Get("hevc") == "1")
+	out := playResponse{Mode: mode, DurationMs: row.DurationMs, Reason: reason}
+	id := strconv.FormatInt(row.ID, 10)
+	switch mode {
+	case "direct":
+		out.URL = "/api/file/" + id
+	case "remux":
+		out.URL = "/api/remux/" + id
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- remux ----
+
+// remuxArgs are ffmpeg's arguments to repackage abs (from second t) as
+// fragmented MP4 on stdout without re-encoding.
+func remuxArgs(abs string, t float64, audioOnly bool) []string {
+	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
+	if t > 0 {
+		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 3, 64))
+	}
+	args = append(args, "-i", abs)
+	if audioOnly {
+		args = append(args, "-map", "0:a:0", "-vn")
+	} else {
+		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?")
+	}
+	return append(args, "-c", "copy", "-sn", "-dn",
+		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
+}
+
+// absPath is the symlink-resolved absolute path of row, checked to stay
+// inside its root.
+func (s *server) absPath(row index.FileRow) (string, error) {
+	root, _, err := s.Roots.Split(row.Root)
+	if err != nil {
+		return "", err
+	}
+	abs, err := s.Roots.Abs(root, row.Rel)
+	if err != nil {
+		return "", err
+	}
+	evalRoot, err := filepath.EvalSymlinks(root.Path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(evalRoot, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("outside root")
+	}
+	return resolved, nil
+}
+
+func defaultRemuxCmd(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "ffmpeg", args...)
+}
+
+func (s *server) remux(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.rowByID(w, r)
+	if !ok {
+		return
+	}
+	if !isPlayable(row) {
+		writeErr(w, http.StatusBadRequest, "not an audio or video file")
+		return
+	}
+	var t float64
+	if v := r.URL.Query().Get("t"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f < 0 || f != f || f > 1e7 {
+			writeErr(w, http.StatusBadRequest, "invalid t")
+			return
+		}
+		t = f
+	}
+	if vol, off := s.offlineVolume(row.Root, row.Rel); off {
+		writeOffline(w, vol)
+		return
+	}
+	abs, err := s.absPath(row)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	if !acquire(r.Context(), s.remuxSem) {
+		writeErr(w, http.StatusTooManyRequests, "too many videos are being prepared, try again shortly")
+		return
+	}
+	defer func() { <-s.remuxSem }()
+	cmd := s.remuxCmd(r.Context(), remuxArgs(abs, t, row.Kind == media.KindAudio)...)
+	cmd.WaitDelay = 2 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &limitedWriter{w: &stderr, n: 4096}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		slog.Error("remux: start ffmpeg", "err", err)
+		writeErr(w, http.StatusInternalServerError, "could not start ffmpeg")
+		return
+	}
+	// Hold the headers back until ffmpeg produced output, so a failure can
+	// still be answered with an error.
+	buf := make([]byte, 64<<10)
+	n, rerr := io.ReadAtLeast(stdout, buf, 1)
+	if n == 0 {
+		werr := cmd.Wait()
+		if r.Context().Err() == nil {
+			slog.Warn("remux failed", "file", row.Rel, "err", werr, "rerr", rerr, "stderr", strings.TrimSpace(stderr.String()))
+			writeErr(w, http.StatusUnprocessableEntity, "this file could not be repackaged for the browser")
+		}
+		return
+	}
+	h := w.Header()
+	if row.Kind == media.KindAudio {
+		h.Set("Content-Type", "audio/mp4")
+	} else {
+		h.Set("Content-Type", "video/mp4")
+	}
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	for {
+		if _, err := w.Write(buf[:n]); err != nil {
+			break // client went away; the context kills ffmpeg
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		if rerr != nil {
+			break
+		}
+		n, rerr = stdout.Read(buf)
+		if n == 0 && rerr != nil {
+			break
+		}
+	}
+	if err := cmd.Wait(); err != nil && r.Context().Err() == nil {
+		slog.Warn("remux ended with error", "file", row.Rel, "err", err, "stderr", strings.TrimSpace(stderr.String()))
+	}
+}
+
+// limitedWriter keeps the first n bytes written to it.
+type limitedWriter struct {
+	w io.Writer
+	n int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.n > 0 {
+		k := min(len(p), l.n)
+		l.w.Write(p[:k])
+		l.n -= k
+	}
+	return len(p), nil
+}
+
+// ---- keyframe ----
+
+// Stream copy can only start on a keyframe, so a remux asked to start at t
+// really starts at the keyframe before t. The player asks for that time first
+// and uses it as the stream's offset, so the shown time matches the picture.
+
+func defaultProbeCmd(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "ffprobe", args...)
+}
+
+// keyframeArgs lists the video keyframes in the 30 s before t.
+func keyframeArgs(abs string, t float64) []string {
+	from := t - 30
+	if from < 0 {
+		from = 0
+	}
+	f := func(x float64) string { return strconv.FormatFloat(x, 'f', 3, 64) }
+	return []string{"-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
+		"-read_intervals", f(from) + "%" + f(t+0.05),
+		"-show_entries", "frame=pts_time,best_effort_timestamp_time:format=start_time",
+		"-of", "json", abs}
+}
+
+// keyframeBefore picks the last keyframe at or before t from ffprobe's JSON,
+// as a time from the start of the file (ffprobe times include start_time,
+// ffmpeg's -ss does not). It returns t when nothing usable is found.
+func keyframeBefore(out []byte, t float64) float64 {
+	var v struct {
+		Frames []struct {
+			PTS  string `json:"pts_time"`
+			Best string `json:"best_effort_timestamp_time"`
+		} `json:"frames"`
+		Format struct {
+			Start string `json:"start_time"`
+		} `json:"format"`
+	}
+	if json.Unmarshal(out, &v) != nil {
+		return t
+	}
+	start, _ := strconv.ParseFloat(v.Format.Start, 64)
+	best := -1.0
+	for _, fr := range v.Frames {
+		s := fr.PTS
+		if s == "" || s == "N/A" {
+			s = fr.Best
+		}
+		x, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			continue
+		}
+		x -= start
+		if x <= t+0.001 && x > best {
+			best = x
+		}
+	}
+	if best < 0 {
+		return t
+	}
+	return best
+}
+
+// keyframe answers GET /api/keyframe/{id}?t= with {"t": seconds}.
+func (s *server) keyframe(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.rowByID(w, r)
+	if !ok {
+		return
+	}
+	t, err := strconv.ParseFloat(r.URL.Query().Get("t"), 64)
+	if err != nil || t < 0 || t != t || t > 1e7 {
+		writeErr(w, http.StatusBadRequest, "invalid t")
+		return
+	}
+	if row.Kind != media.KindVideo || t == 0 {
+		writeJSON(w, http.StatusOK, map[string]float64{"t": t})
+		return
+	}
+	if vol, off := s.offlineVolume(row.Root, row.Rel); off {
+		writeOffline(w, vol)
+		return
+	}
+	abs, err := s.absPath(row)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	// When every probe slot is busy, fall back to t: the shown time may then be a little off.
+	if !acquire(r.Context(), s.probeSem) {
+		writeJSON(w, http.StatusOK, map[string]float64{"t": t})
+		return
+	}
+	defer func() { <-s.probeSem }()
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	out, err := s.probeCmd(ctx, keyframeArgs(abs, t)...).Output()
+	if err != nil {
+		slog.Debug("keyframe probe failed", "err", err)
+		out = nil
+	}
+	writeJSON(w, http.StatusOK, map[string]float64{"t": keyframeBefore(out, t)})
+}
