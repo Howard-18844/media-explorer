@@ -27,7 +27,7 @@ docker compose up -d
 
 ## External drives
 
-Each first-level folder of `/mnt/drives` (override with `DRIVES_DIR`) is one drive, named by its folder. `/mnt/drives` must exist on the host; compose does not create it:
+Each first-level folder of `/mnt/drives` (override with `DRIVES_DIR`) is one drive, named by its folder; hidden folders (names starting with `.`) are not drives. `/mnt/drives` must exist on the host; compose does not create it:
 
 ```sh
 sudo mkdir -p /mnt/drives/WD_4TB
@@ -42,6 +42,12 @@ UUID=<uuid> /mnt/drives/WD_4TB exfat uid=1000,gid=1000,nofail,x-systemd.device-t
 UUID=<uuid> /mnt/drives/WD_4TB ntfs3 uid=1000,gid=1000,nofail,x-systemd.device-timeout=5s 0 0
 # ext4 has no uid option; give the mounted drive to uid 1000 once instead
 UUID=<uuid> /mnt/drives/WD_4TB ext4 nofail,x-systemd.device-timeout=5s 0 0
+```
+
+After editing `/etc/fstab`, reload and mount:
+
+```sh
+sudo systemctl daemon-reload && sudo mount -a
 ```
 
 For ext4 run `sudo chown 1000:1000 /mnt/drives/WD_4TB` once after the first mount.

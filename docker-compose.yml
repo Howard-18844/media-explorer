@@ -11,6 +11,7 @@ services:
         target: /drives
         bind:
           propagation: rslave
+          create_host_path: false
       - ./data:/data
     environment:
       ME_PORT: "8750"
