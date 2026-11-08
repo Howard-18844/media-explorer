@@ -71,14 +71,21 @@ func TestTileSource_Order(t *testing.T) {
 		{"folder", []Child{ch(1, "folder.jpg"), ch(2, "cover.jpg"), ch(3, "cover.mp4"), main}, Source{Kind: "image", FileID: 1}},
 		{"coverjpg", []Child{ch(2, "cover.jpg"), ch(3, "cover.mp4"), main}, Source{Kind: "image", FileID: 2}},
 		{"covermp4", []Child{ch(3, "cover.mp4"), main}, Source{Kind: "video", FileID: 3}},
-		{"generated video", []Child{ch(4, "folder.txt"), main}, Source{Kind: "generated", FileID: 9}},
+		{"generated video", []Child{main}, Source{Kind: "generated", FileID: 9}},
 		{"audio art", []Child{ch(8, "a.mp3", true)}, Source{Kind: "image", FileID: 8, Embedded: true}},
 		{"audio no art", []Child{ch(8, "a.mp3")}, Source{Kind: "none"}},
 	}
 	for _, c := range cases {
+		// Fallback cases have no folder.*/cover.* so DetectItem rejects them;
+		// build the Item directly from the main files.
 		it, ok := DetectItem(c.kids)
 		if !ok {
-			t.Fatalf("%s: not item", c.name)
+			it = Item{}
+			for _, k := range c.kids {
+				if k.Kind == KindAudio || k.Kind == KindVideo {
+					it.Main = append(it.Main, k.ID)
+				}
+			}
 		}
 		if got := TileSource(it, c.kids); got != c.want {
 			t.Errorf("%s: got %+v want %+v", c.name, got, c.want)
@@ -92,14 +99,14 @@ func TestHoverSource_Table(t *testing.T) {
 		kids []Child
 		want Source
 	}{
-		{"art, no mp4", []Child{ch(1, "a.mp3", true)}, Source{Kind: "image", FileID: 1, Embedded: true}},
-		{"no art, mp4", []Child{ch(1, "a.mp3"), ch(2, "cover.mp4")}, Source{Kind: "video", FileID: 2}},
-		{"no art, no mp4, jpg", []Child{ch(1, "a.mp3"), ch(2, "cover.jpg")}, Source{Kind: "image", FileID: 2}},
-		{"art and mp4", []Child{ch(1, "a.mp3", true), ch(2, "cover.mp4")}, Source{Kind: "video", FileID: 2}},
-		{"video cover.mp4", []Child{ch(1, "v.mp4"), ch(2, "cover.mp4")}, Source{Kind: "video", FileID: 2}},
-		{"video cover.jpg only", []Child{ch(1, "v.mp4"), ch(2, "cover.jpg")}, Source{Kind: "image", FileID: 2}},
-		{"video nothing", []Child{ch(1, "v.mp4"), ch(2, "folder.jpg")}, Source{Kind: "none"}},
-		{"audio multi, art ignored", []Child{ch(1, "a.mp3", true), ch(2, "b.mp3")}, Source{Kind: "none"}},
+		{"art, no mp4", []Child{ch(50, "folder.jpg"), ch(1, "a.mp3", true)}, Source{Kind: "image", FileID: 1, Embedded: true}},
+		{"no art, mp4", []Child{ch(50, "folder.jpg"), ch(1, "a.mp3"), ch(2, "cover.mp4")}, Source{Kind: "video", FileID: 2}},
+		{"no art, no mp4, jpg", []Child{ch(50, "folder.jpg"), ch(1, "a.mp3"), ch(2, "cover.jpg")}, Source{Kind: "image", FileID: 2}},
+		{"art and mp4", []Child{ch(50, "folder.jpg"), ch(1, "a.mp3", true), ch(2, "cover.mp4")}, Source{Kind: "video", FileID: 2}},
+		{"video cover.mp4", []Child{ch(50, "folder.jpg"), ch(1, "v.mp4"), ch(2, "cover.mp4")}, Source{Kind: "video", FileID: 2}},
+		{"video cover.jpg only", []Child{ch(50, "folder.jpg"), ch(1, "v.mp4"), ch(2, "cover.jpg")}, Source{Kind: "image", FileID: 2}},
+		{"video nothing", []Child{ch(50, "folder.jpg"), ch(1, "v.mp4"), ch(2, "folder.jpg")}, Source{Kind: "none"}},
+		{"audio multi, art ignored", []Child{ch(50, "folder.jpg"), ch(1, "a.mp3", true), ch(2, "b.mp3")}, Source{Kind: "none"}},
 	}
 	for _, c := range cases {
 		it, ok := DetectItem(c.kids)
@@ -109,5 +116,24 @@ func TestHoverSource_Table(t *testing.T) {
 		if got := HoverSource(it, c.kids); got != c.want {
 			t.Errorf("%s: got %+v want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestDetectItem_PlainFolderWithVideoIsNotItem(t *testing.T) {
+	if _, ok := DetectItem([]Child{ch(1, "clip.mkv")}); ok {
+		t.Fatal("a lone video must not make an item folder")
+	}
+}
+
+func TestDetectItem_MixedPhotosAndVideoIsNotItem(t *testing.T) {
+	if _, ok := DetectItem([]Child{ch(1, "a.jpg"), ch(2, "b.jpg"), ch(3, "clip.mkv")}); ok {
+		t.Fatal("photos plus video without folder.*/cover.* must not be an item")
+	}
+}
+
+func TestDetectItem_CoverMp4OnlyPlusMainIsItem(t *testing.T) {
+	it, ok := DetectItem([]Child{ch(1, "cover.mp4"), ch(2, "audio.mp3")})
+	if !ok || it.CoverVideo != 1 || !reflect.DeepEqual(it.Main, []int64{2}) {
+		t.Fatalf("got %+v ok=%v", it, ok)
 	}
 }

@@ -48,7 +48,8 @@ func videoRank(ext string) int {
 }
 
 // DetectItem applies the item-folder convention to a folder's children.
-// It is an item only when at least one main audio/video file exists.
+// It is an item only when folder.* or cover.* exists AND at least one main
+// audio/video file exists.
 func DetectItem(children []Child) (Item, bool) {
 	var it Item
 	bestFolder, bestCoverImg, bestCoverVid := 1<<30, 1<<30, 1<<30
@@ -72,7 +73,7 @@ func DetectItem(children []Child) (Item, bool) {
 			mains = append(mains, c)
 		}
 	}
-	if len(mains) == 0 {
+	if len(mains) == 0 || (it.FolderImg == 0 && it.CoverImage == 0 && it.CoverVideo == 0) {
 		return Item{}, false
 	}
 	sort.SliceStable(mains, func(i, j int) bool { return NaturalLess(mains[i].Name, mains[j].Name) })
