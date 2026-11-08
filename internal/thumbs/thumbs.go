@@ -60,7 +60,8 @@ func Key(root, rel string, size, mtime int64) string {
 }
 
 // Gen generates thumbnails into CacheDir. Roots resolves a row to its file on
-// disk (used by both Generate and Handler).
+// disk (used by both Generate and Handler). Live, when set, must report the
+// file's volume online before a failure marker is written.
 type Gen struct {
 	R        execx.Runner
 	Store    index.Store
@@ -68,6 +69,24 @@ type Gen struct {
 	VAAPI    bool
 	Bus      *events.Bus
 	Roots    pathsafe.Roots
+	Live     index.Liveness
+
+	// readable checks the source before a marker; nil means sourceReadable.
+	// A test hook.
+	readable func(f index.FileRow, abs string) error
+}
+
+// sourceReadable reports whether the source of f can be read right now (its
+// volume online and the file readable), so a failure on it is a verdict.
+func (g *Gen) sourceReadable(f index.FileRow, abs string) error {
+	if g.readable != nil {
+		return g.readable(f, abs)
+	}
+	root, _, err := g.Roots.Split(f.Root)
+	if err != nil {
+		return err
+	}
+	return index.SourceReadable(g.Live, root, f.Rel, abs)
 }
 
 func (g *Gen) base(f index.FileRow, v Variant, ext string) string {
@@ -180,7 +199,7 @@ func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs stri
 	tmp := final + tmpExt
 	if err := g.produce(ctx, f, v, abs, dir, tmp); err != nil {
 		_ = os.Remove(tmp)
-		if markable(ctx, f, abs, err) {
+		if markable(ctx, f, abs, err) && g.sourceReadable(f, abs) == nil {
 			_ = os.WriteFile(g.failPath(f, v), nil, 0o644)
 		}
 		return err
@@ -198,7 +217,8 @@ func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs stri
 // error (not killed by a signal, not canceled) or a content failure, while the
 // source is still the regular file the row describes. A missing or changed
 // source, a killed tool or a cache-side error (temp files, rename) is
-// transient and left to the queue's retry.
+// transient and left to the queue's retry. The caller also requires the
+// source to be readable (sourceReadable): a just-pulled drive can still stat.
 func markable(ctx context.Context, f index.FileRow, abs string, err error) bool {
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false

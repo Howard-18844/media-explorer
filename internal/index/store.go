@@ -158,8 +158,9 @@ func (c *dirCoalescer) notify(data string) {
 // persisted it publishes (coalesced) a "dir" event for the file's parent on
 // bus, when non-nil, so open listings pick up the new metadata. onProbed, when
 // non-nil, receives the updated row together with the priority the probe job
-// ran at (so follow-up work can inherit it).
-func ProbeHandler(store Store, roots pathsafe.Roots, r execx.Runner, bus *events.Bus, onProbed func(FileRow, int)) jobs.Handler {
+// ran at (so follow-up work can inherit it). live, when non-nil, must report
+// the file's volume online before a broken result is persisted.
+func ProbeHandler(store Store, roots pathsafe.Roots, live Liveness, r execx.Runner, bus *events.Bus, onProbed func(FileRow, int)) jobs.Handler {
 	var dirs *dirCoalescer
 	if bus != nil {
 		dirs = &dirCoalescer{bus: bus, window: probeEventWindow, pending: map[string]bool{}}
@@ -193,8 +194,10 @@ func ProbeHandler(store Store, roots pathsafe.Roots, r execx.Runner, bus *events
 			return context.Canceled
 		}
 		if res.Broken != "" {
-			if _, err := os.Stat(abs); err != nil { // vanished while probing
-				return fmt.Errorf("probe %s/%s: source unavailable: %w", row.Root, row.Rel, err)
+			// Vanished, drive pulled or reads failing while probing: retry
+			// rather than record the file broken for good.
+			if err := SourceReadable(live, root, row.Rel, abs); err != nil {
+				return fmt.Errorf("probe %s/%s: %w", row.Root, row.Rel, err)
 			}
 		}
 		if err := store.SetProbe(row.ID, res, row.MTime); err != nil {

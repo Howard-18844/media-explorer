@@ -88,14 +88,15 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	bus := events.NewBus()
 	runner := execx.OS{Nice: 10}
 
+	monitor := volumes.NewMonitor(database, roots, volumes.NewChecker(cfg.VolumeCheck), bus, time.Now)
+
 	vaapi := thumbs.DetectVAAPI(ctx, runner)
-	gen := &thumbs.Gen{CacheDir: cacheDir, R: runner, Store: store, Roots: roots, VAAPI: vaapi, Bus: bus}
+	gen := &thumbs.Gen{CacheDir: cacheDir, R: runner, Store: store, Roots: roots, VAAPI: vaapi, Bus: bus, Live: monitor}
 
 	q := jobs.New(database, cfg.ThumbWorkers)
 	registerJobs(q, store, roots, runner, gen, bus)
 	q.Start(ctx)
 
-	monitor := volumes.NewMonitor(database, roots, volumes.NewChecker(cfg.VolumeCheck), bus, time.Now)
 	// Drive state must be known before the first scan so an unplugged drive
 	// is skipped rather than treated as emptied.
 	if err := monitor.Check(ctx); err != nil && ctx.Err() == nil {
@@ -196,7 +197,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 // so a probe run for a visible tile is followed at once by its thumbnail, and
 // announces the parent folder on bus so open listings refresh.
 func registerJobs(q *jobs.Queue, store index.Store, roots pathsafe.Roots, runner execx.Runner, gen *thumbs.Gen, bus *events.Bus) {
-	q.Handle("probe", index.ProbeHandler(store, roots, runner, bus, func(f index.FileRow, prio int) {
+	q.Handle("probe", index.ProbeHandler(store, roots, gen.Live, runner, bus, func(f index.FileRow, prio int) {
 		if err := thumbs.EnqueueFor(q, f, prio); err != nil {
 			slog.Warn("enqueue thumbnails failed", "id", f.ID, "err", err)
 		}

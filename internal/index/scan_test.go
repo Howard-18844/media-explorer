@@ -373,7 +373,7 @@ func TestProbeHandler_PersistsAndCallsBack(t *testing.T) {
 	fake := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return jpegJSON(), nil }}
 	var got FileRow
 	gotPrio := -1
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, func(r FileRow, prio int) { got, gotPrio = r, prio })
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, nil, fake, nil, func(r FileRow, prio int) { got, gotPrio = r, prio })
 	if row.Probed {
 		t.Fatal("row probed before the probe ran")
 	}
@@ -400,10 +400,10 @@ func TestProbeHandler_PersistsAndCallsBack(t *testing.T) {
 		t.Fatalf("probed_mtime %d want %d", pm, row.MTime)
 	}
 	// Missing row is not an error; nil callback is allowed.
-	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, nil)(context.Background(), jobs.Job{TargetID: 9999}); err != nil {
+	if err := ProbeHandler(e.sc.Store, e.sc.Roots, nil, fake, nil, nil)(context.Background(), jobs.Job{TargetID: 9999}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, nil)(context.Background(), jobs.Job{TargetID: row.ID}); err != nil {
+	if err := ProbeHandler(e.sc.Store, e.sc.Roots, nil, fake, nil, nil)(context.Background(), jobs.Job{TargetID: row.ID}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -419,7 +419,7 @@ func TestProbeHandler_CanceledNotPersisted(t *testing.T) {
 		return nil, ctx.Err()
 	}}
 	called := false
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, func(FileRow, int) { called = true })
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, nil, fake, nil, func(FileRow, int) { called = true })
 	err := h(ctx, jobs.Job{Kind: "probe", TargetID: row.ID})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
@@ -534,7 +534,7 @@ func TestProbeHandler_PublishesCoalescedParentDirEvent(t *testing.T) {
 	fake := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return jpegJSON(), nil }}
 	ch, unsub := e.bus.Subscribe()
 	defer unsub()
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, e.bus, nil)
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, nil, fake, e.bus, nil)
 	for _, n := range []string{"a/x.jpg", "a/y.jpg", "a/z.jpg", "top.jpg"} {
 		if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: e.rel(t, n).ID}); err != nil {
 			t.Fatal(err)
@@ -988,7 +988,7 @@ func TestProbeHandler_MissingSourceNotPersisted(t *testing.T) {
 		return nil, &execx.ExitError{Code: 1, Stderr: "No such file or directory"}
 	}}
 	called := false
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, nil, func(FileRow, int) { called = true })
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, nil, fake, nil, func(FileRow, int) { called = true })
 	for _, row := range []FileRow{gone, vanish} {
 		if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: row.ID}); err == nil {
 			t.Fatalf("%s: want a retryable error", row.Rel)

@@ -685,3 +685,46 @@ func TestHandler_TransientFailureIsRetried(t *testing.T) {
 		t.Fatal("marker written")
 	}
 }
+
+// offlineGate reports every volume offline, like a drive pulled while the
+// tool ran.
+type offlineGate struct{}
+
+func (offlineGate) Online(string, string) bool { return false }
+
+func TestGenerate_NoMarkerWhenVolumeOffline(t *testing.T) {
+	e := setup(t, failWith(&execx.ExitError{Code: 1, Stderr: "Input/output error"}))
+	e.g.Live = offlineGate{}
+	f := row("p.jpg", media.KindImage)
+	e.place(t, f) // stat still matches the row
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if e.g.Failed(f, "256") {
+		t.Fatal("marker written while the volume is offline")
+	}
+}
+
+func TestGenerate_NoMarkerWhenSourceUnreadable(t *testing.T) {
+	e := setup(t, failWith(&execx.ExitError{Code: 1, Stderr: "Input/output error"}))
+	e.g.readable = func(index.FileRow, string) error { return index.ErrSourceUnavailable }
+	f := row("p.jpg", media.KindImage)
+	e.place(t, f)
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if e.g.Failed(f, "256") {
+		t.Fatal("marker written for a source that cannot be read")
+	}
+}
+
+func TestHandler_OfflineVolumeFailureIsRetried(t *testing.T) {
+	e, r := handlerEnv(t, failWith(&execx.ExitError{Code: 1, Stderr: "Input/output error"}))
+	e.g.Live = offlineGate{}
+	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err == nil {
+		t.Fatal("want a retryable error")
+	}
+	if e.g.Failed(r, "256") {
+		t.Fatal("marker written")
+	}
+}
