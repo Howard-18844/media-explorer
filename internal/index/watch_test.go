@@ -275,3 +275,54 @@ func TestWatcher_NoConcurrentScansSameDir(t *testing.T) {
 		t.Fatalf("concurrency: per-key max %d, overall max %d, want 1/1", maxKey, maxAll.Load())
 	}
 }
+
+func TestWatcher_InitialScanAllNeverOverlapsEventScans(t *testing.T) {
+	e := setup(t)
+	var cur, maxAll atomic.Int32
+	enter := func() {
+		n := cur.Add(1)
+		for {
+			m := maxAll.Load()
+			if n <= m || maxAll.CompareAndSwap(m, n) {
+				break
+			}
+		}
+	}
+	wr := startWatcher(t, e, time.Hour, func(w *Watcher) {
+		w.scanDir = func(ctx context.Context, r config.Root, rel string, rec bool) error {
+			enter()
+			defer cur.Add(-1)
+			time.Sleep(20 * time.Millisecond)
+			return e.sc.ScanDir(ctx, r, rel, rec)
+		}
+		w.scanAll = func(ctx context.Context) error {
+			enter()
+			defer cur.Add(-1)
+			time.Sleep(150 * time.Millisecond)
+			return e.sc.ScanAll(ctx)
+		}
+	})
+	done := make(chan error, 3)
+	for i := 0; i < 3; i++ {
+		go func() { done <- wr.w.ScanAll(context.Background()) }()
+	}
+	for i := 0; i < 3; i++ {
+		d := filepath.Join(e.dir, "d"+string(rune('a'+i)))
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(d, "x.jpg"), []byte("x"), 0o644)
+	}
+	for i := 0; i < 3; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, 3*time.Second, "all rows", func() bool {
+		return e.count(t, `SELECT count(*) FROM files WHERE kind='image'`) == 3
+	})
+	time.Sleep(300 * time.Millisecond)
+	if m := maxAll.Load(); m != 1 {
+		t.Fatalf("overall scan concurrency %d, want 1", m)
+	}
+}

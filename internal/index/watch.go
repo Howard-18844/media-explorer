@@ -35,6 +35,7 @@ type Watcher struct {
 	// Test hooks; nil means the default.
 	add     func(path string) error
 	scanDir func(ctx context.Context, root config.Root, rel string, recursive bool) error
+	scanAll func(ctx context.Context) error
 	onReady func() // called once the startup walk is done
 
 	addFn func(string) error // resolved in Run
@@ -178,6 +179,19 @@ func (w *Watcher) Run(ctx context.Context) error {
 	return nil
 }
 
+// ScanAll runs a full scan of every root under the watcher's scan lock, so it
+// never overlaps an event-driven or periodic scan. Use it for the initial scan;
+// it may run before or concurrently with Run.
+func (w *Watcher) ScanAll(ctx context.Context) error {
+	scan := w.scanAll
+	if scan == nil {
+		scan = w.S.ScanAll
+	}
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
+	return scan(ctx)
+}
+
 func (w *Watcher) hiddenSkipped(name string) bool {
 	return !w.S.ShowHidden && strings.HasPrefix(name, ".")
 }
@@ -233,9 +247,7 @@ func (w *Watcher) rescanLoop(ctx context.Context) {
 			case <-time.After(w.Debounce):
 			}
 		}
-		w.scanMu.Lock()
-		err := w.S.ScanAll(ctx)
-		w.scanMu.Unlock()
+		err := w.ScanAll(ctx)
 		if err != nil && ctx.Err() == nil {
 			slog.Default().Warn("watch: rescan failed", "err", err)
 		}

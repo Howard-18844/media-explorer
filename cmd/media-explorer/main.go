@@ -91,15 +91,17 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	q.Start(ctx)
 
 	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden}
+	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		if err := scanner.ScanAll(ctx); err != nil && ctx.Err() == nil {
+		// Through the watcher so it holds the scan lock: the initial scan
+		// never overlaps an event-driven or periodic scan.
+		if err := watcher.ScanAll(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("initial scan failed", "err", err)
 		}
 	}()
-	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	go func() {
 		defer wg.Done()
 		if err := watcher.Run(ctx); err != nil && ctx.Err() == nil {
