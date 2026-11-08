@@ -1,3 +1,10 @@
+<script lang="ts" module>
+  export type SelectReq = { path: string | null; scrollTop?: number; seq: number }
+  // Shared by every instance, so a remounted folder view (after a search) doesn't replay the
+  // last request.
+  let selectDone = 0
+</script>
+
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import type { Entry, UserSettings } from '../lib/api'
@@ -23,7 +30,9 @@
     // Applied whenever the location changes (a library's default sort); null keeps the current sort.
     initialSort?: { sort: SortBy; order: 'asc' | 'desc' } | null
     // A request to select the entry with this path once it is listed (seq makes repeats distinct).
-    select?: { path: string; seq: number } | null
+    // scrollTop restores a remembered scroll position instead of just revealing the entry;
+    // path null only scrolls.
+    select?: SelectReq | null
     // A flat list from many folders (search results): sorted like a library, with locations shown.
     flat?: boolean
     emptyText?: string
@@ -108,19 +117,29 @@
   onDestroy(() => { hoverId = null })
 
   // Select (and scroll to) a requested entry once it is in the list.
-  let grid: { reveal: (i: number) => void } | undefined = $state()
-  let selectDone = 0
+  let grid: { reveal: (i: number) => void; getScroll: () => number; setScroll: (y: number) => void } | undefined = $state()
   $effect(() => {
-    const r = select
-    if (!r || r.seq === selectDone) return
-    const i = sorted.findIndex((e) => e.path === r.path)
-    if (i < 0) return
+    const req = select
+    if (!req || req.seq <= selectDone) return
+    const i = req.path === null ? -1 : sorted.findIndex((e) => e.path === req.path)
+    // An entry that isn't listed (hidden, filtered out) just starts the folder at the top.
+    const r: SelectReq = i < 0 && req.scrollTop === undefined ? { ...req, scrollTop: 0 } : req
     untrack(() => {
       selectDone = r.seq
-      sel = click(clear(), i, { ctrl: false, shift: false })
-      queueMicrotask(() => grid?.reveal(i))
+      sel = i >= 0 ? click(clear(), i, { ctrl: false, shift: false }) : clear()
+      // After the grid has laid out the new list.
+      requestAnimationFrame(() => {
+        if (r.scrollTop !== undefined) grid?.setScroll(r.scrollTop)
+        else if (i >= 0) grid?.reveal(i)
+      })
     })
   })
+
+  // snapshot: where this view is, so coming back can put it there again.
+  export function snapshot(): { scrollTop: number; path: string | null } {
+    const f = sel.focus ?? (sel.selected.size === 1 ? [...sel.selected][0] : null)
+    return { scrollTop: grid?.getScroll() ?? 0, path: f !== null ? (sorted[f]?.path ?? null) : null }
+  }
 
   let root: HTMLDivElement
   function focusGrid() {

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward } from '../lib/nav'
   import Home from './Home.svelte'
   import FolderPage from './FolderPage.svelte'
   import PlayerStage from './PlayerStage.svelte'
@@ -18,7 +18,7 @@
   import Libraries from './Libraries.svelte'
   import LibraryEditor from './LibraryEditor.svelte'
   import Tree from './Tree.svelte'
-  import Browser from './Browser.svelte'
+  import Browser, { type SelectReq } from './Browser.svelte'
   import SettingsDialog from './SettingsDialog.svelte'
   import Toast from './Toast.svelte'
   import PreviewPane, { invalidateMains } from './PreviewPane.svelte'
@@ -54,7 +54,24 @@
   let libView = $state<LibraryView>('items')
   let hideOffline = $state(readHideOffline())
   let volumeSignal = $state<{ root: string; seq: number } | null>(null)
-  let selectReq = $state<{ path: string; seq: number } | null>(null)
+  let selectReq = $state<SelectReq | null>(null)
+  // Where each folder view was scrolled to and which entry was picked, for coming back to it.
+  const memo = new Map<string, { scrollTop: number; path: string | null }>()
+  let browser: { snapshot: () => { scrollTop: number; path: string | null } } | undefined = $state()
+  const isBrowseLoc = (loc: string) => !isHome(loc) && !isItemPage(loc)
+  function remember() {
+    if (!searching && browser && isBrowseLoc(current)) memo.set(current, browser.snapshot())
+  }
+  // arrive: restore the view of a folder we were in before, or, coming up out of a subfolder,
+  // point at the folder we came out of. A new folder starts at the top.
+  function arrive(prev: string) {
+    if (!isBrowseLoc(current)) return
+    const seq = (selectReq?.seq ?? 0) + 1
+    const m = memo.get(current)
+    if (m) { selectReq = { ...m, seq }; return }
+    const child = childToward(current, isItemPage(prev) ? folderOf(prev) : prev)
+    selectReq = child ? { path: child, seq } : { path: null, scrollTop: 0, seq }
+  }
   const libName = $derived(libs.find((l) => l.id === libraryId(current))?.name ?? currentLib?.name ?? '')
   const libSort = $derived(isLibrary(current) && currentLib ? defaultSort(currentLib.type) : null)
   const shownEntries = $derived(visibleEntries(entries, hideOffline))
@@ -155,6 +172,13 @@
   let searchErr = $state('')
   let searchNonce = $state(0)
   const searching = $derived(searchActive(searchQ, filters))
+  // A search replaces the folder view, so save it just before that happens.
+  let wasSearching = false
+  $effect.pre(() => {
+    const s = searching
+    if (s && !wasSearching && browser && isBrowseLoc(untrack(() => current))) memo.set(untrack(() => current), browser.snapshot())
+    wasSearching = s
+  })
   const hereFolder = $derived(isHome(current) || isLibrary(current) ? '' : folderOf(current))
   let searchSeq = 0
   const runSearch = debounce(async (p: ReturnType<typeof searchParams>) => {
@@ -358,10 +382,13 @@
   // the location is now `path`; hl is a track for the folder page to point out.
   async function go(path: string, hl: string | null = null): Promise<boolean> {
     if (path === current) { highlight = hl; return true }
+    const prev = current
+    remember()
     if ((await navLoad(path)) !== 'ok') return false
     nav.go(path)
     highlight = hl
     commit()
+    arrive(prev)
     return true
   }
   // From the search results, opening something leaves the search.
@@ -371,10 +398,13 @@
   }
   async function move(target: string | null, apply: () => void) {
     if (target === null) return
+    const prev = current
+    remember()
     if ((await navLoad(target)) !== 'ok') return
     apply()
     highlight = null
     commit()
+    arrive(prev)
   }
   function commit() {
     // Going somewhere else leaves the player view (audio keeps playing in the bar).
@@ -522,7 +552,7 @@
       {:else if isItemPage(current) && folderData}
         <FolderPage data={folderData} {highlight} onPlay={playFolder} onBrowse={() => go(folderOf(current))} />
       {:else}
-        <Browser path={current} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
+        <Browser bind:this={browser} path={current} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
       {/if}

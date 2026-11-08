@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { HOME, createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf } from './nav'
+import { HOME, createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf, childToward } from './nav'
 
 describe('affectsListing', () => {
   it('matches the folder itself and its direct children only', () => {
@@ -111,5 +111,17 @@ describe('home and folder pages', () => {
   it('folder events reach the folder page', () => {
     expect(affectsListing('media/Movies/Item A', 'item:media/Movies/Item A')).toBe(true)
     expect(affectsListing('media', HOME)).toBe(false)
+  })
+})
+
+describe('childToward', () => {
+  it('points at the child on the way to a deeper path', () => {
+    expect(childToward('Demo/Movies', 'Demo/Movies/Film/Extras')).toBe('Demo/Movies/Film')
+    expect(childToward('Demo', 'Demo/Movies')).toBe('Demo/Movies')
+  })
+  it('is null when the path is not inside', () => {
+    expect(childToward('Demo/Movies', 'Demo/Music/Album')).toBeNull()
+    expect(childToward('Demo/Mov', 'Demo/Movies/Film')).toBeNull()
+    expect(childToward('', 'Demo')).toBeNull()
   })
 })

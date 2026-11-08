@@ -79,6 +79,15 @@
     }
   }
 
+  export function getScroll(): number {
+    return box?.scrollTop ?? 0
+  }
+  export function setScroll(y: number) {
+    if (!box) return
+    box.scrollTop = y
+    scrollTop = box.scrollTop
+  }
+
   export function reveal(i: number) {
     const top = Math.floor(i / layout.cols) * layout.rowH
     const bottom = top + layout.rowH

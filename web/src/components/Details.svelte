@@ -40,6 +40,8 @@
 
   let grid: Grid | undefined = $state()
   export function reveal(i: number) { grid?.reveal(i) }
+  export function getScroll(): number { return grid?.getScroll() ?? 0 }
+  export function setScroll(y: number) { grid?.setScroll(y) }
 
   function type(e: Entry): string {
     if (e.kind === 'dir') return e.item ? 'Item folder' : 'File folder'

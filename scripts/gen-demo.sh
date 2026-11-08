@@ -42,3 +42,6 @@ vid "$D/Movies/AC3 Audio Film/AC3 Audio Film.mkv" 120 120 -c:v libx264 -preset u
 img "$D/Movies/AC3 Audio Film/folder.jpg" "gradients=size=600x900:c0=0x22223b:c1=0xc9ada7:duration=1"
 vid "$D/Movies/MPEG2 Film/MPEG2 Film.mkv" 120 300 -c:v mpeg2video -q:v 4 -c:a mp2
 img "$D/Movies/MPEG2 Film/folder.jpg" "gradients=size=600x900:c0=0x2b2d42:c1=0xef233c:duration=1"
+
+# A long folder for trying scroll memory
+for n in $(seq -w 1 80); do mkdir -p "$D/Many/Folder $n"; [ -e "$D/Many/Folder $n/readme.txt" ] || echo "$n" > "$D/Many/Folder $n/readme.txt"; done

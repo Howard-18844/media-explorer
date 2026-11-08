@@ -49,6 +49,13 @@ export function createNav(start: string) {
   }
 }
 
+// childToward: the child of folder `cur` on the way to `from` (a path inside it), or null.
+// Going up from Movies/Film/Extras to Movies points at Movies/Film.
+export function childToward(cur: string, from: string): string | null {
+  if (!cur || !from.startsWith(cur + '/')) return null
+  return cur + '/' + from.slice(cur.length + 1).split('/')[0]
+}
+
 // Locations: a folder path, 'lib:<id>' (a library), 'home', or 'item:<folder path>' (a folder page).
 export const HOME = ':home' // a colon never starts a root name
 export const isHome = (loc: string) => loc === HOME
