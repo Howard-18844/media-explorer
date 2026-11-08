@@ -89,7 +89,7 @@ func transcodeArgs(abs string, t float64, o transcodeOpts) []string {
 		args = append(args, "-force_key_frames", "expr:gte(t,n_forced*2)")
 	}
 	return append(args, "-c:a", "aac", "-ac", "2", "-b:a", "192k", "-sn", "-dn",
-		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
+		"-movflags", fragMovflags, "-frag_duration", fragDuration, "-f", "mp4", "pipe:1")
 }
 
 // vaapiFilter: frames on the GPU (decoded there, or uploaded as nv12 after a

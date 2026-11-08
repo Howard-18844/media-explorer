@@ -337,6 +337,14 @@ func qualities(height int) []string {
 
 // ---- remux ----
 
+// Streams are cut into half-second fragments rather than one per keyframe:
+// the browser can only start playing once a whole fragment has arrived, and
+// a film with a 10 s keyframe interval at 15 Mb/s would need ~17 MB first.
+const (
+	fragMovflags = "empty_moov+default_base_moof"
+	fragDuration = "500000" // µs
+)
+
 // remuxArgs are ffmpeg's arguments to repackage abs (from second t) as
 // fragmented MP4 on stdout without re-encoding.
 func remuxArgs(abs string, t float64, audioOnly bool) []string {
@@ -351,7 +359,7 @@ func remuxArgs(abs string, t float64, audioOnly bool) []string {
 		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?")
 	}
 	return append(args, "-c", "copy", "-sn", "-dn",
-		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
+		"-movflags", fragMovflags, "-frag_duration", fragDuration, "-f", "mp4", "pipe:1")
 }
 
 // absPath is the symlink-resolved absolute path of row, checked to stay

@@ -45,3 +45,6 @@ img "$D/Movies/MPEG2 Film/folder.jpg" "gradients=size=600x900:c0=0x2b2d42:c1=0xe
 
 # A long folder for trying scroll memory
 for n in $(seq -w 1 80); do mkdir -p "$D/Many/Folder $n"; [ -e "$D/Many/Folder $n/readme.txt" ] || echo "$n" > "$D/Many/Folder $n/readme.txt"; done
+
+# Long keyframe interval at a film-like bitrate (10 s GOP, 15 Mb/s): seeking stress test
+vid "$D/Movies/Long GOP Film/Long GOP Film.mkv" 60 30 -c:v libx264 -preset ultrafast -b:v 15M -g 240 -pix_fmt yuv420p -c:a aac

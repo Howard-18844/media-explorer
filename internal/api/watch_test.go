@@ -687,7 +687,7 @@ func TestRemux_StreamsFFmpegOutput(t *testing.T) {
 		t.Fatalf("%d %s %s", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
 	got := string(body)
-	for _, want := range []string{"FAKE-MP4 ", "-ss 12.500 -i ", "movie.mkv", "-map 0:v:0? -map 0:a:0? -c copy", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"} {
+	for _, want := range []string{"FAKE-MP4 ", "-ss 12.500 -i ", "movie.mkv", "-map 0:v:0? -map 0:a:0? -c copy", "-movflags empty_moov+default_base_moof -frag_duration 500000", "pipe:1"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("args %q lack %q", got, want)
 		}
