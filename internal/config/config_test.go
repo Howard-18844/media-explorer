@@ -15,12 +15,24 @@ func TestLoad_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Port != 8750 || c.DataDir != "/data" || c.ThumbWorkers != 2 ||
-		c.RescanInterval != time.Hour || c.ShowHidden {
+	if c.Port != 8750 || c.DataDir != "/data" || c.ThumbWorkers != 2 || c.BackgroundWorkers != 1 ||
+		c.RescanInterval != 6*time.Hour || c.ShowHidden {
 		t.Fatalf("bad defaults: %+v", c)
 	}
 	if len(c.Roots) != 1 || c.Roots[0] != (Root{Name: "media", Path: "/media"}) {
 		t.Fatalf("bad roots: %+v", c.Roots)
+	}
+}
+
+func TestLoad_BackgroundWorkers(t *testing.T) {
+	c, err := Load(env(map[string]string{"ME_BACKGROUND_WORKERS": "2"}))
+	if err != nil || c.BackgroundWorkers != 2 {
+		t.Fatalf("got %d, %v", c.BackgroundWorkers, err)
+	}
+	for _, bad := range []string{"0", "-1", "x"} {
+		if _, err := Load(env(map[string]string{"ME_BACKGROUND_WORKERS": bad})); err == nil {
+			t.Errorf("ME_BACKGROUND_WORKERS=%q: want error", bad)
+		}
 	}
 }
 

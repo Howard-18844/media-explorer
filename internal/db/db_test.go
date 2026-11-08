@@ -163,13 +163,13 @@ func userVersion(t *testing.T, d *sql.DB) int {
 	return v
 }
 
-func TestMigrate_FreshIsV2(t *testing.T) {
+func TestMigrate_FreshIsLatest(t *testing.T) {
 	d, err := Open(filepath.Join(t.TempDir(), "me.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if v := userVersion(t, d); v != 2 {
+	if v := userVersion(t, d); v != schemaVersion {
 		t.Fatalf("user_version = %d", v)
 	}
 	tables := []string{"files", "item_folders", "jobs", "users", "sessions", "user_settings", "volumes", "libraries", "library_folders"}
@@ -206,7 +206,7 @@ func TestMigrate_V1Upgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if v := userVersion(t, d); v != 2 {
+	if v := userVersion(t, d); v != schemaVersion {
 		t.Fatalf("user_version = %d", v)
 	}
 	var added int64
@@ -272,8 +272,67 @@ func TestMigrate_Idempotent(t *testing.T) {
 	defer d.Close()
 	var n int
 	d.QueryRow("SELECT count(*) FROM libraries").Scan(&n)
-	if v := userVersion(t, d); v != 2 || n != 1 {
+	if v := userVersion(t, d); v != schemaVersion || n != 1 {
 		t.Fatalf("version=%d libraries=%d", v, n)
+	}
+}
+
+// v3 drops queued background jobs for large thumbnails and hover sprites,
+// which are now made only on demand; everything else in the queue stays.
+func TestMigrate_V3DropsQueuedBackgroundLargeThumbs(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "me.db")
+	raw, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range steps[:2] {
+		if _, err := raw.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := raw.Exec("PRAGMA user_version = 2"); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		kind, arg, state string
+		prio, target     int
+	}{
+		{"thumb", "512", "queued", 10, 1},     // dropped
+		{"thumb", "sprite", "queued", 10, 2},  // dropped
+		{"thumb", "art512", "queued", 10, 3},  // dropped
+		{"thumb", "256", "queued", 10, 4},     // kept: small tile
+		{"thumb", "512", "queued", 100, 5},    // kept: someone is looking at it
+		{"thumb", "sprite", "running", 10, 6}, // kept: already running
+		{"probe", "", "queued", 10, 7},        // kept: not a thumbnail
+	}
+	for _, r := range rows {
+		if _, err := raw.Exec(`INSERT INTO jobs(kind,target_id,arg,priority,state,created_at) VALUES(?,?,?,?,?,0)`,
+			r.kind, r.target, r.arg, r.prio, r.state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw.Close()
+
+	d, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	got, err := d.Query(`SELECT target_id FROM jobs ORDER BY target_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Close()
+	var ids []int
+	for got.Next() {
+		var id int
+		if err := got.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if fmt.Sprint(ids) != "[4 5 6 7]" {
+		t.Fatalf("remaining jobs %v, want [4 5 6 7]", ids)
 	}
 }
 

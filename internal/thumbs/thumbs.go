@@ -374,15 +374,26 @@ func EnqueueFor(q *jobs.Queue, f index.FileRow, prio int) error {
 	if f.Broken != "" || f.IsDir {
 		return nil
 	}
+	if prio <= jobs.PrioBackground {
+		// Background pre-generation over whole drives makes only the small
+		// tile. Larger sizes and hover sprites are made on demand, when a
+		// page asks for them, so idle indexing stays cheap.
+		switch {
+		case f.Kind == media.KindImage, f.Kind == media.KindVideo:
+			return q.Enqueue(jobKind, f.ID, string(V256), prio)
+		case f.Kind == media.KindAudio && f.HasEmbeddedArt:
+			return q.Enqueue(jobKind, f.ID, string(Art256), prio)
+		}
+		return nil
+	}
 	var vs []Variant
 	switch f.Kind {
 	case media.KindImage:
 		vs = []Variant{V256, V512}
 	case media.KindVideo:
+		// No hover sprite here: it is 10 seeks into the video, so it is
+		// made only when someone actually hovers the tile.
 		vs = []Variant{V256, V512}
-		if !isCover(f.Name) {
-			vs = append(vs, Sprite)
-		}
 	case media.KindAudio:
 		if f.HasEmbeddedArt {
 			vs = []Variant{Art256, Art512}

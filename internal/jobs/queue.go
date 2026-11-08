@@ -74,6 +74,11 @@ type Queue struct {
 	// Log receives operational errors. Defaults to slog.Default().
 	Log *slog.Logger
 
+	// BackgroundLimit caps how many background-priority jobs (priority <=
+	// PrioBackground) run at once, so the rest of the workers stay free for
+	// what the user is looking at. 0 means no cap. Set before Start.
+	BackgroundLimit int
+
 	db      dbx
 	workers int
 	notify  chan struct{}
@@ -202,6 +207,17 @@ func (q *Queue) claim() (Job, bool, error) {
 			args = append(args, id)
 		}
 		excl = " AND id NOT IN (" + strings.Join(ph, ",") + ")"
+	}
+	if q.BackgroundLimit > 0 {
+		var running int
+		if err := q.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE state='running' AND priority<=?`,
+			PrioBackground).Scan(&running); err != nil {
+			return Job{}, false, err
+		}
+		if running >= q.BackgroundLimit {
+			excl += " AND priority > ?"
+			args = append(args, PrioBackground)
+		}
 	}
 	var j Job
 	err := q.db.QueryRow(`UPDATE jobs SET state='running', attempts=attempts+1

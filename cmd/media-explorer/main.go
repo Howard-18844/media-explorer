@@ -94,6 +94,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	gen := &thumbs.Gen{CacheDir: cacheDir, R: runner, Store: store, Roots: roots, VAAPI: vaapi, Bus: bus, Live: monitor}
 
 	q := jobs.New(database, cfg.ThumbWorkers)
+	q.BackgroundLimit = cfg.BackgroundWorkers
 	registerJobs(q, store, roots, runner, gen, bus)
 	q.Start(ctx)
 

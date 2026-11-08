@@ -63,6 +63,22 @@ sudo sysctl --system   # or: sudo sysctl fs.inotify.max_user_watches=524288
 
 Unplugged drives keep their library entries: items show greyed as offline and come back when the drive is reconnected. A missing drive is never treated as deleted files.
 
+## CPU use
+
+After first start the app works through every drive in the background: it reads each video's details and makes a small thumbnail. That uses one CPU core at low priority (nice 10, so Jellyfin and other services win) until it has seen everything; larger thumbnails and hover previews are made only for folders you open. Tune it in `.env`, then `docker compose up -d`:
+
+- `BACKGROUND_WORKERS=1` — background jobs at once (raise to finish the first pass sooner).
+- `THUMB_WORKERS=2` — all jobs at once, including what you are looking at.
+- `RESCAN_INTERVAL=6h` — full safety-net rescan of all drives.
+
+To hard-cap the app's CPU, create `docker-compose.override.yml` next to the compose file (git ignores it):
+
+```yaml
+services:
+  app:
+    cpus: "1.5"
+```
+
 ## Ports
 
 Only 8750 (TCP) is used. It never uses 8096, 8920, 7359 or 1900.

@@ -390,10 +390,12 @@ func TestEnqueueFor_Variants(t *testing.T) {
 		f    index.FileRow
 		want []string
 	}{
-		{"image", row("a.jpg", media.KindImage), []string{"256", "512"}},
-		{"video", row("v.mp4", media.KindVideo), []string{"256", "512", "sprite"}},
-		{"cover", row("Movie/Cover.mp4", media.KindVideo), []string{"256", "512"}},
-		{"audio art", art, []string{"art256", "art512"}},
+		// Background pre-generation makes only the small tile; larger sizes
+		// and hover sprites are made on demand when a page asks for them.
+		{"image", row("a.jpg", media.KindImage), []string{"256"}},
+		{"video", row("v.mp4", media.KindVideo), []string{"256"}},
+		{"cover", row("Movie/Cover.mp4", media.KindVideo), []string{"256"}},
+		{"audio art", art, []string{"art256"}},
 		{"audio no art", row("s.mp3", media.KindAudio), nil},
 		{"broken", broken, nil},
 		{"other", row("x.txt", media.KindOther), nil},
@@ -414,14 +416,14 @@ func TestEnqueueFor_InheritsPriority(t *testing.T) {
 	if err := EnqueueFor(q, row("v.mp4", media.KindVideo), jobs.PrioVisible); err != nil {
 		t.Fatal(err)
 	}
-	if g := got(jobs.PrioVisible); !slices.Equal(g, []string{"256", "512", "sprite"}) {
+	if g := got(jobs.PrioVisible); !slices.Equal(g, []string{"256", "512"}) {
 		t.Fatalf("got %v", g)
 	}
 	q2, got2 := queueEnv(t)
 	if err := EnqueueFor(q2, row("a.jpg", media.KindImage), 1); err != nil {
 		t.Fatal(err)
 	}
-	if g := got2(jobs.PrioBackground); len(g) != 2 {
+	if g := got2(jobs.PrioBackground); len(g) != 1 {
 		t.Fatalf("got %v", g)
 	}
 }

@@ -192,6 +192,51 @@ func TestRestart_RequeuesRunning(t *testing.T) {
 	}
 }
 
+// With BackgroundLimit 1, background jobs never run two at once, but a
+// visible job still gets the free worker while a background job is running.
+func TestBackgroundLimit_LeavesWorkerForVisible(t *testing.T) {
+	q, _ := newQ(t, 2)
+	q.BackgroundLimit = 1
+	var bgCur, bgMax atomic.Int32
+	visibleRan := make(chan struct{})
+	release := make(chan struct{})
+	q.Handle("bg", func(ctx context.Context, j Job) error {
+		c := bgCur.Add(1)
+		for {
+			m := bgMax.Load()
+			if c <= m || bgMax.CompareAndSwap(m, c) {
+				break
+			}
+		}
+		if j.TargetID == 0 {
+			<-release // hold the first background job until the visible one ran
+		}
+		time.Sleep(10 * time.Millisecond)
+		bgCur.Add(-1)
+		return nil
+	})
+	q.Handle("vis", func(ctx context.Context, j Job) error {
+		close(visibleRan)
+		return nil
+	})
+	for i := int64(0); i < 4; i++ {
+		q.Enqueue("bg", i, "", PrioBackground)
+	}
+	start(t, q)
+	time.Sleep(50 * time.Millisecond) // first bg job is running and blocked
+	q.Enqueue("vis", 1, "", PrioVisible)
+	select {
+	case <-visibleRan:
+	case <-time.After(5 * time.Second):
+		t.Fatal("visible job did not run while a background job was running")
+	}
+	close(release)
+	waitDone(t, q)
+	if bgMax.Load() != 1 {
+		t.Fatalf("max concurrent background jobs %d, want 1", bgMax.Load())
+	}
+}
+
 func TestWorkers_Bounded(t *testing.T) {
 	q, _ := newQ(t, 2)
 	var cur, max atomic.Int32

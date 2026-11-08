@@ -17,7 +17,9 @@ services:
       ME_PORT: "8750"
       ME_MEDIA_ROOTS: media=/media,drives=/drives
       ME_REMOVABLE_ROOTS: drives
-      ME_THUMB_WORKERS: "2"
+      ME_THUMB_WORKERS: "${THUMB_WORKERS:-2}"
+      ME_BACKGROUND_WORKERS: "${BACKGROUND_WORKERS:-1}"
+      ME_RESCAN_INTERVAL: "${RESCAN_INTERVAL:-6h}"
     restart: unless-stopped
 
   # Phase 4 placeholder

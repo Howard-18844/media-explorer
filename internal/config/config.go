@@ -15,13 +15,16 @@ type Root struct {
 }
 
 type Config struct {
-	Port           int
-	DataDir        string
-	Roots          []Root
-	ThumbWorkers   int
-	RescanInterval time.Duration
-	ShowHidden     bool
-	VolumeCheck    string // "mount" | "exists"
+	Port         int
+	DataDir      string
+	Roots        []Root
+	ThumbWorkers int
+	// BackgroundWorkers caps how many of the ThumbWorkers may run
+	// background (whole-library) jobs at once.
+	BackgroundWorkers int
+	RescanInterval    time.Duration
+	ShowHidden        bool
+	VolumeCheck       string // "mount" | "exists"
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -47,7 +50,12 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.ThumbWorkers, err = strconv.Atoi(get("ME_THUMB_WORKERS", "2")); err != nil || c.ThumbWorkers < 1 {
 		return Config{}, fmt.Errorf("ME_THUMB_WORKERS: must be a positive integer")
 	}
-	if c.RescanInterval, err = time.ParseDuration(get("ME_RESCAN_INTERVAL", "1h")); err != nil {
+	if c.BackgroundWorkers, err = strconv.Atoi(get("ME_BACKGROUND_WORKERS", "1")); err != nil || c.BackgroundWorkers < 1 {
+		return Config{}, fmt.Errorf("ME_BACKGROUND_WORKERS: must be a positive integer")
+	}
+	// The watcher catches changes as they happen; the full rescan is only a
+	// safety net, and walking several large drives is not free.
+	if c.RescanInterval, err = time.ParseDuration(get("ME_RESCAN_INTERVAL", "6h")); err != nil {
 		return Config{}, fmt.Errorf("ME_RESCAN_INTERVAL: %w", err)
 	}
 	if c.ShowHidden, err = strconv.ParseBool(get("ME_SHOW_HIDDEN", "false")); err != nil {
