@@ -394,3 +394,47 @@ func TestPassword_RunesAndBytes(t *testing.T) {
 		t.Fatalf("72 bytes: %v", err)
 	}
 }
+
+func TestLogin_SuccessesDoNotBurnIPSlots(t *testing.T) {
+	s, _, _ := newSvc(t)
+	setup(t, s)
+	for i := 0; i < 10; i++ {
+		if _, _, _, err := s.Login("admin", "password123", "5.5.5.5"); err != nil {
+			t.Fatalf("login %d: %v", i, err)
+		}
+	}
+}
+
+func TestLogin_SuccessReleasesOnlyItsOwnIPSlot(t *testing.T) {
+	s, _, _ := newSvc(t)
+	setup(t, s)
+	const ip = "4.4.4.4"
+	for i := 0; i < 4; i++ {
+		if _, _, _, err := s.Login("admin", "badbadbad", ip); !errors.Is(err, ErrBadCredentials) {
+			t.Fatalf("failure %d: %v", i, err)
+		}
+	}
+	if _, _, _, err := s.Login("admin", "password123", ip); err != nil {
+		t.Fatalf("success: %v", err)
+	}
+	if _, _, _, err := s.Login("admin", "badbadbad", ip); !errors.Is(err, ErrBadCredentials) {
+		t.Fatalf("5th failure: %v", err)
+	}
+	if _, _, _, err := s.Login("admin", "password123", ip); !errors.Is(err, ErrThrottled) {
+		t.Fatalf("want throttled, got %v", err)
+	}
+}
+
+func TestLogin_DBErrorDoesNotBurnSlot(t *testing.T) {
+	s, _, d := newSvc(t)
+	setup(t, s)
+	d.Close()
+	if _, _, _, err := s.Login("admin", "password123", "3.3.3.3"); err == nil || errors.Is(err, ErrBadCredentials) {
+		t.Fatalf("want db error, got %v", err)
+	}
+	s.thMu.Lock()
+	defer s.thMu.Unlock()
+	if n := len(s.failures); n != 0 {
+		t.Fatalf("db error left %d throttle keys: %v", n, s.failures)
+	}
+}

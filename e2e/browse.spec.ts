@@ -10,8 +10,9 @@ const creds: { username: string; password: string } = JSON.parse(
 const here = dirname(fileURLToPath(import.meta.url))
 const statePath = join(here, '.auth', 'state.json')
 
-// The server throttles login attempts per IP (successes included), so only the
-// "setup then login" test signs in through the UI; the rest reuse its session cookies.
+// Only the "setup then login" test signs in through the UI; the rest reuse its
+// session cookies, which keeps the suite fast and independent of the login form.
+// (Successful logins no longer count against the per-IP throttle.)
 async function login(page: Page) {
   const state = JSON.parse(readFileSync(statePath, 'utf8'))
   await page.context().addCookies(state.cookies)

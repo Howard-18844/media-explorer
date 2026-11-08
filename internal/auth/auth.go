@@ -191,7 +191,7 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 	name, nerr := normUsername(username)
 	if nerr != nil {
 		// Invalid username: never becomes a map key; counts against the ip only.
-		if s.reserve("", ikey) {
+		if _, throttled := s.reserve("", ikey); throttled {
 			return "", "", User{}, ErrThrottled
 		}
 		bcrypt.CompareHashAndPassword(s.getDummy(), []byte(password))
@@ -201,9 +201,15 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 	sum := sha256.Sum256([]byte(username))
 	ukey := "u:" + hex.EncodeToString(sum[:])
 	// Reserve the attempt atomically BEFORE the slow bcrypt compare so a
-	// parallel burst cannot exceed the limit.
-	if s.reserve(ukey, ikey) {
+	// parallel burst cannot exceed the limit. Only credential failures keep
+	// the reservation: a success or a server-side error gives it back.
+	at, throttled := s.reserve(ukey, ikey)
+	if throttled {
 		return "", "", User{}, ErrThrottled
+	}
+	giveBack := func() {
+		s.release(ikey, at)
+		s.release(ukey, at)
 	}
 
 	var (
@@ -218,6 +224,7 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 		bcrypt.CompareHashAndPassword(s.getDummy(), []byte(password))
 		return "", "", User{}, ErrBadCredentials
 	case qerr != nil:
+		giveBack()
 		return "", "", User{}, qerr
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
@@ -226,6 +233,7 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 
 	token, csrf, err = newPair()
 	if err != nil {
+		giveBack()
 		return "", "", User{}, err
 	}
 	now := s.now()
@@ -233,9 +241,11 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 	s.DB.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix())
 	if _, err = s.DB.Exec(`INSERT INTO sessions(token_hash, user_id, csrf, expires_at) VALUES(?,?,?,?)`,
 		hashToken(token), id, csrf, now.Add(SessionLifetime).Unix()); err != nil {
+		giveBack()
 		return "", "", User{}, err
 	}
 	s.clearFailures(ukey)
+	s.release(ikey, at)
 	return token, csrf, User{ID: id, Username: username, IsAdmin: isAdmin != 0}, nil
 }
 
@@ -257,10 +267,11 @@ func (s *Service) pruned(key string, now time.Time) []time.Time {
 }
 
 // reserve atomically checks the limit and, if not exceeded, records an attempt
-// against both keys. It returns true when the caller is throttled. An empty
-// ukey is skipped. New username keys are refused once the map is at its hard
-// cap (ip keys are always tracked).
-func (s *Service) reserve(ukey, ikey string) (throttled bool) {
+// against both keys at the returned timestamp. throttled is true when the
+// caller is over the limit (nothing is recorded then). An empty ukey is
+// skipped. New username keys are refused once the map is at its hard cap (ip
+// keys are always tracked).
+func (s *Service) reserve(ukey, ikey string) (at time.Time, throttled bool) {
 	s.thMu.Lock()
 	defer s.thMu.Unlock()
 	if s.failures == nil {
@@ -273,10 +284,10 @@ func (s *Service) reserve(ukey, ikey string) (throttled bool) {
 		}
 	}
 	if len(s.pruned(ikey, now)) >= throttleMax {
-		return true
+		return time.Time{}, true
 	}
 	if ukey != "" && len(s.pruned(ukey, now)) >= throttleMax {
-		return true
+		return time.Time{}, true
 	}
 	s.failures[ikey] = append(s.failures[ikey], now)
 	if ukey != "" {
@@ -285,7 +296,30 @@ func (s *Service) reserve(ukey, ikey string) (throttled bool) {
 			s.failures[ukey] = append(s.failures[ukey], now)
 		}
 	}
-	return false
+	return now, false
+}
+
+// release removes exactly one attempt recorded at `at` under key (the one a
+// reserve call returned), leaving every other attempt in place. A missing key
+// or entry is a no-op.
+func (s *Service) release(key string, at time.Time) {
+	if key == "" {
+		return
+	}
+	s.thMu.Lock()
+	defer s.thMu.Unlock()
+	list := s.failures[key]
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i].Equal(at) {
+			list = append(list[:i:i], list[i+1:]...)
+			if len(list) == 0 {
+				delete(s.failures, key)
+			} else {
+				s.failures[key] = list
+			}
+			return
+		}
+	}
 }
 
 func (s *Service) clearFailures(key string) {
