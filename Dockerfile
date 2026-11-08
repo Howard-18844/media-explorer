@@ -32,5 +32,5 @@ COPY --from=build /out/media-explorer /usr/local/bin/media-explorer
 ENV ME_DATA_DIR=/data ME_MEDIA_ROOTS=/media
 USER me
 EXPOSE 8750
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD curl -fsS http://127.0.0.1:8750/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD curl -fsS "http://127.0.0.1:${ME_PORT:-8750}/api/health" || exit 1
 ENTRYPOINT ["tini","--","/usr/local/bin/media-explorer"]
