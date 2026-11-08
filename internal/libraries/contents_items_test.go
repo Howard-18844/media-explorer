@@ -66,11 +66,23 @@ func TestContents_MixedIncludesAnyMainKind(t *testing.T) {
 func TestContents_LibraryFolderIsItem(t *testing.T) {
 	s := indexedStore(t, "Lib/Film/video.mp4", "Lib/Film/cover.mp4", "Lib/Film/extra.mp4",
 		"Lib/Film/Sub/plain.mp4")
-	// The folder itself is an item, so its own files are not loose; a plain
-	// subdirectory's files still are.
-	eq(t, itemNames(t, s, TypeMovies, "Lib/Film"), "media/Lib/Film/Sub/plain.mp4")
+	// The folder itself is an item, so nothing inside it is loose, not even
+	// the files of a plain subdirectory.
+	eq(t, itemNames(t, s, TypeMovies, "Lib/Film"))
 	// The same files seen from the parent folder: Film is one item.
-	eq(t, itemNames(t, s, TypeMovies, "Lib"), "media/Lib/Film", "media/Lib/Film/Sub/plain.mp4")
+	eq(t, itemNames(t, s, TypeMovies, "Lib"), "media/Lib/Film")
+}
+
+func TestContents_PlainDirsInsideItemsAreNotLoose(t *testing.T) {
+	s := indexedStore(t,
+		"Lib/Movie (2020)/movie.mkv", "Lib/Movie (2020)/cover.jpg",
+		"Lib/Movie (2020)/Extras/featurette.mkv", "Lib/Movie (2020)/Extras/Deep/b.mkv",
+		"Lib/Movie (2020)/Extras/Bonus/bonus.mkv", "Lib/Movie (2020)/Extras/Bonus/cover.jpg",
+		"Lib/Plain/loose.mkv")
+	// Extras (and below) belong to the item; a nested item is still listed;
+	// a plain folder outside any item keeps its loose files.
+	eq(t, itemNames(t, s, TypeMovies, "Lib"), "media/Lib/Movie (2020)",
+		"media/Lib/Movie (2020)/Extras/Bonus", "media/Lib/Plain/loose.mkv")
 }
 
 func TestContents_LooseFilesInNonItemSubdir(t *testing.T) {

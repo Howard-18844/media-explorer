@@ -214,11 +214,12 @@ func (s Store) itemRows(ctx context.Context, f Folder, t Type) ([]index.FileRow,
 
 	// Every directory in the subtree. Those with an item_folders row are
 	// items, classified by the kind of their first main file (joined in the
-	// same query); the rest hold loose files.
+	// same query); the rest hold loose files unless they sit inside an item.
 	var out []index.FileRow
 	// Nested item dirs are listed as items too: every item folder under the
 	// library folder counts.
-	plain := []string{f.Rel} // parents of loose files: the folder itself and non-item dirs
+	var dirs []string          // non-item dirs
+	items := map[string]bool{} // every item dir, whatever its kind
 	var isItem bool
 	var mainKind sql.NullString
 	err := s.query(ctx, itemDirsSQL(where), args,
@@ -226,14 +227,25 @@ func (s Store) itemRows(ctx context.Context, f Folder, t Type) ([]index.FileRow,
 		func(r index.FileRow) error {
 			switch {
 			case !isItem:
-				plain = append(plain, r.Rel)
-			case t == TypeMixed || want[mainKind.String]:
-				out = append(out, r)
+				dirs = append(dirs, r.Rel)
+			default:
+				items[r.Rel] = true
+				if t == TypeMixed || want[mainKind.String] {
+					out = append(out, r)
+				}
 			}
 			return nil
 		})
 	if err != nil {
 		return nil, err
+	}
+	// Parents of loose files: the folder itself and the non-item dirs that
+	// are not inside an item folder (an item's Extras/ belongs to it).
+	plain := []string{f.Rel}
+	for _, d := range dirs {
+		if !insideItem(d, f.Rel, items) {
+			plain = append(plain, d)
+		}
 	}
 	if f.Rel != "" {
 		var n int
@@ -243,7 +255,7 @@ func (s Store) itemRows(ctx context.Context, f Folder, t Type) ([]index.FileRow,
 			return nil, err
 		}
 		if n > 0 {
-			plain = plain[1:] // the folder itself is an item, so its files are not loose
+			plain = nil // the folder itself is an item, so nothing in it is loose
 		}
 	}
 
@@ -264,4 +276,18 @@ func (s Store) itemRows(ctx context.Context, f Folder, t Type) ([]index.FileRow,
 		}
 	}
 	return out, nil
+}
+
+// insideItem reports whether an ancestor of rel below top is an item folder.
+func insideItem(rel, top string, items map[string]bool) bool {
+	for {
+		i := strings.LastIndexByte(rel, '/')
+		if i < 0 || (top != "" && i <= len(top)) {
+			return false
+		}
+		rel = rel[:i]
+		if items[rel] {
+			return true
+		}
+	}
 }
