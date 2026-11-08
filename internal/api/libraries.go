@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -73,29 +72,6 @@ func writeLibErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// folderState mirrors libraries.Contents' per-folder state: "missing" when the
-// root is unknown or the folder is not an indexed directory, "offline" when
-// its volume is offline, else "ok".
-func (s *server) folderState(f libraries.Folder) (string, error) {
-	root, ok := s.rootByName(f.Root)
-	if !ok {
-		return "missing", nil
-	}
-	if f.Rel != "" {
-		row, err := s.Store.Lookup(f.Root, f.Rel)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && !row.IsDir) {
-			return "missing", nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	if !s.online(f.Root, volumes.VolumeOf(root, f.Rel)) {
-		return "offline", nil
-	}
-	return "ok", nil
-}
-
 func libJSON(l libraries.Library, states []libraries.FolderState) libraryJSON {
 	return libraryJSON{ID: l.ID, Name: l.Name, Type: l.Type, Icon: l.Icon, Folders: foldersJSON(states)}
 }
@@ -112,7 +88,7 @@ func foldersJSON(states []libraries.FolderState) []libFolderJSON {
 func (s *server) withStates(l libraries.Library) (libraryJSON, error) {
 	states := make([]libraries.FolderState, 0, len(l.Folders))
 	for _, f := range l.Folders {
-		st, err := s.folderState(f)
+		st, err := s.Libs.FolderState(f, s.online)
 		if err != nil {
 			return libraryJSON{}, err
 		}
@@ -180,10 +156,12 @@ func (s *server) listLibraries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// saved answers a create or update with the stored library and announces it.
+// saved announces a create or update and answers with the stored library.
+// Folder states are read before the event goes out; the event is sent even
+// if that read fails, since the change itself is stored.
 func (s *server) saved(w http.ResponseWriter, code int, l libraries.Library) {
-	s.publishLibrary(l.ID)
 	j, err := s.withStates(l)
+	s.publishLibrary(l.ID)
 	if err != nil {
 		writeLibErr(w, err)
 		return
@@ -298,11 +276,7 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 		writeLibErr(w, err)
 		return
 	}
-	if err := s.sortListing(rows, sortKey, order == "desc", false); err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	entries, err := buildEntries(s.Deps, rows)
+	entries, err := buildEntries(s.Deps, rows, sortSpec{Key: sortKey, Desc: order == "desc"})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

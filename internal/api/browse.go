@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/config"
@@ -109,7 +110,7 @@ func (s *server) tree(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n.Path = join(root.Name, crel)
-		if root.Removable && rel == "" {
+		if root.Removable && rel == "" && !strings.HasPrefix(n.Name, ".") { // hidden folders are not volumes
 			on := s.online(root.Name, n.Name)
 			n.Drive, n.Online = true, &on
 		}
@@ -208,11 +209,7 @@ func (s *server) ls(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if err := s.sortListing(rows, sortKey, order == "desc", true); err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	entries, err := buildEntries(s.Deps, rows)
+	entries, err := buildEntries(s.Deps, rows, sortSpec{Key: sortKey, Desc: order == "desc", DirsFirst: true})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

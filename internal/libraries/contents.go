@@ -69,7 +69,10 @@ func kindList(kinds []media.Kind) (string, []any) {
 	return strings.Join(ph, ","), args
 }
 
-func (s Store) folderState(f Folder, online func(root, vol string) bool) (string, error) {
+// FolderState is f's availability: "missing" when its root is not configured
+// or it is not an indexed folder, "offline" when online (non-nil) reports its
+// volume offline, else "ok".
+func (s Store) FolderState(f Folder, online func(root, vol string) bool) (string, error) {
 	var root config.Root
 	found := false
 	for _, r := range s.Roots.List() {
@@ -106,7 +109,7 @@ func (s Store) Contents(ctx context.Context, lib Library, v View, online func(ro
 	}
 	states := make([]FolderState, 0, len(lib.Folders))
 	for _, f := range lib.Folders {
-		st, err := s.folderState(f, online)
+		st, err := s.FolderState(f, online)
 		if err != nil {
 			return nil, nil, err
 		}

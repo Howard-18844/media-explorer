@@ -197,9 +197,13 @@ func (s *server) serveVariant(w http.ResponseWriter, r *http.Request, f index.Fi
 		writeErr(w, http.StatusNotFound, "thumbnail unavailable")
 		return
 	}
-	if err := s.enqueueVariant(f, v); err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
+	// A file on an offline volume cannot be read, so nothing is queued; the
+	// client gets the usual pending answer and reloads when the drive returns.
+	if _, off := s.offlineVolume(f.Root, f.Rel); !off {
+		if err := s.enqueueVariant(f, v); err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusAccepted, map[string]bool{"pending": true})

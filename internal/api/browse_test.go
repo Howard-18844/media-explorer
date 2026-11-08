@@ -31,7 +31,7 @@ import (
 )
 
 type env struct {
-	t      *testing.T
+	t      testing.TB
 	db     *sql.DB
 	srv    *httptest.Server
 	gen    *thumbs.Gen
@@ -46,9 +46,9 @@ type env struct {
 func newEnv(t *testing.T) *env { return newEnvWith(t, false, nil) }
 
 // newDrivesEnv adds the removable root "drives" and the volume source vols.
-func newDrivesEnv(t *testing.T, vols VolumeSource) *env { return newEnvWith(t, true, vols) }
+func newDrivesEnv(t testing.TB, vols VolumeSource) *env { return newEnvWith(t, true, vols) }
 
-func newEnvWith(t *testing.T, drives bool, vols VolumeSource) *env {
+func newEnvWith(t testing.TB, drives bool, vols VolumeSource) *env {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "me.db"))
 	if err != nil {
@@ -131,7 +131,7 @@ func (e *env) item(dir, folder, cv, ci int64, mains ...int64) {
 }
 
 type client struct {
-	t    *testing.T
+	t    testing.TB
 	base string
 	hc   *http.Client
 	csrf string
@@ -641,6 +641,7 @@ func TestTree_DriveNodes(t *testing.T) {
 	e := newDrivesEnv(t, fakeVols{off: map[string]bool{"drives/USB1": true}})
 	e.addIn("drives", "USB1", "dir", 0, 1, false, "")
 	e.addIn("drives", "USB2", "dir", 0, 1, false, "")
+	e.addIn("drives", ".snapshots", "dir", 0, 1, false, "") // indexed with ShowHidden
 	e.add("Movies", "dir", 0, 1, false, "")
 	c := e.login()
 	var out []struct {
@@ -648,9 +649,13 @@ func TestTree_DriveNodes(t *testing.T) {
 		Drive  bool
 		Online *bool
 	}
-	if code := c.json("GET", "/api/tree?path=drives", "", &out); code != 200 || len(out) != 2 {
+	if code := c.json("GET", "/api/tree?path=drives", "", &out); code != 200 || len(out) != 3 {
 		t.Fatalf("%d %+v", code, out)
 	}
+	if hidden := out[0]; hidden.Name != ".snapshots" || hidden.Drive || hidden.Online != nil {
+		t.Fatalf("hidden folder: %+v", hidden)
+	}
+	out = out[1:]
 	if !out[0].Drive || out[0].Online == nil || *out[0].Online || !out[1].Drive || out[1].Online == nil || !*out[1].Online {
 		t.Fatalf("%+v", out)
 	}

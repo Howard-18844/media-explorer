@@ -3,7 +3,11 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"maps"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/index"
@@ -81,52 +85,99 @@ func (d *Deps) eachRow(q string, ids []int64, each func(*sql.Rows) error, args .
 	return rows.Err()
 }
 
-// fileRowsByID loads the rows of ids.
-func (d *Deps) fileRowsByID(ids []int64) (map[int64]index.FileRow, error) {
-	out := make(map[int64]index.FileRow, len(ids))
-	err := d.eachRow(`SELECT id, root, rel, parent_rel, name, is_dir, kind, size, mtime,
-		width, height, duration_ms, has_embedded_art, broken,
-		(probed_mtime IS NOT NULL AND probed_mtime = mtime), added_at
-		FROM files WHERE id IN `+idSet, ids, func(rows *sql.Rows) error {
-		var f index.FileRow
-		var kind string
-		var w, h, dur sql.NullInt64
-		var broken sql.NullString
-		if err := rows.Scan(&f.ID, &f.Root, &f.Rel, &f.ParentRel, &f.Name, &f.IsDir, &kind, &f.Size, &f.MTime,
-			&w, &h, &dur, &f.HasEmbeddedArt, &broken, &f.Probed, &f.AddedAt); err != nil {
-			return err
-		}
-		f.Kind, f.Broken = media.Kind(kind), broken.String
-		f.Width, f.Height, f.DurationMs = int(w.Int64), int(h.Int64), dur.Int64
-		out[f.ID] = f
-		return nil
-	})
-	return out, err
+// sortSpec is how a listing is ordered.
+type sortSpec struct {
+	Key       string
+	Desc      bool
+	DirsFirst bool
 }
 
-// itemsByDir loads the item_folders rows of the given directories.
-func (d *Deps) itemsByDir(dirIDs []int64) (map[int64]media.Item, error) {
-	out := map[int64]media.Item{}
-	err := d.eachRow(`SELECT dir_id, folder_img_id, cover_video_id, cover_image_id, main_ids
-		FROM item_folders WHERE dir_id IN `+idSet, dirIDs, func(rows *sql.Rows) error {
-		var dir int64
-		var fi, cv, ci sql.NullInt64
-		var mains string
-		if err := rows.Scan(&dir, &fi, &cv, &ci, &mains); err != nil {
+// listing is what the entries of a set of rows need beyond the rows: item
+// folders, the file rows their tile, hover image and first main file come
+// from, and mosaics of plain directories.
+type listing struct {
+	items map[int64]media.Item
+	refs  map[int64]index.FileRow
+	mos   map[int64][]int64
+}
+
+// itemQuery loads item folders with, in the same row, the few columns their
+// entries need of: the file the tile comes from (TileSource's order), the
+// hover image when there is no cover video, and the first main file. Each
+// column costs, so only those are read; reference files are inside the item
+// folder, so they share its root.
+const itemQuery = `SELECT i.dir_id, i.folder_img_id, i.cover_video_id, i.cover_image_id, i.main_ids,
+	t.id, t.rel, t.kind, t.size, t.mtime, t.has_embedded_art, t.broken, (t.probed_mtime IS NOT NULL AND t.probed_mtime = t.mtime),
+	h.id, h.rel, h.size, h.mtime,
+	m.id, m.kind, m.has_embedded_art, m.width, m.height, m.duration_ms
+	FROM item_folders i
+	LEFT JOIN files t ON t.id = COALESCE(i.folder_img_id, i.cover_image_id, i.cover_video_id, json_extract(i.main_ids, '$[0]'))
+	LEFT JOIN files h ON i.cover_video_id IS NULL AND h.id = i.cover_image_id
+	LEFT JOIN files m ON m.id = json_extract(i.main_ids, '$[0]')
+	WHERE i.dir_id IN ` + idSet
+
+func baseName(rel string) string { return rel[strings.LastIndexByte(rel, '/')+1:] }
+
+// items loads the item folders among dirs with their reference rows.
+func (d *Deps) items(dirs []index.FileRow) (map[int64]media.Item, map[int64]index.FileRow, error) {
+	root := make(map[int64]string, len(dirs))
+	ids := make([]int64, len(dirs))
+	for i, f := range dirs {
+		root[f.ID], ids[i] = f.Root, f.ID
+	}
+	items := make(map[int64]media.Item, len(dirs))
+	refs := make(map[int64]index.FileRow, 2*len(dirs))
+	var (
+		dir                  int64
+		fi, cv, ci           sql.NullInt64
+		mains                string
+		tID, tSize, tMTime   sql.NullInt64
+		tRel, tKind, tBroken sql.NullString
+		tArt, tProbed        sql.NullBool
+		hID, hSize, hMTime   sql.NullInt64
+		hRel                 sql.NullString
+		mID, mW, mH, mDur    sql.NullInt64
+		mKind                sql.NullString
+		mArt                 sql.NullBool
+	)
+	dest := []any{&dir, &fi, &cv, &ci, &mains,
+		&tID, &tRel, &tKind, &tSize, &tMTime, &tArt, &tBroken, &tProbed,
+		&hID, &hRel, &hSize, &hMTime,
+		&mID, &mKind, &mArt, &mW, &mH, &mDur}
+	err := d.eachRow(itemQuery, ids, func(rows *sql.Rows) error {
+		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
 		it := media.Item{FolderImg: fi.Int64, CoverVideo: cv.Int64, CoverImage: ci.Int64}
 		if err := json.Unmarshal([]byte(mains), &it.Main); err != nil {
 			return err
 		}
-		out[dir] = it
+		items[dir] = it
+		r := root[dir]
+		if hID.Valid {
+			refs[hID.Int64] = index.FileRow{ID: hID.Int64, Root: r, Rel: hRel.String, Name: baseName(hRel.String),
+				Kind: media.KindImage, Size: hSize.Int64, MTime: hMTime.Int64}
+		}
+		if tID.Valid {
+			refs[tID.Int64] = index.FileRow{ID: tID.Int64, Root: r, Rel: tRel.String, Name: baseName(tRel.String),
+				Kind: media.Kind(tKind.String), Size: tSize.Int64, MTime: tMTime.Int64,
+				HasEmbeddedArt: tArt.Bool, Broken: tBroken.String, Probed: tProbed.Bool}
+		}
+		if mID.Valid {
+			m, ok := refs[mID.Int64] // the tile may be the main file itself
+			if !ok {
+				m = index.FileRow{ID: mID.Int64, Root: r, Kind: media.Kind(mKind.String), HasEmbeddedArt: mArt.Bool}
+			}
+			m.Width, m.Height, m.DurationMs = int(mW.Int64), int(mH.Int64), mDur.Int64
+			refs[mID.Int64] = m
+		}
 		return nil
 	})
-	return out, err
+	return items, refs, err
 }
 
-// mosaics returns, for each of the given (non-item) directories, up to 4 ids
-// of non-broken image/video children in name order.
+// mosaics returns, for each of the plain (non-item) directories dirIDs, up to
+// 4 ids of non-broken image/video children in name order.
 func (d *Deps) mosaics(dirIDs []int64) (map[int64][]int64, error) {
 	out := map[int64][]int64{}
 	err := d.eachRow(`SELECT id, dir FROM (
@@ -145,41 +196,77 @@ func (d *Deps) mosaics(dirIDs []int64) (map[int64][]int64, error) {
 	return out, err
 }
 
-// itemMeta copies width, height and duration of each item folder's first
-// main file onto its row, so item folders sort by duration and resolution.
-func (d *Deps) itemMeta(rows []index.FileRow) error {
-	at := map[int64]int{}
-	var ids []int64
-	for i, r := range rows {
-		if r.IsDir {
-			at[r.ID] = i
-			ids = append(ids, r.ID)
-		}
+const (
+	maxParts = 8    // concurrent item queries per listing (SQLite WAL readers)
+	minPart  = 2000 // fewest ids worth a query of their own
+)
+
+// split cuts ids into at most maxParts parts of at least minPart ids.
+func split[T any](ids []T) [][]T {
+	n := min(maxParts, runtime.GOMAXPROCS(0), (len(ids)+minPart-1)/minPart)
+	if n <= 1 {
+		return [][]T{ids}
 	}
-	return d.eachRow(`SELECT i.dir_id, m.width, m.height, m.duration_ms
-		FROM item_folders i JOIN files m ON m.id = json_extract(i.main_ids, '$[0]')
-		WHERE i.dir_id IN `+idSet, ids, func(rs *sql.Rows) error {
-		var dir int64
-		var w, h, dur sql.NullInt64
-		if err := rs.Scan(&dir, &w, &h, &dur); err != nil {
-			return err
-		}
-		r := &rows[at[dir]]
-		r.Width, r.Height, r.DurationMs = int(w.Int64), int(h.Int64), dur.Int64
-		return nil
-	})
+	size := (len(ids) + n - 1) / n
+	var out [][]T
+	for i := 0; i < len(ids); i += size {
+		out = append(out, ids[i:min(i+size, len(ids))])
+	}
+	return out
 }
 
-// sortListing sorts rows for a listing, loading item metadata first when the
-// sort key needs it.
-func (d *Deps) sortListing(rows []index.FileRow, sortKey string, desc, dirsFirst bool) error {
-	if sortKey == "duration" || sortKey == "resolution" {
-		if err := d.itemMeta(rows); err != nil {
-			return err
+// loadListing loads what entries of rows need, with the item query split
+// across concurrent readers, and copies each item folder's first main file
+// width, height and duration onto its row (for sorting and the entry).
+func (d *Deps) loadListing(rows []index.FileRow) (*listing, error) {
+	var dirs []index.FileRow
+	for _, f := range rows {
+		if f.IsDir {
+			dirs = append(dirs, f)
 		}
 	}
-	sortRows(rows, sortKey, desc, dirsFirst)
-	return nil
+	parts := split(dirs)
+	type part struct {
+		items map[int64]media.Item
+		refs  map[int64]index.FileRow
+		err   error
+	}
+	res := make([]part, len(parts))
+	var wg sync.WaitGroup
+	for i, p := range parts {
+		wg.Go(func() { res[i].items, res[i].refs, res[i].err = d.items(p) })
+	}
+	wg.Wait()
+	l := &listing{items: res[0].items, refs: res[0].refs}
+	for i, p := range res {
+		if p.err != nil {
+			return nil, p.err
+		}
+		if i > 0 {
+			maps.Copy(l.items, p.items)
+			maps.Copy(l.refs, p.refs)
+		}
+	}
+	var plain []int64
+	for i := range rows {
+		f := &rows[i]
+		if !f.IsDir {
+			continue
+		}
+		it, ok := l.items[f.ID]
+		if !ok {
+			plain = append(plain, f.ID)
+			continue
+		}
+		if len(it.Main) > 0 {
+			if m, ok := l.refs[it.Main[0]]; ok {
+				f.Width, f.Height, f.DurationMs = m.Width, m.Height, m.DurationMs
+			}
+		}
+	}
+	var err error
+	l.mos, err = d.mosaics(plain)
+	return l, err
 }
 
 func (d *Deps) rootByName(name string) (config.Root, bool) {
@@ -239,16 +326,23 @@ func (d *Deps) offlineFunc() func(f index.FileRow) bool {
 	}
 }
 
-func (d *Deps) thumbURL(f index.FileRow, art bool, v string) string {
-	prefix := "/api/thumb/"
+// thumbURL is the /api/thumb (or, for embedded art, /api/art) URL of f,
+// keyed by its cache key so a changed file gets a new URL.
+func thumbURL(f index.FileRow, art bool, v string) string {
+	b := make([]byte, 0, 48)
 	if art {
-		prefix = "/api/art/"
+		b = append(b, "/api/art/"...)
+	} else {
+		b = append(b, "/api/thumb/"...)
 	}
-	u := fmt.Sprintf("%s%d?k=%s", prefix, f.ID, thumbs.Key(f.Root, f.Rel, f.Size, f.MTime)[:8])
+	b = strconv.AppendInt(b, f.ID, 10)
+	b = append(b, "?k="...)
+	b = append(b, thumbs.Key(f.Root, f.Rel, f.Size, f.MTime)[:8]...)
 	if v != "" {
-		u += "&v=" + v
+		b = append(b, "&v="...)
+		b = append(b, v...)
 	}
-	return u
+	return string(b)
 }
 
 // tileVariant is the 256 variant used for a tile built from f.
@@ -286,59 +380,29 @@ func usable(f index.FileRow, art bool, failed map[failKey]bool) bool {
 	return f.Broken == "" && !failed[failKey{f.ID, tileVariant(art)}]
 }
 
-// buildEntries turns sorted rows (from any roots and parents) into entries.
-// Thumbnails are prioritised for the first visibleLimit rows.
-func buildEntries(d Deps, rows []index.FileRow) ([]Entry, error) {
-	var dirIDs []int64
-	for _, f := range rows {
-		if f.IsDir {
-			dirIDs = append(dirIDs, f.ID)
-		}
-	}
-	items, err := d.itemsByDir(dirIDs)
+// buildEntries sorts rows (from any roots and parents) and turns them into
+// entries. Thumbnails are prioritised for the first visibleLimit rows; rows on
+// an offline volume never queue work.
+func buildEntries(d Deps, rows []index.FileRow, ord sortSpec) ([]Entry, error) {
+	l, err := d.loadListing(rows)
 	if err != nil {
 		return nil, err
 	}
-	var plain []int64
-	for _, id := range dirIDs {
-		if _, ok := items[id]; !ok {
-			plain = append(plain, id)
-		}
-	}
-	mos, err := d.mosaics(plain)
-	if err != nil {
-		return nil, err
-	}
-	var refIDs []int64
-	for _, it := range items {
-		for _, id := range []int64{it.FolderImg, it.CoverVideo, it.CoverImage} {
-			if id != 0 {
-				refIDs = append(refIDs, id)
-			}
-		}
-		if len(it.Main) > 0 {
-			refIDs = append(refIDs, it.Main[0])
-		}
-	}
-	refs, err := d.fileRowsByID(refIDs)
-	if err != nil {
-		return nil, err
-	}
+	sortRows(rows, ord.Key, ord.Desc, ord.DirsFirst)
+	offline := d.offlineFunc()
 
 	// Failure markers are only checked for the visible window (the first
 	// visibleLimit entries): stat-ing all of a 10k-entry folder is too slow.
 	// Past the window a previously failed thumb is still offered; fetching it
 	// then yields the not-ready/failed response from the thumb endpoint.
 	var cands []failCand
-	tiles := map[int64]media.Source{}
 	for i, f := range rows {
 		if i >= visibleLimit {
 			break
 		}
-		if it, ok := items[f.ID]; f.IsDir && ok {
-			src := media.TileSource(it, itemChildren(it, refs))
-			tiles[f.ID] = src
-			if tf, ok := refs[src.FileID]; ok && src.Kind != "none" && tf.Broken == "" {
+		if it, ok := l.items[f.ID]; f.IsDir && ok {
+			src := media.TileSource(it, itemChildren(it, l.refs))
+			if tf, ok := l.refs[src.FileID]; ok && src.Kind != "none" && tf.Broken == "" {
 				cands = append(cands, failCand{tf, tileVariant(src.Embedded)})
 			}
 		} else if !f.IsDir && (f.Kind == media.KindImage || f.Kind == media.KindVideo) && f.Broken == "" {
@@ -346,36 +410,44 @@ func buildEntries(d Deps, rows []index.FileRow) ([]Entry, error) {
 		}
 	}
 	failed := d.failedSet(cands)
-	offline := d.offlineFunc()
+
+	// Missing visible thumbnails are queued by one worker (in row order)
+	// while the remaining entries are built.
+	wants := make(chan failCand, 2*visibleLimit)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for c := range wants {
+			d.want(c.f, c.v)
+		}
+	})
+	defer wg.Wait()
+	defer close(wants)
+	queue := func(f index.FileRow, v thumbs.Variant) { wants <- failCand{f, v} }
+
 	entries := make([]Entry, 0, len(rows))
 	for i, f := range rows {
+		off := offline(f)
 		e := Entry{
 			ID: f.ID, Name: f.Name, Path: join(f.Root, f.Rel), Kind: string(f.Kind),
 			Size: f.Size, MTime: f.MTime, Width: f.Width, Height: f.Height,
-			DurationMs: f.DurationMs, Broken: f.Broken, Offline: offline(f), Added: f.AddedAt,
+			DurationMs: f.DurationMs, Broken: f.Broken, Offline: off, Added: f.AddedAt,
 		}
-		visible := i < visibleLimit
+		q := queue
+		if i >= visibleLimit || off {
+			q = nil
+		}
 		switch {
 		case f.IsDir:
-			if it, ok := items[f.ID]; ok {
-				src, have := tiles[f.ID]
-				if !have {
-					src = media.TileSource(it, itemChildren(it, refs))
-				}
-				e.Item = d.itemInfo(it, src, refs, failed, visible)
-				if len(it.Main) > 0 {
-					if m, ok := refs[it.Main[0]]; ok {
-						e.Width, e.Height, e.DurationMs = m.Width, m.Height, m.DurationMs
-					}
-				}
-			} else if ids := mos[f.ID]; len(ids) > 0 {
+			if it, ok := l.items[f.ID]; ok {
+				e.Item = itemInfo(it, l.refs, failed, q, off)
+			} else if ids := l.mos[f.ID]; len(ids) > 0 {
 				e.Mosaic = ids
 			}
 		case f.Kind == media.KindImage || f.Kind == media.KindVideo:
 			if usable(f, false, failed) {
-				e.Thumb = d.thumbURL(f, false, "")
-				if visible {
-					d.want(f, thumbs.V256)
+				e.Thumb = thumbURL(f, false, "")
+				if q != nil {
+					q(f, thumbs.V256)
 				}
 			}
 		}
@@ -405,22 +477,31 @@ func (d *Deps) enqueueVariant(f index.FileRow, v thumbs.Variant) error {
 
 // itemChildren builds the minimal child list TileSource/HoverSource consult.
 func itemChildren(it media.Item, refs map[int64]index.FileRow) []media.Child {
-	var children []media.Child
-	seen := map[int64]bool{}
-	ids := []int64{it.FolderImg, it.CoverVideo, it.CoverImage}
+	ids := [4]int64{it.FolderImg, it.CoverVideo, it.CoverImage}
 	if len(it.Main) > 0 {
-		ids = append(ids, it.Main[0])
+		ids[3] = it.Main[0]
 	}
+	children := make([]media.Child, 0, 4)
+next:
 	for _, id := range ids {
-		if f, ok := refs[id]; ok && !seen[id] {
-			seen[id] = true
-			children = append(children, media.Child{ID: id, Name: f.Name, Kind: f.Kind, HasEmbeddedArt: f.HasEmbeddedArt})
+		f, ok := refs[id]
+		if !ok {
+			continue
 		}
+		for _, c := range children {
+			if c.ID == id {
+				continue next
+			}
+		}
+		children = append(children, media.Child{ID: id, Name: f.Name, Kind: f.Kind, HasEmbeddedArt: f.HasEmbeddedArt})
 	}
 	return children
 }
 
-func (d *Deps) itemInfo(it media.Item, tile media.Source, refs map[int64]index.FileRow, failed map[failKey]bool, visible bool) *ItemInfo {
+// itemInfo builds an item folder's tile, hover and main info. queue, when
+// non-nil, receives the tile variant to prioritise; an offline item gets no
+// hover (its file is unavailable).
+func itemInfo(it media.Item, refs map[int64]index.FileRow, failed map[failKey]bool, queue func(index.FileRow, thumbs.Variant), offline bool) *ItemInfo {
 	children := itemChildren(it, refs)
 	info := &ItemInfo{Main: it.Main}
 	if info.Main == nil {
@@ -431,22 +512,23 @@ func (d *Deps) itemInfo(it media.Item, tile media.Source, refs map[int64]index.F
 			info.MainKind = string(m.Kind)
 		}
 	}
-	if src := tile; src.Kind != "none" {
+	if src := media.TileSource(it, children); src.Kind != "none" {
 		if f, ok := refs[src.FileID]; ok && usable(f, src.Embedded, failed) {
-			info.Tile = d.thumbURL(f, src.Embedded, "")
-			if visible {
-				d.want(f, tileVariant(src.Embedded))
+			info.Tile = thumbURL(f, src.Embedded, "")
+			if queue != nil {
+				queue(f, tileVariant(src.Embedded))
 			}
 		}
 	}
-	if src := media.HoverSource(it, children); src.Kind != "none" {
+	if offline {
+		return info
+	}
+	switch src := media.HoverSource(it, children); src.Kind {
+	case "video":
+		info.Hover = &HoverInfo{Kind: "video", URL: "/api/file/" + strconv.FormatInt(src.FileID, 10)}
+	case "image":
 		if f, ok := refs[src.FileID]; ok {
-			switch {
-			case src.Kind == "video":
-				info.Hover = &HoverInfo{Kind: "video", URL: fmt.Sprintf("/api/file/%d", f.ID)}
-			default:
-				info.Hover = &HoverInfo{Kind: "image", URL: d.thumbURL(f, src.Embedded, "512")}
-			}
+			info.Hover = &HoverInfo{Kind: "image", URL: thumbURL(f, src.Embedded, "512")}
 		}
 	}
 	return info

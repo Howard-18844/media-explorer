@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -431,5 +432,160 @@ func TestVolumesAPI(t *testing.T) {
 	code, b := newEnv(t).login().body("GET", "/api/volumes", "")
 	if code != 200 || strings.TrimSpace(b) != "[]" {
 		t.Fatalf("%d %s", code, b)
+	}
+}
+
+func (e *env) jobs() int {
+	e.t.Helper()
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM jobs`).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+// Rows on an offline drive never queue probes or thumbnails: a probe of a
+// missing file would otherwise record it as broken.
+func TestLibrariesAPI_OfflineQueuesNothing(t *testing.T) {
+	e := newDrivesEnv(t, fakeVols{off: map[string]bool{"drives/USB1": true}})
+	e.addIn("drives", "USB1", "dir", 0, 1, false, "")
+	d := e.addIn("drives", "USB1/Alien", "dir", 0, 1, false, "")
+	cover := e.addIn("drives", "USB1/Alien/cover.mp4", "video", 1, 1, false, "")
+	main := e.addIn("drives", "USB1/Alien/video.mp4", "video", 1, 1, false, "")
+	e.unprobe(main)
+	e.item(d, 0, cover, 0, main)
+	clip := e.addIn("drives", "USB1/clip.mp4", "video", 1, 1, false, "")
+	e.unprobe(clip)
+	song := e.addIn("drives", "USB1/song.mp3", "audio", 1, 1, true, "")
+	c := e.login()
+	var lib libResp
+	if code := c.decode("POST", "/api/libraries", `{"name":"All","type":"mixed","icon":"","folders":["drives/USB1"]}`, &lib); code != 201 {
+		t.Fatal(code)
+	}
+	var items itemsResp
+	if code := c.decode("GET", fmt.Sprintf("/api/libraries/%d/items", lib.ID), "", &items); code != 200 || len(items.Entries) != 3 {
+		t.Fatalf("%d %+v", code, items.Entries)
+	}
+	for _, en := range items.Entries {
+		if !en.Offline {
+			t.Fatalf("not offline: %+v", en)
+		}
+		if en.Item != nil && (en.Item.Hover != nil || en.Item.Tile == "") {
+			t.Fatalf("offline item: %+v", en.Item)
+		}
+	}
+	if n := e.jobs(); n != 0 {
+		t.Fatalf("/items queued %d jobs", n)
+	}
+	for _, p := range []string{
+		fmt.Sprintf("/api/thumb/%d?v=256", clip),
+		fmt.Sprintf("/api/sprite/%d", clip),
+		fmt.Sprintf("/api/art/%d?v=256", song),
+	} {
+		resp := e.get(c, p)
+		resp.Body.Close()
+		if resp.StatusCode != 202 {
+			t.Fatalf("%s: %d", p, resp.StatusCode)
+		}
+	}
+	if n := e.jobs(); n != 0 {
+		t.Fatalf("variant routes queued %d jobs", n)
+	}
+}
+
+func TestLibrariesAPI_Views(t *testing.T) {
+	e := newEnv(t)
+	e.add("Movies", "dir", 0, 1, false, "")
+	e.movie("media", "Movies/Alien", 100)
+	e.add("Movies/Extras", "dir", 0, 1, false, "")
+	e.add("Movies/Extras/trailer.mp4", "video", 1, 1, false, "")
+	e.add("Movies/clip.mp4", "video", 1, 1, false, "")
+	e.add("Movies/notes.txt", "other", 1, 1, false, "")
+	if _, err := e.db.Exec(`UPDATE files SET added_at=1700000000000 WHERE rel='Movies/clip.mp4'`); err != nil {
+		t.Fatal(err)
+	}
+	c := e.login()
+	var lib libResp
+	c.decode("POST", "/api/libraries", `{"name":"Films","type":"movies","icon":"","folders":["media/Movies"]}`, &lib)
+	for view, want := range map[string]string{
+		"items":   "Alien,clip.mp4,trailer.mp4",
+		"folders": "Alien,clip.mp4,Extras",
+		"files":   "clip.mp4,trailer.mp4,video.mp4",
+	} {
+		var items itemsResp
+		if code := c.decode("GET", fmt.Sprintf("/api/libraries/%d/items?view=%s", lib.ID, view), "", &items); code != 200 {
+			t.Fatalf("%s: %d", view, code)
+		}
+		if got := strings.Join(names(items.Entries), ","); got != want {
+			t.Fatalf("%s: %s", view, got)
+		}
+		for _, en := range items.Entries {
+			if en.Name == "clip.mp4" && en.Added != 1700000000000 {
+				t.Fatalf("%s: added %d", view, en.Added)
+			}
+		}
+	}
+}
+
+// BenchmarkLibraryItems_20k measures the whole /api/libraries/{id}/items
+// handler (session check, Contents, sort, entries, JSON encode) over 10k item
+// folders in each of two roots. Each item has folder.jpg, cover.mp4 and a
+// probed main video. Dev-machine gate: <= 150 ms/op (the N95 target is 300 ms).
+func BenchmarkLibraryItems_20k(b *testing.B) {
+	e := newDrivesEnv(b, nil)
+	tx, err := e.db.Begin()
+	if err != nil {
+		b.Fatal(err)
+	}
+	ins := func(root, rel, parent, name string, dir bool, kind string, dur int64) int64 {
+		var id int64
+		err := tx.QueryRow(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind,size,mtime,width,height,duration_ms,probed_mtime,added_at)
+			VALUES(?,?,?,?,?,?,1,1,?,?,?,1,1) RETURNING id`, root, rel, parent, name, dir, kind, 1920, 1080, dur).Scan(&id)
+		if err != nil {
+			b.Fatal(err)
+		}
+		return id
+	}
+	for _, top := range [][2]string{{"media", "Movies"}, {"drives", "USB1"}} {
+		root, base := top[0], top[1]
+		ins(root, base, "", base, true, "dir", 0)
+		for i := 0; i < 10000; i++ {
+			name := fmt.Sprintf("Item %05d", i)
+			rel := base + "/" + name
+			dir := ins(root, rel, base, name, true, "dir", 0)
+			img := ins(root, rel+"/folder.jpg", rel, "folder.jpg", false, "image", 0)
+			cover := ins(root, rel+"/cover.mp4", rel, "cover.mp4", false, "video", 5000)
+			main := ins(root, rel+"/video.mp4", rel, "video.mp4", false, "video", int64(i)*1000)
+			if _, err := tx.Exec(`INSERT INTO item_folders(dir_id,folder_img_id,cover_video_id,main_ids) VALUES(?,?,?,?)`,
+				dir, img, cover, fmt.Sprintf("[%d]", main)); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+	c := e.login()
+	var lib libResp
+	if code := c.decode("POST", "/api/libraries", `{"name":"Films","type":"movies","icon":"","folders":["media/Movies","drives/USB1"]}`, &lib); code != 201 {
+		b.Fatal(code)
+	}
+	u, _ := url.Parse(e.srv.URL)
+	cookies := c.hc.Jar.Cookies(u)
+	h := e.srv.Config.Handler
+	for _, q := range []string{"", "?sort=duration"} {
+		b.Run("sort="+strings.TrimPrefix(q, "?sort="), func(b *testing.B) {
+			for b.Loop() {
+				req := httptest.NewRequest("GET", fmt.Sprintf("/api/libraries/%d/items%s", lib.ID, q), nil)
+				for _, ck := range cookies {
+					req.AddCookie(ck)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != 200 {
+					b.Fatal(rec.Code, rec.Body.String())
+				}
+			}
+		})
 	}
 }
