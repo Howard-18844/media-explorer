@@ -7,6 +7,9 @@
   import Browser from './Browser.svelte'
   import SettingsDialog from './SettingsDialog.svelte'
   import Toast from './Toast.svelte'
+  import PreviewPane from './PreviewPane.svelte'
+  import ImageViewer from './ImageViewer.svelte'
+  import { keysBlocked } from '../lib/overlay'
   import { tracker } from '../lib/thumbs'
   import { sound } from '../lib/sound'
 
@@ -65,13 +68,28 @@
       toast = 'Click anywhere once to allow hover sound'
     }
   })
+  let selected = $state<Entry[]>([])
+  let autoplay = $state(0)
+  let viewer = $state<{ images: Entry[]; startId: number } | null>(null)
+  // An explicit preview request wins over the selection until the selection changes.
+  const shown = $derived(previewEntry ?? (selected.length === 1 ? selected[0] : null))
+  const paneActive = $derived(shown !== null || selected.length > 1)
   function showEntry(e: Entry) {
     previewEntry = e
     previewOpen = true
     treeOpen = false
   }
+  function openItem(e: Entry) {
+    showEntry(e)
+    autoplay++
+  }
+  function openImage(e: Entry, images: Entry[]) {
+    viewer = { images, startId: e.id }
+  }
   function selectionChanged(s: Entry[]) {
-    previewEntry = s.length === 1 ? s[0] : null
+    const same = s.length === selected.length && s.every((x, i) => x.path === selected[i].path)
+    selected = s
+    if (!same) previewEntry = null
   }
 
   function readWidth(): number {
@@ -127,6 +145,7 @@
   const up = () => move(nav.peekUp(), () => nav.up())
 
   function onKey(e: KeyboardEvent) {
+    if (keysBlocked(e)) return
     const t = e.target as HTMLElement | null
     const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
     if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); back() }
@@ -207,15 +226,18 @@
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
     <main>
-      <Browser path={current} {entries} {view} {tileSize} {settings} onNavigate={go} onOpenItem={showEntry} onOpenImage={showEntry}
+      <Browser path={current} {entries} {view} {tileSize} {settings} onNavigate={go} onOpenItem={openItem} onOpenImage={openImage}
         onPreview={showEntry} onSelectionChange={selectionChanged} />
     </main>
-    <aside class="preview" class:open={previewOpen} aria-label="Preview">
-      {#if previewEntry}<p class="pname">{previewEntry.name}</p>{/if}
+    <aside class="preview" class:open={previewOpen} class:empty={!paneActive} aria-label="Preview">
+      <PreviewPane entry={shown} selection={selected} {autoplay} />
     </aside>
   </div>
   {#if settingsOpen}
     <SettingsDialog {settings} onChange={changeSettings} onClose={() => { settingsOpen = false; flushSettings() }} />
+  {/if}
+  {#if viewer}
+    <ImageViewer images={viewer.images} startId={viewer.startId} onClose={() => (viewer = null)} />
   {/if}
   {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   {#if treeOpen || previewOpen}
@@ -233,7 +255,11 @@
   main { flex: 1; min-width: 0; overflow: hidden; background: var(--surface-2); }
   .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); }
   .preview { user-select: text; -webkit-user-select: text; }
-  .pname { margin: 0; padding: 12px; word-break: break-word; }
+  .preview { overflow: hidden; transition: width 0.15s; }
+  @media (min-width: 768px) {
+    .preview.empty { width: 0; border-left-width: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
   .backdrop { display: none; }
   @media (max-width: 767px) {
     .split { display: none; }

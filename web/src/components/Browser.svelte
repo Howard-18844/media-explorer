@@ -8,6 +8,7 @@
   import Details from './Details.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import Tile from './Tile.svelte'
+  import { keysBlocked } from '../lib/overlay'
 
   let {
     path, entries, view, tileSize, settings, onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange,
@@ -19,7 +20,7 @@
     settings: UserSettings
     onNavigate: (path: string) => void
     onOpenItem: (e: Entry) => void
-    onOpenImage: (e: Entry) => void
+    onOpenImage: (e: Entry, images: Entry[]) => void
     onPreview: (e: Entry) => void
     onSelectionChange: (e: Entry[]) => void
   } = $props()
@@ -91,7 +92,7 @@
 
   // Ctrl+A anywhere outside text fields selects items, never page text.
   function onWindowKey(e: KeyboardEvent) {
-    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'a') return
+    if (keysBlocked(e) || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'a') return
     if (isTyping(e.target as Element)) return
     e.preventDefault()
     sel = selectAll(sel, sorted.length)
@@ -106,7 +107,7 @@
     if (e.kind === 'dir') {
       if (!forceFolder && e.item && e.item.main.length === 1) onOpenItem(e)
       else onNavigate(e.path)
-    } else if (e.kind === 'image') onOpenImage(e)
+    } else if (e.kind === 'image') onOpenImage(e, sorted.filter((x) => x.kind === 'image'))
     else onPreview(e)
   }
 

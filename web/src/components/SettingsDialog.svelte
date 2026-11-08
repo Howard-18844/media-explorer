@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, type Health, type UserSettings } from '../lib/api'
+  import { setOverlay } from '../lib/overlay'
 
   let { settings, onChange, onClose }: {
     settings: UserSettings
@@ -14,10 +15,11 @@
   const opener = document.activeElement as HTMLElement | null
 
   onMount(() => {
+    setOverlay(true)
     dlg.showModal()
     dlg.querySelector<HTMLElement>('input')?.focus()
     api.health().then((h) => (health = h)).catch(() => (healthErr = true))
-    return () => { if (dlg.open) dlg.close() }
+    return () => { setOverlay(false); if (dlg.open) dlg.close() }
   })
 
   function closed() {
