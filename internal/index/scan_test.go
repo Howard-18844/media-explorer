@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -562,5 +563,305 @@ collect:
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no event after the window")
+	}
+}
+
+// fakeGate records MarkOffline calls. It never changes state on its own (the
+// real Monitor may flip a volume back online), so repeated scans exercise the
+// guards again.
+type fakeGate struct {
+	mu      sync.Mutex
+	offline map[string]bool // "root/name"
+	marks   []string        // "root/name/reason"
+}
+
+func (g *fakeGate) Online(root, name string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return !g.offline[root+"/"+name]
+}
+
+func (g *fakeGate) MarkOffline(root, name, reason string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.marks = append(g.marks, root+"/"+name+"/"+reason)
+}
+
+func (g *fakeGate) set(root, name string, online bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.offline == nil {
+		g.offline = map[string]bool{}
+	}
+	g.offline[root+"/"+name] = !online
+}
+
+func (g *fakeGate) marked() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.marks...)
+}
+
+func withGate(e *env) *fakeGate {
+	g := &fakeGate{}
+	e.sc.Gate = g
+	return g
+}
+
+func removable(e *env) {
+	e.root.Removable = true
+	e.sc.Roots = pathsafe.New([]config.Root{e.root})
+}
+
+func (e *env) rows(t *testing.T) int {
+	return e.count(t, `SELECT count(*) FROM files`)
+}
+
+func TestScan_EmptyVolumeMarksOffline(t *testing.T) {
+	e := setup(t)
+	g := withGate(e)
+	for _, n := range []string{"a.mp4", "b.mp4", "c.jpg", "d.mp3", "e.jpg"} {
+		e.write(t, n, "x")
+	}
+	e.scan(t)
+	if n := e.rows(t); n != 5 {
+		t.Fatalf("rows = %d", n)
+	}
+	ents, _ := os.ReadDir(e.dir)
+	for _, ent := range ents {
+		if err := os.Remove(filepath.Join(e.dir, ent.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2; i++ { // idempotent: a repeat deletes nothing and does not error
+		e.scan(t)
+		if n := e.rows(t); n != 5 {
+			t.Fatalf("pass %d: rows = %d, want 5", i, n)
+		}
+	}
+	if m := g.marked(); len(m) != 2 || m[0] != "media//empty" || m[1] != "media//empty" {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestScan_MissingRootMarksOffline(t *testing.T) {
+	e := setup(t)
+	g := withGate(e)
+	e.write(t, "a.mp4", "x")
+	e.scan(t)
+	if err := os.RemoveAll(e.dir); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	e.rel(t, "a.mp4")
+	if m := g.marked(); len(m) != 1 || m[0] != "media//missing" {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestScan_RemovableLabelVanishedKeepsRows(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	e.write(t, "USB1/Films/Item B/b.mp4", "x")
+	e.write(t, "USB2/c.mp4", "x")
+	e.scan(t)
+	usb1 := `SELECT count(*) FROM files WHERE rel='USB1' OR rel LIKE 'USB1/%'`
+	before := e.count(t, usb1)
+	if before != 4 {
+		t.Fatalf("USB1 rows = %d", before)
+	}
+	if err := os.Rename(filepath.Join(e.dir, "USB1"), filepath.Join(e.dir, ".away")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	if n := e.count(t, usb1); n != before {
+		t.Fatalf("USB1 rows after = %d, want %d", n, before)
+	}
+	if m := g.marked(); len(m) != 1 || m[0] != "media/USB1/missing" {
+		t.Fatalf("marks %v", m)
+	}
+	e.rel(t, "USB2/c.mp4")
+}
+
+func TestScan_RemovableLabelMissingOnDirectScan(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	e.write(t, "USB1/Films/b.mp4", "x")
+	e.scan(t)
+	if err := os.RemoveAll(filepath.Join(e.dir, "USB1")); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"USB1", "USB1/Films"} {
+		if err := e.sc.ScanDir(context.Background(), e.root, rel, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := e.rows(t); n != 3 {
+		t.Fatalf("rows = %d, want 3", n)
+	}
+	if m := g.marked(); len(m) != 2 || m[0] != "media/USB1/missing" || m[1] != "media/USB1/missing" {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestScan_OfflineVolumeSkipped(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	p := e.write(t, "USB1/Films/a.mp4", "x")
+	e.write(t, "USB1/Films/b.mp4", "x")
+	e.scan(t)
+	g.set("media", "USB1", false)
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"USB1", "USB1/Films"} {
+		if err := e.sc.ScanDir(context.Background(), e.root, rel, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.rel(t, "USB1/Films/a.mp4")
+	if m := g.marked(); len(m) != 0 {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestScan_RealDeleteInsideOnlineVolumeStillWorks(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	e.write(t, "USB1/Films/Item A/a.mp4", "x")
+	e.write(t, "USB1/Films/Item B/b.mp4", "x")
+	e.scan(t)
+	if err := os.RemoveAll(filepath.Join(e.dir, "USB1", "Films", "Item B")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	for _, rel := range []string{"USB1/Films/Item B", "USB1/Films/Item B/b.mp4"} {
+		if _, err := e.sc.Store.Lookup("media", rel); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("%s should be gone: %v", rel, err)
+		}
+	}
+	e.rel(t, "USB1/Films/Item A/a.mp4")
+	// A direct rescan of a vanished folder also deletes, since the drive is there.
+	e.write(t, "USB1/Films/Item C/c.mp4", "x")
+	e.scan(t)
+	if err := os.RemoveAll(filepath.Join(e.dir, "USB1", "Films", "Item C")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sc.ScanDir(context.Background(), e.root, "USB1/Films/Item C", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sc.Store.Lookup("media", "USB1/Films/Item C"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("Item C should be gone: %v", err)
+	}
+	if m := g.marked(); len(m) != 0 {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestScan_VanishedDirOnEmptiedVolumeKept(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	e.write(t, "USB1/Films/Item A/a.mp4", "x")
+	e.scan(t)
+	// The drive is pulled: its mount point stays behind, empty.
+	if err := os.RemoveAll(filepath.Join(e.dir, "USB1", "Films")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sc.ScanDir(context.Background(), e.root, "USB1/Films/Item A", true); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.rows(t); n != 4 {
+		t.Fatalf("rows = %d, want 4", n)
+	}
+	if m := g.marked(); len(m) != 1 || m[0] != "media/USB1/empty" {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestScan_ReconnectKeepsIDsNoProbe(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	e.write(t, "USB1/Films/a.mp4", "x")
+	e.write(t, "USB1/Films/b.jpg", "x")
+	e.scan(t)
+	e.d.Exec(`UPDATE files SET probed_mtime=mtime WHERE is_dir=0`)
+	e.d.Exec(`DELETE FROM jobs`)
+	type snap struct {
+		id     int64
+		probed sql.NullInt64
+	}
+	read := func() map[string]snap {
+		rows, err := e.d.Query(`SELECT rel, id, probed_mtime FROM files`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]snap{}
+		for rows.Next() {
+			var rel string
+			var s snap
+			if err := rows.Scan(&rel, &s.id, &s.probed); err != nil {
+				t.Fatal(err)
+			}
+			out[rel] = s
+		}
+		return out
+	}
+	before := read()
+	usb, away := filepath.Join(e.dir, "USB1"), filepath.Join(e.dir, ".away")
+	if err := os.Rename(usb, away); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	g.set("media", "USB1", false)
+	e.scan(t)
+	if err := os.Rename(away, usb); err != nil { // same files, same mtimes
+		t.Fatal(err)
+	}
+	g.set("media", "USB1", true)
+	if err := e.sc.ScanDir(context.Background(), e.root, "USB1", true); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	if after := read(); !reflect.DeepEqual(before, after) {
+		t.Fatalf("rows changed:\nbefore %v\nafter  %v", before, after)
+	}
+	if n := e.probeJobs(t); n != 0 {
+		t.Fatalf("probe jobs = %d, want 0", n)
+	}
+}
+
+func TestScan_AddedAtSetOnInsertOnly(t *testing.T) {
+	e := setup(t)
+	p := e.write(t, "a.mp4", "x")
+	lo := time.Now().UnixMilli()
+	e.scan(t)
+	hi := time.Now().UnixMilli()
+	r := e.rel(t, "a.mp4")
+	if r.AddedAt < lo || r.AddedAt > hi {
+		t.Fatalf("added_at %d not in [%d,%d]", r.AddedAt, lo, hi)
+	}
+	nt := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(p, nt, nt); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	e.scan(t)
+	r2 := e.rel(t, "a.mp4")
+	if r2.MTime != nt.UnixMilli() {
+		t.Fatalf("mtime not updated: %d", r2.MTime)
+	}
+	if r2.AddedAt != r.AddedAt {
+		t.Fatalf("added_at changed %d -> %d", r.AddedAt, r2.AddedAt)
+	}
+	kids, err := e.sc.Store.Children("media", "")
+	if err != nil || len(kids) != 1 || kids[0].AddedAt != r.AddedAt {
+		t.Fatalf("children %v %v", kids, err)
 	}
 }

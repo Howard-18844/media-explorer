@@ -194,8 +194,8 @@ func TestWatcher_ErrorsChannelDegradesAndRescans(t *testing.T) {
 func TestWatcher_RunStopsOnCancel(t *testing.T) {
 	e := setup(t)
 	w := NewWatcher(e.sc, 0, 0, 0, nil)
-	if w.Debounce != 2*time.Second || w.StableWait != 2*time.Second || w.Rescan != time.Hour {
-		t.Fatalf("defaults wrong: %v %v %v", w.Debounce, w.StableWait, w.Rescan)
+	if w.Debounce != 2*time.Second || w.StableWait != 2*time.Second || w.RescanInterval != time.Hour {
+		t.Fatalf("defaults wrong: %v %v %v", w.Debounce, w.StableWait, w.RescanInterval)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -325,4 +325,69 @@ func TestWatcher_InitialScanAllNeverOverlapsEventScans(t *testing.T) {
 	if m := maxAll.Load(); m != 1 {
 		t.Fatalf("overall scan concurrency %d, want 1", m)
 	}
+}
+
+func TestWatcher_WatchTreeAddsLateRoot(t *testing.T) {
+	e := setup(t)
+	e.dir = filepath.Join(t.TempDir(), "late")
+	e.root.Path = e.dir
+	e.sc.Roots = pathsafe.New([]config.Root{e.root})
+	wr := startWatcher(t, e, time.Hour, nil)
+	if err := os.Mkdir(e.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wr.w.WatchTree(e.dir)
+	ch, unsub := e.bus.Subscribe()
+	defer unsub()
+	e.write(t, "a.jpg", "x")
+	select {
+	case ev := <-ch:
+		if ev.Type != "dir" || ev.Data != "media" {
+			t.Fatalf("event %+v", ev)
+		}
+	case <-time.After(wr.w.Debounce + time.Second):
+		t.Fatal("no dir event for a file in the late root")
+	}
+}
+
+func TestWatcher_RescanSerialised(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/x.jpg", "x")
+	var cur, maxAll, dirScans atomic.Int32
+	enter := func() func() {
+		n := cur.Add(1)
+		for m := maxAll.Load(); n > m && !maxAll.CompareAndSwap(m, n); m = maxAll.Load() {
+		}
+		time.Sleep(20 * time.Millisecond)
+		return func() { cur.Add(-1) }
+	}
+	w := NewWatcher(e.sc, 0, 0, 0, nil)
+	w.scanDir = func(ctx context.Context, r config.Root, rel string, rec bool) error {
+		defer enter()()
+		dirScans.Add(1)
+		if rel != "a" || !rec {
+			t.Errorf("scanDir(%q, %v)", rel, rec)
+		}
+		return e.sc.ScanDir(ctx, r, rel, rec)
+	}
+	w.scanAll = func(ctx context.Context) error {
+		defer enter()()
+		return e.sc.ScanAll(ctx)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 3; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); w.ScanAll(context.Background()) }()
+		go func() {
+			defer wg.Done()
+			if err := w.Rescan(context.Background(), e.root, "a"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if m, n := maxAll.Load(), dirScans.Load(); m != 1 || n != 3 {
+		t.Fatalf("scan concurrency %d, Rescan scans %d; want 1, 3", m, n)
+	}
+	e.rel(t, "a/x.jpg")
 }

@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 // batchSize is the number of rows written per transaction.
@@ -28,6 +30,72 @@ type Scanner struct {
 	Q          *jobs.Queue
 	Bus        *events.Bus
 	ShowHidden bool
+	// Gate, when set, keeps offline volumes out of scans. nil means every
+	// volume is online and normal roots behave as in Phase 1.
+	Gate Gate
+}
+
+// Gate reports and records whether a volume (a drive) is online. name is ""
+// for a normal root and the label for a removable root's child.
+type Gate interface {
+	Online(root, name string) bool
+	MarkOffline(root, name, reason string)
+}
+
+// guarded reports whether a missing or empty volume must keep its rows.
+// Removable roots are always guarded; normal roots only when a Gate is set.
+func (s *Scanner) guarded(root config.Root) bool {
+	return s.Gate != nil || root.Removable
+}
+
+// online reports whether the volume holding rel may be scanned. The top of a
+// removable root is not itself a volume.
+func (s *Scanner) online(root config.Root, rel string) bool {
+	if s.Gate == nil || (root.Removable && rel == "") {
+		return true
+	}
+	return s.Gate.Online(root.Name, volumes.VolumeOf(root, rel))
+}
+
+func (s *Scanner) markOffline(root config.Root, name, reason string) {
+	slog.Default().Warn("index: volume offline, keeping its rows", "root", root.Name, "volume", name, "reason", reason)
+	if s.Gate != nil {
+		s.Gate.MarkOffline(root.Name, name, reason)
+	}
+}
+
+// isVolumeTop reports whether rel is the top folder of a volume.
+func isVolumeTop(root config.Root, rel string) bool {
+	if !root.Removable {
+		return rel == ""
+	}
+	return rel != "" && !strings.Contains(rel, "/")
+}
+
+func readReason(err error) string {
+	if errors.Is(err, fs.ErrNotExist) {
+		return "missing"
+	}
+	return "io-error"
+}
+
+// volumeGone returns why the volume holding rel looks absent ("missing",
+// "io-error" or "empty"), or "" when its top folder has visible entries.
+func (s *Scanner) volumeGone(root config.Root, rel string) string {
+	abs, err := s.Roots.Abs(root, volumes.VolumeOf(root, rel))
+	if err != nil {
+		return readReason(err)
+	}
+	entries, err := os.ReadDir(abs)
+	if err != nil {
+		return readReason(err)
+	}
+	for _, ent := range entries {
+		if s.ShowHidden || !strings.HasPrefix(ent.Name(), ".") {
+			return ""
+		}
+	}
+	return "empty"
 }
 
 // ScanAll recursively scans every configured root. It returns an error only
@@ -88,7 +156,7 @@ func (s *Scanner) loadKnown(root, parentRel string) (map[string]*known, error) {
 		var w, h, dur sql.NullInt64
 		var broken sql.NullString
 		if err := rows.Scan(&k.ID, &k.Root, &k.Rel, &k.ParentRel, &k.Name, &k.IsDir, &kind, &k.Size, &k.MTime,
-			&w, &h, &dur, &k.HasEmbeddedArt, &broken, &k.Probed, &k.probedMTime); err != nil {
+			&w, &h, &dur, &k.HasEmbeddedArt, &broken, &k.Probed, &k.AddedAt, &k.probedMTime); err != nil {
 			return nil, err
 		}
 		k.Kind = media.Kind(kind)
@@ -122,14 +190,27 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if !s.online(root, rel) {
+		return nil
+	}
 	log := slog.Default()
+	guard := s.guarded(root)
+	volTop := guard && isVolumeTop(root, rel)
 	abs, err := s.Roots.Abs(root, rel)
 	if err != nil {
+		if volTop {
+			s.markOffline(root, volumes.VolumeOf(root, rel), readReason(err))
+			return nil
+		}
 		log.Warn("index: skipping directory", "root", root.Name, "rel", rel, "err", err)
 		return nil
 	}
 	entries, err := os.ReadDir(abs)
 	if err != nil {
+		if volTop {
+			s.markOffline(root, volumes.VolumeOf(root, rel), readReason(err))
+			return nil
+		}
 		if errors.Is(err, fs.ErrNotExist) && rel != "" {
 			return s.removeVanishedDir(root, rel)
 		}
@@ -207,8 +288,18 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		}
 		work = append(work, p)
 	}
+	if volTop && len(seen) == 0 && len(existing) > 0 {
+		// An empty volume top is an unmounted drive, not deleted files.
+		s.markOffline(root, volumes.VolumeOf(root, rel), "empty")
+		return nil
+	}
 	for name, k := range existing {
 		if !seen[name] {
+			if guard && root.Removable && rel == "" && k.IsDir && !strings.HasPrefix(name, ".") {
+				// A label gone from a removable root is an unplugged drive.
+				s.markOffline(root, name, "missing")
+				continue
+			}
 			deletes = append(deletes, deletion{k.Rel, k.IsDir})
 			dirChanged = true
 		}
@@ -240,9 +331,10 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		}
 		end := min(i+batchSize, len(work))
 		ids := make([]int64, end-i)
+		now := time.Now().UnixMilli()
 		if err := s.inTx(func(tx *sql.Tx) error {
-			stmt, err := tx.Prepare(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind,size,mtime)
-				VALUES(?,?,?,?,?,?,?,?)
+			stmt, err := tx.Prepare(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind,size,mtime,added_at)
+				VALUES(?,?,?,?,?,?,?,?,?)
 				ON CONFLICT(root,rel) DO UPDATE SET name=excluded.name, is_dir=excluded.is_dir,
 					kind=excluded.kind, size=excluded.size, mtime=excluded.mtime
 				RETURNING id`)
@@ -251,7 +343,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 			}
 			defer stmt.Close()
 			for j, p := range work[i:end] {
-				if err := stmt.QueryRow(root.Name, p.rel, rel, p.name, p.isDir, string(p.kind), p.size, p.mtime).Scan(&ids[j]); err != nil {
+				if err := stmt.QueryRow(root.Name, p.rel, rel, p.name, p.isDir, string(p.kind), p.size, p.mtime, now).Scan(&ids[j]); err != nil {
 					return err
 				}
 			}
@@ -316,7 +408,15 @@ func (s *Scanner) inTx(fn func(tx *sql.Tx) error) error {
 }
 
 // removeVanishedDir handles a rescan of a directory that no longer exists.
+// When its whole volume looks gone, the rows are kept and the volume is
+// marked offline instead.
 func (s *Scanner) removeVanishedDir(root config.Root, rel string) error {
+	if s.guarded(root) {
+		if reason := s.volumeGone(root, rel); reason != "" {
+			s.markOffline(root, volumes.VolumeOf(root, rel), reason)
+			return nil
+		}
+	}
 	if err := s.inTx(func(tx *sql.Tx) error { return deleteEntry(tx, root.Name, rel, true) }); err != nil {
 		return err
 	}

@@ -26,11 +26,11 @@ const (
 // periodic full rescan as a safety net (and the only mechanism when watching
 // is limited).
 type Watcher struct {
-	S          *Scanner
-	Debounce   time.Duration // quiet period per directory before it is rescanned
-	StableWait time.Duration // gap between the two size checks of a changed file
-	Rescan     time.Duration // interval of the full rescan
-	Warn       func(string)  // called once when watching becomes limited
+	S              *Scanner
+	Debounce       time.Duration // quiet period per directory before it is rescanned
+	StableWait     time.Duration // gap between the two size checks of a changed file
+	RescanInterval time.Duration // interval of the full rescan
+	Warn           func(string)  // called once when watching becomes limited
 
 	// Test hooks; nil means the default.
 	add     func(path string) error
@@ -38,7 +38,8 @@ type Watcher struct {
 	scanAll func(ctx context.Context) error
 	onReady func() // called once the startup walk is done
 
-	addFn func(string) error // resolved in Run
+	treeMu sync.Mutex         // serialises addTree walks; guards addFn
+	addFn  func(string) error // resolved in Run; nil while Run is not active
 
 	scanMu   sync.Mutex // serialises every scan (event-driven and periodic)
 	inflight map[dirKey]bool
@@ -61,7 +62,7 @@ type pendEntry struct {
 
 // NewWatcher builds a Watcher; zero durations select the defaults.
 func NewWatcher(s *Scanner, debounce, stableWait, rescan time.Duration, warn func(string)) *Watcher {
-	w := &Watcher{S: s, Debounce: debounce, StableWait: stableWait, Rescan: rescan, Warn: warn}
+	w := &Watcher{S: s, Debounce: debounce, StableWait: stableWait, RescanInterval: rescan, Warn: warn}
 	w.applyDefaults()
 	return w
 }
@@ -73,8 +74,8 @@ func (w *Watcher) applyDefaults() {
 	if w.StableWait <= 0 {
 		w.StableWait = defaultStableWait
 	}
-	if w.Rescan <= 0 {
-		w.Rescan = defaultRescan
+	if w.RescanInterval <= 0 {
+		w.RescanInterval = defaultRescan
 	}
 	if w.Warn == nil {
 		w.Warn = func(s string) { slog.Default().Warn(s) }
@@ -131,6 +132,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 		w.setDegraded(err)
 		fsw = nil
 	}
+	w.treeMu.Lock()
 	w.addFn = w.add
 	if w.addFn == nil && fsw != nil {
 		w.addFn = fsw.Add
@@ -138,12 +140,12 @@ func (w *Watcher) Run(ctx context.Context) error {
 	if w.addFn == nil {
 		w.addFn = func(string) error { return nil }
 	}
-
 	if fsw != nil {
 		for _, r := range w.S.Roots.List() {
 			w.addTree(r.Path)
 		}
 	}
+	w.treeMu.Unlock()
 	if w.onReady != nil {
 		w.onReady()
 	}
@@ -173,10 +175,36 @@ func (w *Watcher) Run(ctx context.Context) error {
 	}
 	w.mu.Unlock()
 	w.wg.Wait()
+	w.treeMu.Lock()
+	w.addFn = nil
+	w.treeMu.Unlock()
 	if fsw != nil {
 		fsw.Close()
 	}
 	return nil
+}
+
+// Rescan scans rel recursively under the watcher's scan lock, so it never
+// overlaps another scan. Use it for a volume that has come back online.
+func (w *Watcher) Rescan(ctx context.Context, root config.Root, rel string) error {
+	scan := w.scanDir
+	if scan == nil {
+		scan = w.S.ScanDir
+	}
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
+	return scan(ctx, root, rel, true)
+}
+
+// WatchTree watches path and its subdirectories, e.g. a drive mounted after
+// Run started. It is safe to call while Run is active and does nothing when
+// Run is not.
+func (w *Watcher) WatchTree(path string) {
+	w.treeMu.Lock()
+	defer w.treeMu.Unlock()
+	if w.addFn != nil {
+		w.addTree(path)
+	}
 }
 
 // ScanAll runs a full scan of every root under the watcher's scan lock, so it
@@ -196,9 +224,10 @@ func (w *Watcher) hiddenSkipped(name string) bool {
 	return !w.S.ShowHidden && strings.HasPrefix(name, ".")
 }
 
-// addTree watches dir and every non-hidden, non-symlinked subdirectory. The
-// walk root may itself be a symlink or junction to a directory; its original
-// path is kept so event names still match the configured root.
+// addTree watches dir and every non-hidden, non-symlinked subdirectory; the
+// caller holds treeMu. The walk root may itself be a symlink or junction to a
+// directory; its original path is kept so event names still match the
+// configured root.
 func (w *Watcher) addTree(dir string) {
 	addOne := func(p string) {
 		if err := w.addFn(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -233,7 +262,7 @@ func (w *Watcher) addTree(dir string) {
 }
 
 func (w *Watcher) rescanLoop(ctx context.Context) {
-	t := time.NewTicker(w.Rescan)
+	t := time.NewTicker(w.RescanInterval)
 	defer t.Stop()
 	for {
 		select {
@@ -307,7 +336,7 @@ func (w *Watcher) handleEvent(ev fsnotify.Event) {
 	}
 	if ev.Op&fsnotify.Create != 0 {
 		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() {
-			w.addTree(ev.Name)
+			w.WatchTree(ev.Name)
 			// The recursive entry scans the parent first, so no separate parent mark.
 			w.mark(dirKey{root.Name, rel}, true, "")
 			return

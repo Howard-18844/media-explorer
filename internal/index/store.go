@@ -33,6 +33,8 @@ type FileRow struct {
 	// Probed is true when the stored probe result belongs to the current
 	// file version (probed_mtime = mtime).
 	Probed bool
+	// AddedAt is when the row was first indexed (Unix ms); rescans keep it.
+	AddedAt int64
 }
 
 // Store reads and writes the files and item_folders tables.
@@ -40,7 +42,7 @@ type Store struct{ DB *sql.DB }
 
 const fileCols = `id, root, rel, parent_rel, name, is_dir, kind, size, mtime,
 	width, height, duration_ms, has_embedded_art, broken,
-	(probed_mtime IS NOT NULL AND probed_mtime = mtime)`
+	(probed_mtime IS NOT NULL AND probed_mtime = mtime), added_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -50,7 +52,7 @@ func scanRow(s scanner) (FileRow, error) {
 	var w, h, dur sql.NullInt64
 	var broken sql.NullString
 	err := s.Scan(&r.ID, &r.Root, &r.Rel, &r.ParentRel, &r.Name, &r.IsDir, &kind, &r.Size, &r.MTime,
-		&w, &h, &dur, &r.HasEmbeddedArt, &broken, &r.Probed)
+		&w, &h, &dur, &r.HasEmbeddedArt, &broken, &r.Probed, &r.AddedAt)
 	if err != nil {
 		return FileRow{}, err
 	}
