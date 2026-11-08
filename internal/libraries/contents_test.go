@@ -39,7 +39,7 @@ func fixture(t *testing.T) Store {
 	for _, item := range []string{"Movies/Item A", "Movies/Item B", "Movies 2/Item C"} {
 		files = append(files, item+"/video.mp4", item+"/cover.mp4")
 	}
-	files = append(files, "Movies/clip.mp4", "Music/song.mp3", "Music/album/track.flac",
+	files = append(files, "Movies/clip.mp4", "Movies/notes.txt", "Music/song.mp3", "Music/album/track.flac",
 		"日本 #1/写真 100%.jpg", "日本 #1/sub/other.jpg")
 	writeFiles(t, mediaDir, files...)
 	files = nil
@@ -152,8 +152,9 @@ func TestContents_MissingFolderSkipped(t *testing.T) {
 		t.Fatalf("states %+v", states)
 	}
 	lib.Folders = []Folder{{"nope", ""}}
-	if _, states, _ = s.Contents(context.Background(), lib, ViewItems, nil); states[0].State != "missing" {
-		t.Fatalf("unknown root: %+v", states)
+	_, states, err = s.Contents(context.Background(), lib, ViewItems, nil)
+	if err != nil || states[0].State != "missing" {
+		t.Fatalf("unknown root: %+v err=%v", states, err)
 	}
 }
 
@@ -197,7 +198,12 @@ func TestContents_UsesIndex(t *testing.T) {
 	}
 }
 
-func BenchmarkContents_20k(b *testing.B) {
+func BenchmarkContents_20k(b *testing.B) { benchContents(b, 0) }
+
+// BenchmarkContents_20kLoose adds 1000 plain dirs of 5 loose clips per root.
+func BenchmarkContents_20kLoose(b *testing.B) { benchContents(b, 1000) }
+
+func benchContents(b *testing.B, plainDirs int) {
 	d, err := db.Open(filepath.Join(b.TempDir(), "me.db"))
 	if err != nil {
 		b.Fatal(err)
@@ -215,6 +221,13 @@ func BenchmarkContents_20k(b *testing.B) {
 	}
 	for _, root := range []string{"a", "b"} {
 		ins(root, "Movies", "", "Movies", 1, "dir")
+		for i := 0; i < plainDirs; i++ {
+			rel := fmt.Sprintf("Movies/Extra %04d", i)
+			ins(root, rel, "Movies", rel[7:], 1, "dir")
+			for j := 0; j < 5; j++ {
+				ins(root, fmt.Sprintf("%s/clip%d.mp4", rel, j), rel, fmt.Sprintf("clip%d.mp4", j), 0, "video")
+			}
+		}
 		for i := 0; i < 10000; i++ {
 			name := fmt.Sprintf("Item %05d", i)
 			rel := "Movies/" + name
@@ -236,7 +249,7 @@ func BenchmarkContents_20k(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		rows, _, err := s.Contents(context.Background(), lib, ViewItems, nil)
-		if err != nil || len(rows) != 20000 {
+		if err != nil || len(rows) != 20000+10*plainDirs {
 			b.Fatalf("rows=%d err=%v", len(rows), err)
 		}
 	}

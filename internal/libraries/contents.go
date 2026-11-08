@@ -189,6 +189,18 @@ func (s Store) folderRows(ctx context.Context, f Folder, t Type) ([]index.FileRo
 // idBatch is the number of ids per IN query.
 const idBatch = 500
 
+func itemDirsSQL(where string) string {
+	return `SELECT ` + fileCols + `, i.dir_id IS NOT NULL, m.kind FROM files f
+		LEFT JOIN item_folders i ON i.dir_id=f.id
+		LEFT JOIN files m ON m.id = json_extract(i.main_ids, '$[0]')
+		WHERE ` + where + ` AND f.is_dir=1`
+}
+
+func looseSQL(n int, ks string) string {
+	return `SELECT ` + fileCols + ` FROM files f WHERE f.root=? AND f.parent_rel IN (` +
+		strings.TrimSuffix(strings.Repeat("?,", n), ",") + `) AND f.is_dir=0 AND f.kind IN (` + ks + `)`
+}
+
 func (s Store) itemRows(ctx context.Context, f Folder, t Type) ([]index.FileRow, error) {
 	where, args := subtreeWhere(f)
 	kinds := KindsFor(t)
@@ -201,13 +213,12 @@ func (s Store) itemRows(ctx context.Context, f Folder, t Type) ([]index.FileRow,
 	// items, classified by the kind of their first main file (joined in the
 	// same query); the rest hold loose files.
 	var out []index.FileRow
+	// Nested item dirs are listed as items too: every item folder under the
+	// library folder counts.
 	plain := []string{f.Rel} // parents of loose files: the folder itself and non-item dirs
 	var isItem bool
 	var mainKind sql.NullString
-	err := s.query(ctx, `SELECT `+fileCols+`, i.dir_id IS NOT NULL, m.kind FROM files f
-		LEFT JOIN item_folders i ON i.dir_id=f.id
-		LEFT JOIN files m ON m.id = json_extract(i.main_ids, '$[0]')
-		WHERE `+where+` AND f.is_dir=1`, args,
+	err := s.query(ctx, itemDirsSQL(where), args,
 		func() []any { return []any{&isItem, &mainKind} },
 		func(r index.FileRow) error {
 			switch {
@@ -243,8 +254,7 @@ func (s Store) itemRows(ctx context.Context, f Folder, t Type) ([]index.FileRow,
 			args = append(args, p)
 		}
 		args = append(args, kargs...)
-		err := s.query(ctx, `SELECT `+fileCols+` FROM files f WHERE f.root=? AND f.parent_rel IN (`+
-			strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+`) AND f.is_dir=0 AND f.kind IN (`+ks+`)`,
+		err := s.query(ctx, looseSQL(len(batch), ks),
 			args, nil, func(r index.FileRow) error { out = append(out, r); return nil })
 		if err != nil {
 			return nil, err
