@@ -18,6 +18,13 @@ docker compose up -d --build
 
 Open http://<host>:8750 and create the admin account.
 
+To stamp a version (shown in `/api/health` and the startup log; default `dev`):
+
+```sh
+docker compose build --build-arg VERSION=1.0.0
+docker compose up -d
+```
+
 ## Ports
 
 Only 8750 (TCP) is used. It never uses 8096, 8920, 7359 or 1900.
