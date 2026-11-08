@@ -230,7 +230,14 @@ func (w *Watcher) hiddenSkipped(name string) bool {
 // configured root.
 func (w *Watcher) addTree(dir string) {
 	addOne := func(p string) {
-		if err := w.addFn(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err := w.addFn(p)
+		switch {
+		case err == nil, errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrPermission):
+			// A folder the app may not read (lost+found, "System Volume
+			// Information") is skipped, as the scanner skips it.
+			slog.Debug("not watching unreadable folder", "path", p, "err", err)
+		default:
 			w.setDegraded(err)
 		}
 	}

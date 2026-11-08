@@ -37,6 +37,42 @@ func TestOpen_CreatesSchemaAndWAL(t *testing.T) {
 	}
 }
 
+// A read-then-write transaction must not fail when another connection commits
+// between its read and its write (the first-admin setup failed this way while
+// the initial scan of large drives was writing). Write transactions take the
+// write lock at BEGIN, so the other writer waits instead.
+func TestOpen_ReadThenWriteTxSurvivesConcurrentWriter(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "me.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	tx, err := d.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM users`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	other := make(chan error, 1)
+	go func() {
+		_, err := d.Exec(`INSERT INTO user_settings(user_id, key, value) VALUES(1,'k','v')`)
+		other <- err
+	}()
+	time.Sleep(200 * time.Millisecond) // let the other writer reach SQLite first
+	if _, err := tx.Exec(`INSERT INTO users(username, pass_hash, is_admin, created_at) VALUES('a','h',1,0)`); err != nil {
+		t.Fatalf("write after concurrent writer: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-other; err != nil {
+		t.Fatalf("other writer: %v", err)
+	}
+}
+
 func TestOpen_Idempotent(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "me.db")
 	d, err := Open(p)

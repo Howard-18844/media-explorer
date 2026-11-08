@@ -180,6 +180,19 @@ func TestWatcher_NotExistAddIsNotDegraded(t *testing.T) {
 	}
 }
 
+// A folder the app may not read (e.g. "System Volume Information" or
+// lost+found on a drive) is skipped like the scanner skips it; it must not
+// switch off live watching for everything else.
+func TestWatcher_PermissionDeniedAddIsNotDegraded(t *testing.T) {
+	e := setup(t)
+	wr := startWatcher(t, e, time.Hour, func(w *Watcher) {
+		w.add = func(string) error { return syscall.EACCES }
+	})
+	if d := wr.w.Degraded(); d != "" {
+		t.Fatalf("Degraded() = %q, want empty", d)
+	}
+}
+
 func TestWatcher_ErrorsChannelDegradesAndRescans(t *testing.T) {
 	e := setup(t)
 	wr := startWatcher(t, e, time.Hour, nil)

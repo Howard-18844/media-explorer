@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -154,6 +155,7 @@ func (s *server) authFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, auth.ErrSetupDone):
 		writeErr(w, http.StatusConflict, "setup already completed")
 	default:
+		slog.Error("auth request failed", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 	}
 }
