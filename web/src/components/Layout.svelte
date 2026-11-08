@@ -171,7 +171,7 @@
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
     <main>
-      <Browser {entries} {view} {tileSize} onNavigate={go} onOpenItem={showEntry} onOpenImage={showEntry}
+      <Browser path={current} {entries} {view} {tileSize} onNavigate={go} onOpenItem={showEntry} onOpenImage={showEntry}
         onPreview={showEntry} onSelectionChange={selectionChanged} />
     </main>
     <aside class="preview" class:open={previewOpen} aria-label="Preview">

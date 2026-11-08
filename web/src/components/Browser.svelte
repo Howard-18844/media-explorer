@@ -9,8 +9,9 @@
   import KindIcon from './KindIcon.svelte'
 
   let {
-    entries, view, tileSize, onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange,
+    path, entries, view, tileSize, onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange,
   }: {
+    path: string
     entries: Entry[]
     view: 'grid' | 'details'
     tileSize: number
@@ -51,10 +52,18 @@
   const isTyping = (t: Element | null) =>
     !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || (t as HTMLElement).isContentEditable)
 
-  // After a folder load, put focus in the grid (unless the user is typing somewhere).
+  // Focus the grid only when the folder path changes (a navigation), never on same-path reloads,
+  // and only if focus is nowhere meaningful (body, the grid itself, or a removed element).
+  let focusedPath: string | null = null
   $effect(() => {
-    void entries
-    untrack(() => { if (!isTyping(document.activeElement)) focusGrid() })
+    const p = path
+    untrack(() => {
+      if (p === focusedPath) return
+      focusedPath = p
+      const a = document.activeElement
+      const grid = root?.querySelector('[role=listbox]')
+      if (!a || a === document.body || a === grid || !a.isConnected) focusGrid()
+    })
   })
 
   // Ctrl+A anywhere outside text fields selects items, never page text.
