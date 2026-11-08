@@ -125,7 +125,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	// No WriteTimeout: SSE and large file streams must not be cut off.
 	// BaseContext ends SSE streams promptly on shutdown. In-flight downloads
 	// (ServeContent ignores ctx) continue until the Shutdown deadline, after
-	// which srv.Close cuts them. No WriteTimeout: SSE and large streams.
+	// which srv.Close cuts them.
 	srv := &http.Server{Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 	serveErr := make(chan error, 1)
