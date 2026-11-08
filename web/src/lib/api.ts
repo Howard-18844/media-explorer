@@ -11,7 +11,7 @@ export type Entry = {
   broken?: string
   thumb?: string
   mosaic?: number[]
-  item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[] }
+  item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[]; mainKind?: 'audio' | 'video' }
 }
 export type UserSettings = {
   hoverSound: boolean

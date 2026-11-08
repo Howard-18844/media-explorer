@@ -41,11 +41,13 @@ type Entry struct {
 	Item       *ItemInfo `json:"item,omitempty"`
 }
 
-// ItemInfo describes an item folder's tile and hover preview.
+// ItemInfo describes an item folder's tile and hover preview. MainKind is the
+// kind of the first main file ("audio" or "video"), for the fallback icon.
 type ItemInfo struct {
-	Tile  string     `json:"tile"`
-	Hover *HoverInfo `json:"hover,omitempty"`
-	Main  []int64    `json:"main"`
+	Tile     string     `json:"tile"`
+	Hover    *HoverInfo `json:"hover,omitempty"`
+	Main     []int64    `json:"main"`
+	MainKind string     `json:"mainKind,omitempty"`
 }
 
 // HoverInfo is the hover preview source: a video file or an image URL.
@@ -483,6 +485,11 @@ func (s *server) itemInfo(it media.Item, tile media.Source, refs map[int64]index
 	info := &ItemInfo{Main: it.Main}
 	if info.Main == nil {
 		info.Main = []int64{}
+	}
+	if len(it.Main) > 0 {
+		if m, ok := refs[it.Main[0]]; ok && (m.Kind == media.KindAudio || m.Kind == media.KindVideo) {
+			info.MainKind = string(m.Kind)
+		}
 	}
 	if src := tile; src.Kind != "none" {
 		if f, ok := refs[src.FileID]; ok && usable(f, src.Embedded, failed) {

@@ -21,6 +21,8 @@
   const isItem = $derived(entry.kind === 'dir' && !!entry.item)
   const hoverable = $derived(!entry.broken && (!!entry.item?.hover || (entry.kind === 'video' && !entry.item && !!entry.thumb)))
   const iconSize = $derived(Math.round(size * 0.4))
+  // An item folder without a usable tile shows the icon of its main files.
+  const itemKind = $derived(entry.item?.mainKind ?? 'audio')
 
   let frac = $state(0)
   let frame: HTMLDivElement | undefined = $state()
@@ -73,9 +75,9 @@
       <div class="broken" title={entry.broken}><span aria-hidden="true">⚠</span></div>
     {:else if isItem}
       {#if entry.item!.tile}
-        <ThumbImg url={entry.item!.tile + '&v=' + v} kind="audio" {iconSize} />
+        <ThumbImg url={entry.item!.tile + '&v=' + v} kind={itemKind} {iconSize} />
       {:else}
-        <KindIcon kind="audio" size={iconSize} />
+        <KindIcon kind={itemKind} size={iconSize} />
       {/if}
     {:else if entry.kind === 'dir'}
       {#if entry.mosaic?.length}

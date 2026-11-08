@@ -215,6 +215,9 @@ func TestLs_ItemFolderEntry(t *testing.T) {
 	if en.Item.Hover == nil || en.Item.Hover.Kind != "video" || en.Item.Hover.URL != fmt.Sprintf("/api/file/%d", cv) {
 		t.Fatalf("hover %+v", en.Item.Hover)
 	}
+	if en.Item.MainKind != "video" {
+		t.Fatalf("mainKind %q", en.Item.MainKind)
+	}
 }
 
 func TestLs_AudioItemHoverEmbeddedArt(t *testing.T) {
@@ -229,6 +232,9 @@ func TestLs_AudioItemHoverEmbeddedArt(t *testing.T) {
 	}
 	if !strings.HasPrefix(en.Item.Tile, "/api/art/") || strings.Contains(en.Item.Tile, "v=") {
 		t.Fatalf("tile %q", en.Item.Tile)
+	}
+	if en.Item.MainKind != "audio" {
+		t.Fatalf("mainKind %q", en.Item.MainKind)
 	}
 }
 
