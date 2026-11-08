@@ -124,8 +124,8 @@
   }
   // Background refresh of the open folder after a server "dir" event. It is not a navigation: it
   // never bumps loadSeq (so it cannot supersede a pending user navigation), is skipped while one is
-  // loading, is dropped if a navigation started or the folder changed meanwhile, and stays silent
-  // on errors. Bursts are debounced.
+  // loading (and tried again after it), is dropped if a navigation started or the folder changed
+  // meanwhile, and stays silent on errors. Bursts are debounced.
   let navLoads = 0
   let refreshSeq = 0
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -135,7 +135,8 @@
   }
   async function refresh() {
     const path = current
-    if (!path || navLoads > 0) return
+    if (!path) return
+    if (navLoads > 0) { scheduleRefresh(); return } // the navigation may fail and leave this folder
     const nav0 = loadSeq
     const seq = ++refreshSeq
     try {
