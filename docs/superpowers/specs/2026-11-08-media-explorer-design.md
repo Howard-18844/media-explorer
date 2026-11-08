@@ -55,6 +55,8 @@ debian host (N95, 16 GB, /dev/dri passed through)
    │            media read-only, no network, returns plans only
    └─ volumes
       ├─ /media  user media (bind mount, read-write; can be several roots)
+      ├─ /drives external USB drives (bind mount with rslave propagation, so
+      │          drives plugged in after start appear; see §5.12)
       └─ /data   SQLite DB, thumbnail/preview cache, converted files, models (SSD)
 ```
 
@@ -143,6 +145,7 @@ Each component is a Go package behind an interface, so it can be replaced withou
 - Walks the configured media roots at startup and watches them with fsnotify (with a periodic rescan as a safety net, since inotify can miss events on network mounts).
 - Stores: path, parent, name, size, mtime, kind (dir/image/video/audio/subtitle/other), item-folder flag, and probe data (dimensions, duration, codecs, streams).
 - Change detection is by `(size, mtime)`. Unchanged files are never re-probed.
+- **A missing drive is never treated as deleted files.** If a volume (§5.12) is offline, its rows are kept and marked offline instead of being removed (details in §5.12).
 
 ### 5.2 `jobs`
 - In-process priority queue persisted in SQLite (survives restarts).
@@ -284,20 +287,81 @@ for f in files(root, recursive=True, ext=["jpg", "jpeg"]):
 
 **External use:** the same `mediaexplorer` package can be installed on another PC (`pip install`) with an API token. Plans submitted that way appear in the same review screen.
 
+### 5.12 `libraries` — groups of folders (Jellyfin/Emby style)
+
+A **library** is a named group of folders that is shown as one place. The folders can sit anywhere in any media root, including external USB drives. For example, "Movies" can hold `/media/Movies`, `/drives/WD_4TB/Films` and `/drives/Seagate/Movies 2`. Libraries are views: files stay where they are, and the normal Explorer tree is unchanged.
+
+**Creating and editing (admin only, like Jellyfin's "Add media library")**
+```
+┌ Add library ─────────────────────────────────────────────┐
+│ Name   [Movies                 ]                         │
+│ Type   [🎬 Movies ▾]  Movies · TV · Music · Photos · Mixed│
+│ Folders                                                  │
+│   📁 media / Movies                         ● online  [✕]│
+│   💾 WD_4TB / Films                         ● online  [✕]│
+│   💾 Seagate / Movies 2                     ○ offline [✕]│
+│   [＋ Add folder]                                        │
+│                                      [Cancel]  [Save]    │
+└──────────────────────────────────────────────────────────┘
+```
+- **Add folder** opens a folder picker that browses the media roots and every connected drive (💾 icon, drive label, free/total space). Several folders can be ticked at once. The picker shows folders only.
+- **Type** sets the default view, sort and kinds shown: Movies and TV show videos, Music shows audio, Photos shows images, and Mixed shows everything. The type can be changed at any time.
+- A folder can belong to several libraries. Adding a folder that is inside another folder of the same library is refused with a message, because its contents are already included.
+- Libraries can be renamed, re-ordered in the sidebar (drag), given an icon, and deleted. Deleting a library never touches files.
+- A library's folders can be added or removed later. The view updates immediately, and no re-indexing is needed, because roots are indexed in full anyway (§5.1).
+- All logged-in users see all libraries. Per-user library access is left for later.
+
+**Viewing**
+- The sidebar has a **Libraries** section above the folder tree. Clicking a library opens it in the same grid/details view as a folder, with the same tiles, `folder.jpg` posters, hover covers, sound toggle, selection, preview pane and context menu.
+- Breadcrumb: `Libraries › Movies`. Opening a folder from a library goes into the real folder; Back returns to the library.
+- Three views, chosen from the toolbar:
+  - **Items** (default): every item folder (§3) found anywhere under the library's folders, plus loose media files of the library's kinds that are not inside an item folder. Merged into one list.
+  - **Folders:** the top level of each library folder, merged into one list (like Jellyfin's folder view).
+  - **All files:** every media file of the library's kinds, flattened.
+- Sort by name (natural order), date added, date modified, size, duration or resolution. The default comes from the type: name for Movies/TV/Music, date for Photos.
+- **Same name in two folders:** both are shown. Each tile has a small source badge (the root or drive name), and the details view has a "Location" column.
+- **Context menu extras:** "Open file location" jumps to the real folder in the Explorer tree.
+- **Search scope** (Phase 3): "this library" is added next to "whole library" and "current folder".
+- **Live updates:** changes inside any of a library's folders refresh the open library view, using the same watcher events as folders.
+- **Performance target:** a library with 20k items opens in under 300 ms on the N95 and scrolls as smoothly as a large folder.
+
+**External drives**
+- Drives are mounted on the host under one parent folder (for example `/mnt/drives/<label>`), and that parent is bind-mounted into the container as `/drives` with `propagation: rslave`. That makes a drive plugged in while the app is running appear without a restart.
+- A root can be marked **removable** (`ME_REMOVABLE_ROOTS`). Each first-level folder of a removable root is one **volume**, i.e. one drive, named by its label. A normal root is one volume.
+- **Offline detection.** A volume is offline when any of these is true:
+  - its folder is gone;
+  - its folder is no longer a mount point (the empty mount-point folder is left behind);
+  - reading it fails with an I/O error.
+
+  The app checks connected drives cheaply every 15 s and also reacts to watcher events on the parent folder.
+- **While offline:**
+  - The volume's index rows, thumbnails and (later) tags and metadata are kept.
+  - Its tiles stay in libraries but are greyed out with a "Drive offline: WD_4TB" badge. Its folders show "offline" in the tree and library editor.
+  - Play, open and file actions are disabled, with a message asking to reconnect the drive.
+  - A "Hide offline items" toggle hides them instead.
+- **Reconnected:** the volume is marked online and rescanned. Files are matched by path, size and mtime, so unchanged files keep their thumbnails and metadata and nothing is re-probed.
+- **Safety guard for every root:** a scan that finds a whole volume empty or unreadable, when the index has files for it, marks the volume offline instead of deleting its rows. Deleting files for real still works, because the folder itself remains readable.
+- Filesystems: ext4, exFAT and NTFS (`ntfs3`) drives all work. The README explains mounting with `uid=1000,gid=1000,nofail` (fstab by UUID, recommended) or automatic mounting with `udiskie`, and raising `fs.inotify.max_user_watches` for large drives.
+- Trash (Phase 5) is kept per volume (`<volume>/.trash/`), so deleting from a drive never copies files to another disk.
+
 ## 6. UI
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │ ← → ↑  Media > Photos > 2025 > Japan    🔊 [🔍 search…    ]  │
 ├────────────┬─────────────────────────────────────┬───────────┤
-│ 📁 Media   │ [▦ thumbs][≡ details]  size ━━●━━━   │ Preview   │
-│  📁 Photos │ ┌────┐┌────┐┌────┐┌────┐┌────┐       │ ┌───────┐ │
-│  📁 Videos │ │ 🖼 ││ ▶  ││ 🖼 ││ ▶  ││ 🖼 │       │ │       │ │
-│  📁 Movies │ └────┘└────┘└────┘└────┘└────┘       │ └───────┘ │
-│ ⭐ Tagged  │                                      │ name, res │
-│ 🗑 Trash   │                                      │ tags, subs│
+│ 📚 Libraries│ [▦ thumbs][≡ details]  size ━━●━━━   │ Preview   │
+│  🎬 Movies │ ┌────┐┌────┐┌────┐┌────┐┌────┐       │ ┌───────┐ │
+│  🎵 Music  │ │ 🖼 ││ ▶  ││ 🖼 ││ ▶  ││ 🖼 │       │ │       │ │
+│ 📁 Media   │ └────┘└────┘└────┘└────┘└────┘       │ └───────┘ │
+│  📁 Photos │                                      │ name, res │
+│ 💾 WD_4TB  │                                      │ tags, subs│
+│ ⭐ Tagged  │                                      │           │
+│ 🗑 Trash   │                                      │           │
 └────────────┴─────────────────────────────────────┴───────────┘
 ```
+
+- **Sidebar:** Libraries (§5.12) first, then the media roots and connected drives as a normal folder tree.
 
 - **Navigation:** folder tree, breadcrumb (click to jump, or type a path), back/forward/up, keyboard shortcuts.
 - **Views:** a thumbnail grid with a size slider (small → extra large, like Windows), and a details list (name, type, size, date, resolution, duration). Sort by any column.
@@ -307,7 +371,7 @@ for f in files(root, recursive=True, ext=["jpg", "jpeg"]):
 - **Drag-and-drop** to move (Ctrl to copy). Drag files in from the desktop to upload.
 - **Image viewer:** full screen, arrow keys for previous/next, zoom/pan, slideshow.
 - **Player:** custom controls, quality picker, audio-track picker, subtitle picker (None first), subtitle offset, playback speed, picture-in-picture, keyboard shortcuts, resume position remembered per file.
-- **Settings page:** media roots, hover sound/delay, transcode limits, OpenSubtitles key, Whisper mode and time window, auto-fix mode, users, and a hardware health check (shows VAAPI status).
+- **Settings page:** libraries (§5.12), media roots and drives, hover sound/delay, transcode limits, OpenSubtitles key, Whisper mode and time window, auto-fix mode, users, and a hardware health check (shows VAAPI status).
 - Responsive layout: on phones the tree and preview collapse into drawers, and long-press opens the context menu.
 
 ## 7. Error handling
@@ -354,10 +418,15 @@ services:
     group_add: ["render"]          # or the numeric render group id
     volumes:
       - /srv/media:/media
+      - type: bind                 # external drives, mounted on the host under /mnt/drives/<label>
+        source: /mnt/drives
+        target: /drives
+        bind: { propagation: rslave }
       - ./data:/data
     environment:
       ME_PORT: 8750
-      ME_MEDIA_ROOTS: /media
+      ME_MEDIA_ROOTS: media=/media,drives=/drives
+      ME_REMOVABLE_ROOTS: drives   # each first-level folder is one drive (§5.12)
       ME_THUMB_WORKERS: 2
       ME_MAX_TRANSCODES: 2
       ME_FIX_MODE: on-demand       # off | on-demand | automatic
@@ -395,7 +464,8 @@ services:
 
 - **Unit (Go):** subtitle parsers and converters, item-folder detection, audio cover precedence (all four table rows, plus fallbacks), compatibility classification, fix-ladder selection, path safety, search query building, conflict handling.
 - **Integration:** a fixture library (small mp4, mkv, ts, mp3, wav, deliberately broken or odd-codec files, and srt/ass/vtt/sup/idx subtitles) run through index → thumbs → stream → fix.
-- **UI (Playwright):** browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, folder subtitle auto-selected over embedded, subtitle upload, image edit save, script dry run → plan review (untick a file, untick a folder, select all) → apply → undo.
+- **Libraries:** a library spanning two roots shows both folders' items merged; same-name items both appear with source badges; a nested folder is refused; unmounting a volume (simulated by a fake mount checker in unit tests and by removing a fixture folder in integration tests) marks it offline and keeps every row and thumbnail; remounting restores it without re-probing; a whole-root-empty scan never deletes rows.
+- **UI (Playwright):** create a library from two folders with the picker, items view, folders view, offline greying, "Open file location", browse, multi-select, drag-and-drop, hover cover with sound toggle, player subtitle picker including None, folder subtitle auto-selected over embedded, subtitle upload, image edit save, script dry run → plan review (untick a file, untick a folder, select all) → apply → undo.
 - **Scripts sandbox:** a script that tries to write to `/media`, open a network connection or exceed its limits fails safely and produces no plan. Plan revalidation skips files changed since the dry run.
 - **Hardware smoke test** (run on the N95): VAAPI decode and encode of a 4K HEVC 10-bit clip, tone mapping, and measured transcode speed (target ≥ 1× real time for a 4K → 4K H.264 transcode).
 
@@ -404,6 +474,7 @@ services:
 Each phase ends with something usable.
 
 1. **Browse:** Compose setup, indexer and watcher, Explorer UI (tree, breadcrumb, grid, details view), folder.jpg tiles, generated thumbnails, cover hover with the sound toggle, image viewer.
+1.5. **Libraries:** external drives (removable roots, volumes, offline handling, compose propagation), libraries with the folder picker, Items/Folders/All files views, source badges, sidebar section (§5.12).
 2. **Play:** player; direct play, remux and VAAPI transcode; mp4, mkv, ts, mp3 and wav; resume position; auto-fix (§7.2).
 3. **Search:** FTS5 search and filters.
 4. **Subtitles:** folder and embedded subtitles in all formats, folder-first auto-selection, picker with None, subtitle upload, then OpenSubtitles, then Whisper.
