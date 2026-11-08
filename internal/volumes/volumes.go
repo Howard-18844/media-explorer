@@ -5,6 +5,9 @@ package volumes
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -64,6 +67,22 @@ func NewChecker(mode string) Checker {
 
 type key struct{ root, name string }
 
+// sig is a cheap fingerprint of a volume's top folder.
+type sig struct {
+	valid bool
+	count int
+	mtime time.Time
+}
+
+// entry is the monitor's record of one volume. forced marks a
+// scanner-forced offline state (MarkOffline) that Check keeps sticky.
+type entry struct {
+	v      Volume
+	forced bool
+	sig    sig // top-folder fingerprint when io-error was forced
+	gen    uint64
+}
+
 // Monitor keeps the online state of every volume.
 type Monitor struct {
 	db      *sql.DB
@@ -72,62 +91,127 @@ type Monitor struct {
 	bus     *events.Bus
 	now     func() time.Time
 
-	mu       sync.Mutex
-	state    map[key]Volume
+	checkMu sync.Mutex // serialises Check
+	pubMu   sync.Mutex // orders DB writes and event publishes with state changes
+
+	mu       sync.Mutex // guards state and onOnline; never held across I/O
+	state    map[key]*entry
 	onOnline []func(Volume)
 }
 
 // NewMonitor loads the persisted volume rows; no filesystem access happens
 // until Check.
 func NewMonitor(db *sql.DB, roots pathsafe.Roots, c Checker, bus *events.Bus, now func() time.Time) *Monitor {
-	m := &Monitor{db: db, roots: roots, checker: c, bus: bus, now: now, state: map[key]Volume{}}
+	m := &Monitor{db: db, roots: roots, checker: c, bus: bus, now: now, state: map[key]*entry{}}
 	rows, err := db.Query(`SELECT root, name, online, reason FROM volumes`)
 	if err != nil {
+		slog.Warn("volumes: load state", "err", err)
 		return m
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var v Volume
 		var online int
-		if rows.Scan(&v.Root, &v.Name, &online, &v.Reason) != nil {
+		if err := rows.Scan(&v.Root, &v.Name, &online, &v.Reason); err != nil {
+			slog.Warn("volumes: scan state row", "err", err)
 			continue
 		}
 		v.Online = online != 0
 		v.Rel = v.Name
-		m.state[key{v.Root, v.Name}] = v
+		m.state[key{v.Root, v.Name}] = &entry{v: v, forced: !v.Online && v.Reason == "empty"}
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("volumes: load state", "err", err)
 	}
 	return m
 }
 
-// OnOnline registers f, called when a volume goes offline->online (or is new and online).
+// OnOnline registers f, called when a volume goes offline->online (or is new
+// and online). Callbacks run synchronously in the goroutine that called
+// Check, after the state lock is released; they must not block (start a
+// goroutine for slow work such as a rescan).
 func (m *Monitor) OnOnline(f func(v Volume)) {
 	m.mu.Lock()
 	m.onOnline = append(m.onOnline, f)
 	m.mu.Unlock()
 }
 
-// evaluate inspects one volume on disk.
-func (m *Monitor) evaluate(root config.Root, name string) Volume {
-	v := Volume{Root: root.Name, Name: name, Rel: name}
-	p := root.Path
-	if name != "" {
-		p = filepath.Join(root.Path, name)
+func (m *Monitor) rootByName(name string) (config.Root, bool) {
+	for _, r := range m.roots.List() {
+		if r.Name == name {
+			return r, true
+		}
 	}
+	return config.Root{}, false
+}
+
+func volPath(root config.Root, name string) string {
+	if name == "" {
+		return root.Path
+	}
+	return filepath.Join(root.Path, name)
+}
+
+// fingerprint reads the top folder: visible (non-hidden) entry count and mtime.
+func fingerprint(p string) (sig, error) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return sig{}, err
+	}
+	ents, err := os.ReadDir(p)
+	if err != nil {
+		return sig{}, err
+	}
+	n := 0
+	for _, e := range ents {
+		if !strings.HasPrefix(e.Name(), ".") {
+			n++
+		}
+	}
+	return sig{valid: true, count: n, mtime: fi.ModTime()}, nil
+}
+
+// evaluate inspects one volume on disk. prev (may be nil) supplies the
+// scanner-forced state that stays sticky (R4). The mount check applies only
+// to removable-root volumes (R5).
+func (m *Monitor) evaluate(root config.Root, name string, prev *entry) entry {
+	e := entry{v: Volume{Root: root.Name, Name: name, Rel: name}}
+	fail := func(reason string) entry { e.v.Reason = reason; return e }
+	p := volPath(root, name)
 	if _, err := os.Stat(p); err != nil {
-		v.Reason = "missing"
-		return v
+		if errors.Is(err, fs.ErrNotExist) {
+			return fail("missing")
+		}
+		return fail("io-error")
 	}
-	if ok, err := m.checker.IsMount(p); err != nil || !ok {
-		v.Reason = "not-mounted"
-		return v
+	if root.Removable {
+		if ok, err := m.checker.IsMount(p); err != nil {
+			return fail("io-error")
+		} else if !ok {
+			return fail("not-mounted")
+		}
 	}
-	if _, err := os.ReadDir(p); err != nil {
-		v.Reason = "io-error"
-		return v
+	cur, err := fingerprint(p)
+	if err != nil {
+		return fail("io-error")
 	}
-	v.Online = true
-	v.Free, v.Total = usage(p)
-	return v
+	if prev != nil && prev.forced && !prev.v.Online {
+		switch prev.v.Reason {
+		case "empty":
+			if cur.count == 0 {
+				e.forced, e.v.Reason = true, "empty"
+				return e
+			}
+		case "io-error":
+			if prev.sig.valid && prev.sig.count == cur.count && prev.sig.mtime.Equal(cur.mtime) {
+				e.forced, e.sig, e.v.Reason = true, prev.sig, "io-error"
+				return e
+			}
+		}
+	}
+	e.v.Online = true
+	e.v.Free, e.v.Total = usage(p)
+	return e
 }
 
 // labels lists the first-level, non-hidden folders of a removable root.
@@ -150,12 +234,25 @@ func labels(root config.Root) []string {
 	return out
 }
 
+type snap struct {
+	prev entry // copy
+	had  bool
+}
+
 // Check re-evaluates every volume, persists changes and publishes events.
+// Calls are serialised.
 func (m *Monitor) Check(ctx context.Context) error {
-	var results []Volume
+	m.checkMu.Lock()
+	defer m.checkMu.Unlock()
+
+	type target struct {
+		root config.Root
+		name string
+	}
+	var targets []target
 	for _, root := range m.roots.List() {
 		if !root.Removable {
-			results = append(results, m.evaluate(root, ""))
+			targets = append(targets, target{root, ""})
 			continue
 		}
 		names := labels(root)
@@ -168,47 +265,76 @@ func (m *Monitor) Check(ctx context.Context) error {
 		m.mu.Unlock()
 		seen := map[string]bool{}
 		for _, n := range names {
-			if seen[n] {
-				continue
+			if !seen[n] {
+				seen[n] = true
+				targets = append(targets, target{root, n})
 			}
-			seen[n] = true
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			results = append(results, m.evaluate(root, n))
 		}
 	}
 
-	var changed, came []Volume
-	var firstErr error
-	note := func(err error) {
-		if err != nil && firstErr == nil {
-			firstErr = err
+	snaps := make([]snap, len(targets))
+	m.mu.Lock()
+	for i, t := range targets {
+		if e, ok := m.state[key{t.root.Name, t.name}]; ok {
+			snaps[i] = snap{prev: *e, had: true}
 		}
 	}
+	m.mu.Unlock()
+
+	results := make([]entry, len(targets))
+	for i, t := range targets {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var prev *entry
+		if snaps[i].had {
+			prev = &snaps[i].prev
+		}
+		results[i] = m.evaluate(t.root, t.name, prev)
+	}
+
+	m.pubMu.Lock()
+	var write, changed, came []Volume
 	m.mu.Lock()
-	for _, v := range results {
-		k := key{v.Root, v.Name}
-		old, existed := m.state[k]
-		m.state[k] = v
-		if existed && old.Online == v.Online && old.Reason == v.Reason {
-			if v.Online {
-				note(m.persist(v)) // keep last_seen fresh
+	for i, t := range targets {
+		k := key{t.root.Name, t.name}
+		cur, exists := m.state[k]
+		if exists != snaps[i].had || (exists && cur.gen != snaps[i].prev.gen) {
+			continue // MarkOffline intervened since the snapshot
+		}
+		r := results[i]
+		same := exists && cur.v.Online == r.v.Online && cur.v.Reason == r.v.Reason
+		r.gen = snaps[i].prev.gen
+		m.state[k] = &r
+		if same {
+			if r.v.Online {
+				write = append(write, r.v) // keep last_seen fresh
 			}
 			continue
 		}
-		note(m.persist(v))
-		changed = append(changed, v)
-		if v.Online {
-			came = append(came, v)
+		write = append(write, r.v)
+		changed = append(changed, r.v)
+		if r.v.Online {
+			came = append(came, r.v)
 		}
 	}
 	cbs := append([]func(Volume){}, m.onOnline...)
 	m.mu.Unlock()
 
+	var firstErr error
+	for _, v := range write {
+		if err := m.persist(v); err != nil {
+			slog.Warn("volumes: persist", "root", v.Root, "name", v.Name, "err", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
 	for _, v := range changed {
 		m.bus.Publish(events.Event{Type: "volume", Data: v})
 	}
+	m.pubMu.Unlock()
+
 	for _, v := range came {
 		for _, f := range cbs {
 			f(v)
@@ -217,7 +343,7 @@ func (m *Monitor) Check(ctx context.Context) error {
 	return firstErr
 }
 
-// persist upserts the row; last_seen only advances while online. Caller holds mu.
+// persist upserts the row; last_seen only advances while online.
 func (m *Monitor) persist(v Volume) error {
 	online, seen := 0, int64(0)
 	if v.Online {
@@ -232,7 +358,12 @@ last_seen=CASE WHEN excluded.online=1 THEN excluded.last_seen ELSE volumes.last_
 
 // Run checks every interval until ctx is cancelled (one check immediately).
 func (m *Monitor) Run(ctx context.Context, every time.Duration) {
-	_ = m.Check(ctx)
+	check := func() {
+		if err := m.Check(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("volumes: check", "err", err)
+		}
+	}
+	check()
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -240,7 +371,7 @@ func (m *Monitor) Run(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			_ = m.Check(ctx)
+			check()
 		}
 	}
 }
@@ -252,9 +383,9 @@ func (m *Monitor) List() []Volume {
 	var out []Volume
 	for _, root := range m.roots.List() {
 		start := len(out)
-		for k, v := range m.state {
+		for k, e := range m.state {
 			if k.root == root.Name {
-				out = append(out, v)
+				out = append(out, e.v)
 			}
 		}
 		part := out[start:]
@@ -267,22 +398,40 @@ func (m *Monitor) List() []Volume {
 func (m *Monitor) Online(root, name string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	v, ok := m.state[key{root, name}]
-	return !ok || v.Online
+	e, ok := m.state[key{root, name}]
+	return !ok || e.v.Online
 }
 
 // MarkOffline forces a volume offline with reason (the scanner's guard) and
-// publishes an event if that changes its state.
+// publishes an event if that changes its state. The forced state is sticky:
+// Check keeps an "empty" volume offline until its top folder has a visible
+// entry, and an "io-error" one until Check sees it missing/not-mounted or
+// its visible-entry count or mtime changes.
 func (m *Monitor) MarkOffline(root, name, reason string) {
+	var s sig
+	if reason == "io-error" {
+		if r, ok := m.rootByName(root); ok {
+			s, _ = fingerprint(volPath(r, name))
+		}
+	}
+	m.pubMu.Lock()
+	defer m.pubMu.Unlock()
 	m.mu.Lock()
 	k := key{root, name}
-	if old, ok := m.state[k]; ok && !old.Online && old.Reason == reason {
-		m.mu.Unlock()
-		return
+	old, existed := m.state[k]
+	var gen uint64
+	var was Volume
+	if existed {
+		gen, was = old.gen, old.v
 	}
 	v := Volume{Root: root, Name: name, Rel: name, Reason: reason}
-	m.state[k] = v
-	_ = m.persist(v)
+	m.state[k] = &entry{v: v, forced: true, sig: s, gen: gen + 1}
 	m.mu.Unlock()
+	if existed && !was.Online && was.Reason == reason {
+		return // already in this state: nothing to write or announce
+	}
+	if err := m.persist(v); err != nil {
+		slog.Warn("volumes: persist", "root", root, "name", name, "err", err)
+	}
 	m.bus.Publish(events.Event{Type: "volume", Data: v})
 }
