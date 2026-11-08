@@ -43,3 +43,15 @@ describe('sortEntries library keys', () => {
     expect(sortEntries(a, 'added', 'asc').map((x) => x.name)).toEqual(['y', 'z', 'x'])
   })
 })
+
+describe('sortEntries without dirs first (library views)', () => {
+  it('sorts items and files together', () => {
+    const src = [e('b.jpg', 'image', 0, 3), e('Album', 'dir', 0, 1), e('a.jpg', 'image', 0, 2)]
+    expect(sortEntries(src, 'mtime', 'desc', false).map((x) => x.name)).toEqual(['b.jpg', 'a.jpg', 'Album'])
+    expect(sortEntries(src, 'name', 'asc', false).map((x) => x.name)).toEqual(['a.jpg', 'Album', 'b.jpg'])
+  })
+  it('keeps dirs first by default', () => {
+    const src = [e('b.jpg', 'image', 0, 3), e('Album', 'dir', 0, 1)]
+    expect(sortEntries(src, 'mtime', 'desc').map((x) => x.name)).toEqual(['Album', 'b.jpg'])
+  })
+})

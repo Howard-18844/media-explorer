@@ -18,6 +18,7 @@
   import type { Entry } from '../lib/api'
   import type { Sel } from '../lib/selection'
   import type { SortBy } from '../lib/sort'
+  import { detailColumns } from '../lib/columns'
   import Grid from './Grid.svelte'
   import KindIcon from './KindIcon.svelte'
 
@@ -34,14 +35,8 @@
     onContext: (x: number, y: number, e: Entry) => void
   } = $props()
 
-  const BASE_COLS = 'minmax(220px, 1fr) 110px 90px 170px 110px 80px'
-  const BASE: { label: string; by?: SortBy; right?: boolean }[] = [
-    { label: 'Name', by: 'name' }, { label: 'Type', by: 'kind' }, { label: 'Size', by: 'size', right: true },
-    { label: 'Date modified', by: 'mtime' }, { label: 'Resolution' }, { label: 'Duration', right: true },
-  ]
-  // Library views add a Location column (the root or drive name), so same-named items can be told apart.
-  const COLS = $derived(inLibrary ? BASE_COLS + ' 120px' : BASE_COLS)
-  const cols = $derived(inLibrary ? [...BASE, { label: 'Location' }] : BASE)
+  const cols = $derived(detailColumns(inLibrary))
+  const COLS = $derived(cols.map((c) => c.width).join(' '))
 
   let grid: Grid | undefined = $state()
   export function reveal(i: number) { grid?.reveal(i) }
@@ -53,7 +48,7 @@
   }
 </script>
 
-<Grid bind:this={grid} {items} bind:sel rowsMode rowH={28} headerH={28} minWidth={inLibrary ? 888 : 760} label="Files" {onOpen} {onContext}>
+<Grid bind:this={grid} {items} bind:sel rowsMode rowH={28} headerH={28} minWidth={inLibrary ? 1066 : 760} label="Files" {onOpen} {onContext}>
   {#snippet header()}
     <div class="row hrow" style="grid-template-columns:{COLS}">
       {#each cols as c (c.label)}
@@ -76,7 +71,8 @@
       <span class="t">{new Date(e.mtime).toLocaleString()}</span>
       <span class="t">{e.width && e.height ? `${e.width}×${e.height}` : ''}</span>
       <span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
-      {#if inLibrary}<span class="t">{e.location ?? ''}{e.offline ? ' · offline' : ''}</span>{/if}
+      {#if inLibrary}<span class="t">{e.added ? new Date(e.added).toLocaleString() : ''}</span>
+        <span class="t">{e.location ?? ''}{e.offline ? ' · offline' : ''}</span>{/if}
     </div>
   {/snippet}
 </Grid>

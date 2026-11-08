@@ -57,7 +57,7 @@
       }
     })
   })
-  const sorted = $derived(sortEntries(entries, sortBy, order))
+  const sorted = $derived(sortEntries(entries, sortBy, order, !inLibrary))
 
   // Selection is held as indices into `sorted` (what the lib operates on) and
   // re-mapped by entry path whenever the sorted list changes (re-sort or reload),
