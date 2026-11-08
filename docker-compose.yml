@@ -6,10 +6,16 @@ services:
     group_add: ["${RENDER_GID:?set RENDER_GID in .env - see .env.example}"]
     volumes:
       - ${MEDIA_DIR:-/srv/media}:/media
+      - type: bind
+        source: ${DRIVES_DIR:-/mnt/drives}
+        target: /drives
+        bind:
+          propagation: rslave
       - ./data:/data
     environment:
       ME_PORT: "8750"
-      ME_MEDIA_ROOTS: /media
+      ME_MEDIA_ROOTS: media=/media,drives=/drives
+      ME_REMOVABLE_ROOTS: drives
       ME_THUMB_WORKERS: "2"
     restart: unless-stopped
 

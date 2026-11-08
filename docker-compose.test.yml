@@ -19,5 +19,10 @@ services:
     ports: ["8750:8750"]
     volumes:
       - ./testdata/library:/media:ro
+      - ./testdata/drives:/drives
+    environment:
+      ME_MEDIA_ROOTS: media=/media,drives=/drives
+      ME_REMOVABLE_ROOTS: drives
+      ME_VOLUME_CHECK: exists
     tmpfs:
       - /data:uid=1000,gid=1000

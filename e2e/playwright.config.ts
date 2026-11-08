@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'browse.spec.ts',
+  testMatch: ['browse.spec.ts', 'libraries.spec.ts'],
   globalSetup: './global-setup.ts',
   fullyParallel: false,
   workers: 1,

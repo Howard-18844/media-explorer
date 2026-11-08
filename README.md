@@ -25,6 +25,38 @@ docker compose build --build-arg VERSION=1.0.0
 docker compose up -d
 ```
 
+## External drives
+
+Each first-level folder of `/mnt/drives` (override with `DRIVES_DIR`) is one drive, named by its folder. `/mnt/drives` must exist on the host; compose does not create it:
+
+```sh
+sudo mkdir -p /mnt/drives/WD_4TB
+```
+
+Mount each drive on its own folder by UUID in `/etc/fstab` (`blkid` lists UUIDs):
+
+```fstab
+# exFAT
+UUID=<uuid> /mnt/drives/WD_4TB exfat uid=1000,gid=1000,nofail,x-systemd.device-timeout=5s 0 0
+# NTFS (kernel ntfs3 driver)
+UUID=<uuid> /mnt/drives/WD_4TB ntfs3 uid=1000,gid=1000,nofail,x-systemd.device-timeout=5s 0 0
+# ext4 has no uid option; give the mounted drive to uid 1000 once instead
+UUID=<uuid> /mnt/drives/WD_4TB ext4 nofail,x-systemd.device-timeout=5s 0 0
+```
+
+For ext4 run `sudo chown 1000:1000 /mnt/drives/WD_4TB` once after the first mount.
+
+Alternative: let `udiskie` (or your desktop) auto-mount drives and bind its mount directory, `/media/<user>`, as `DRIVES_DIR` in `.env`.
+
+Watching large drives needs more inotify watches:
+
+```sh
+echo 'fs.inotify.max_user_watches=524288' | sudo tee /etc/sysctl.d/90-inotify.conf
+sudo sysctl --system   # or: sudo sysctl fs.inotify.max_user_watches=524288
+```
+
+Unplugged drives keep their library entries: items show greyed as offline and come back when the drive is reconnected. A missing drive is never treated as deleted files.
+
 ## Ports
 
 Only 8750 (TCP) is used. It never uses 8096, 8920, 7359 or 1900.

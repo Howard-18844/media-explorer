@@ -24,6 +24,14 @@ jpg "$L/Movies/Item A/folder.jpg"
 vid "$L/Movies/Item A/cover.mp4" 2
 vid "$L/Movies/Item A/video.mp4" 5
 
+# External drive USB1 (e2e): Item A is the same-name case against Movies/Item A
+D=drives
+jpg "$D/USB1/Films/Item D/folder.jpg"
+vid "$D/USB1/Films/Item D/cover.mp4" 2
+vid "$D/USB1/Films/Item D/video.mp4" 5
+jpg "$D/USB1/Films/Item A/folder.jpg"
+vid "$D/USB1/Films/Item A/video.mp4" 5
+
 # Music
 jpg "$L/Music/Song B/folder.jpg"
 jpg "$L/Music/Song C/cover.jpg"
