@@ -49,7 +49,10 @@
     if (e.key === 'Escape') { e.preventDefault(); onClose() }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); v.prev() }
     else if (e.key === 'ArrowRight') { e.preventDefault(); v.next() }
-    else if (e.key === ' ') { e.preventDefault(); v.slideshow.toggle() }
+    else if (e.key === ' ') {
+      if ((e.target as HTMLElement).closest('button')) return // let the focused button activate
+      e.preventDefault(); v.slideshow.toggle()
+    }
     else if (e.key === '0') { e.preventDefault(); v.reset() }
     else if (e.key === 'Tab') {
       const f = [...root.querySelectorAll<HTMLElement>('button')]

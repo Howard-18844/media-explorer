@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
-  import { tracker } from '../lib/thumbs'
   import ThumbImg from './ThumbImg.svelte'
   import HoverMedia from './HoverMedia.svelte'
   import KindIcon from './KindIcon.svelte'
@@ -64,8 +63,6 @@
   onDestroy(() => {
     clearTimeout(pressTimer)
     onLeave(entry.id)
-    tracker.drop(entry.id)
-    entry.mosaic?.forEach((id) => tracker.drop(id))
   })
 </script>
 

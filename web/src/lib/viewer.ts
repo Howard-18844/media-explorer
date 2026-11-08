@@ -60,8 +60,9 @@ export function createViewer(images: Entry[], startId: number, onChange: () => v
     next: () => manual(1),
     prev: () => manual(-1),
     zoomAt(factor: number, cx: number, cy: number) {
-      stop()
       const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor))
+      if (z === zoom) return
+      stop()
       if (z === 1) { panX = 0; panY = 0 }
       else {
         panX = cx - (cx - panX) * (z / zoom)

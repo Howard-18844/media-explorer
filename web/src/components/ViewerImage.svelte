@@ -15,6 +15,7 @@
   let phase = $state<'ok' | 'pending' | 'fail'>('ok')
   let tries = 0
   let alive = true
+  let unwant: (() => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const src = $derived(n ? base + '?r=' + n : base)
   const thumbUrl = $derived(entry.thumb ? entry.thumb + '&v=512' : '')
@@ -33,12 +34,13 @@
     if (!alive || u !== src) return
     if (status === 202) {
       phase = 'pending'
-      tracker.want(entry.id, '2048', retry)
+      unwant?.()
+      unwant = tracker.want(entry.id, '2048', retry)
       clearTimeout(timer)
       if (tries++ < 4) timer = setTimeout(() => { if (phase === 'pending') retry() }, 15000)
     } else phase = 'fail'
   }
-  onDestroy(() => { alive = false; clearTimeout(timer) })
+  onDestroy(() => { alive = false; clearTimeout(timer); unwant?.() })
 </script>
 
 <div class="wrap">

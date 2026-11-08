@@ -92,6 +92,12 @@ describe('viewer', () => {
     v.reset(); v.slideshow.toggle(); v.slideshow.toggle()
     expect(v.slideshow.running).toBe(false)
   })
+  it('zoomAt that does not change zoom keeps slideshow running', () => {
+    vi.useFakeTimers()
+    const v = createViewer(imgs, 1)
+    v.slideshow.toggle(); v.zoomAt(0.5, 0, 0)
+    expect(v.slideshow.running).toBe(true)
+  })
   it('destroy clears timer', () => {
     vi.useFakeTimers()
     const v = createViewer(imgs, 1)

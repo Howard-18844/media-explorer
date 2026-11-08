@@ -70,6 +70,7 @@
   })
   let selected = $state<Entry[]>([])
   let autoplay = $state(0)
+  let narrow = $state(false)
   let viewer = $state<{ images: Entry[]; startId: number } | null>(null)
   // An explicit preview request wins over the selection until the selection changes.
   const shown = $derived(previewEntry ?? (selected.length === 1 ? selected[0] : null))
@@ -207,7 +208,11 @@
       if (p && p !== current) go(p)
     }
     window.addEventListener('hashchange', onHash)
-    return () => { alive = false; clearTimeout(sizeTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash) }
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onMq = () => (narrow = mq.matches)
+    onMq()
+    mq.addEventListener('change', onMq)
+    return () => { alive = false; clearTimeout(sizeTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); mq.removeEventListener('change', onMq) }
   })
 </script>
 
@@ -230,7 +235,7 @@
         onPreview={showEntry} onSelectionChange={selectionChanged} />
     </main>
     <aside class="preview" class:open={previewOpen} class:empty={!paneActive} aria-label="Preview">
-      <PreviewPane entry={shown} selection={selected} {autoplay} />
+      <PreviewPane entry={shown} selection={selected} {autoplay} paused={viewer !== null || (narrow && !previewOpen)} />
     </aside>
   </div>
   {#if settingsOpen}
@@ -258,6 +263,7 @@
   .preview { overflow: hidden; transition: width 0.15s; }
   @media (min-width: 768px) {
     .preview.empty { width: 0; border-left-width: 0; }
+    .preview :global(.pane) { width: 300px; }
   }
   @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
   .backdrop { display: none; }

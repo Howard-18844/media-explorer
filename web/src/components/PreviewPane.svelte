@@ -34,21 +34,24 @@
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
 
-  let { entry, selection, autoplay }: {
+  let { entry, selection, autoplay, paused = false }: {
     entry: Entry | null // the single entry to show
     selection: Entry[] // used for the multi-select summary
     autoplay: number // bumped by "open item" to start playback
+    paused?: boolean // pause playback (viewer open, drawer closed)
   } = $props()
 
   const isItem = $derived(!!entry && entry.kind === 'dir' && !!entry.item)
-  let mains = $state<Entry[]>([])
-  let mainsFor = ''
+  // Keyed by path (a string), so a same-path refresh (new Entry object) neither refetches nor resets
+  // mains; the list is only used while its path matches the current item.
+  const itemPath = $derived(isItem ? entry!.path : '')
+  let mainsState = $state<{ path: string; list: Entry[] }>({ path: '', list: [] })
+  const mains = $derived(mainsState.path === itemPath ? mainsState.list : [])
   $effect(() => {
-    const e = entry
-    if (!e || !e.item) { mains = []; mainsFor = ''; return }
-    mainsFor = e.path
-    mains = []
-    loadMains(e).then((m) => { if (untrack(() => mainsFor) === e.path) mains = m }, () => {})
+    const p = itemPath
+    if (!p) return
+    const e = untrack(() => entry!)
+    loadMains(e).then((list) => { if (untrack(() => itemPath) === p) mainsState = { path: p, list } }, () => {})
   })
 
   // The playable file: the entry itself, or an item folder's first main file.
@@ -85,6 +88,7 @@
   // "Open item" (double-click) requests playback of the entry shown at that moment; it fires once
   // the media element exists (the item's main files may still be loading).
   let mediaEl = $state<HTMLMediaElement | null>(null)
+  $effect(() => { if (paused) mediaEl?.pause() })
   let playFor = $state<string | null>(null)
   let lastAutoplay = untrack(() => autoplay)
   $effect(() => {
@@ -154,7 +158,7 @@
 </div>
 
 <style>
-  .pane { width: 300px; padding: 12px; overflow: auto; height: 100%; user-select: text; -webkit-user-select: text; }
+  .pane { width: 100%; min-width: 0; padding: 12px; overflow: auto; height: 100%; user-select: text; -webkit-user-select: text; }
   .visual { display: grid; gap: 8px; margin-bottom: 12px; }
   .art, video, audio { width: 100%; }
   .art { aspect-ratio: 1; max-height: 276px; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }

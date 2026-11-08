@@ -5,7 +5,8 @@ export function createThumbTracker() {
   const ids = new Map<number, Set<string>>()
   const key = (id: number, v: string) => id + ':' + v
   return {
-    want(id: number, v: string, onReady: () => void) {
+    // Returns an unsubscribe that removes exactly this callback.
+    want(id: number, v: string, onReady: () => void): () => void {
       const k = key(id, v)
       let s = waiting.get(k)
       if (!s) waiting.set(k, (s = new Set()))
@@ -13,6 +14,12 @@ export function createThumbTracker() {
       let vs = ids.get(id)
       if (!vs) ids.set(id, (vs = new Set()))
       vs.add(v)
+      return () => {
+        const cur = waiting.get(k)
+        if (!cur) return
+        cur.delete(onReady)
+        if (!cur.size) { waiting.delete(k); ids.get(id)?.delete(v) }
+      }
     },
     ready(id: number, v: string) {
       const k = key(id, v)

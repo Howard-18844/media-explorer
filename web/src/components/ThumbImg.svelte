@@ -22,6 +22,7 @@
   let tries = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let alive = true
+  let unwant: (() => void) | undefined
   let lastUrl = ''
   const asset = $derived(parseAsset(url))
   const src = $derived(n ? url + (url.includes('?') ? '&' : '?') + 'r=' + n : url)
@@ -31,6 +32,8 @@
     lastUrl = url
     n = 0; phase = 'ok'; loaded = false; tries = 0
     clearTimeout(timer)
+    unwant?.()
+    unwant = undefined
   })
 
   function retry() {
@@ -46,7 +49,8 @@
     if (!alive || u !== src) return
     if (status === 202 && asset) {
       phase = 'pending'
-      tracker.want(asset.id, asset.v, retry)
+      unwant?.()
+      unwant = tracker.want(asset.id, asset.v, retry)
       // Safety net for a missed SSE event (reconnect gap): poll again a few times.
       if (tries++ < 3) {
         clearTimeout(timer)
@@ -62,7 +66,7 @@
   onDestroy(() => {
     alive = false
     clearTimeout(timer)
-    if (asset && asset.v !== 'sprite') tracker.drop(asset.id)
+    unwant?.()
   })
 </script>
 
