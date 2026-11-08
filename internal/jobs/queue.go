@@ -23,6 +23,10 @@ const (
 // maxAttempts is the total number of tries before a job is marked failed.
 const maxAttempts = 3
 
+// failedRetention is how long failed jobs are kept (by created_at) for
+// inspection; older ones are deleted at Start.
+const failedRetention = 7 * 24 * time.Hour
+
 const (
 	claimRetry   = 250 * time.Millisecond
 	finishTries  = 5
@@ -134,11 +138,16 @@ func (q *Queue) Bump(kind string, target int64, arg string, prio int) error {
 	return err
 }
 
-// Start resets interrupted jobs and launches the workers. It returns
-// immediately; workers stop when ctx is canceled.
+// Start resets interrupted jobs, deletes failed jobs older than
+// failedRetention and launches the workers. It returns immediately; workers
+// stop when ctx is canceled.
 func (q *Queue) Start(ctx context.Context) {
 	if _, err := q.db.Exec(`UPDATE jobs SET state='queued' WHERE state='running'`); err != nil {
 		q.Log.Error("jobs: reset running rows failed", "err", err)
+	}
+	if _, err := q.db.Exec(`DELETE FROM jobs WHERE state='failed' AND created_at < ?`,
+		time.Now().Add(-failedRetention).Unix()); err != nil {
+		q.Log.Error("jobs: pruning failed rows failed", "err", err)
 	}
 	for i := 0; i < q.workers; i++ {
 		go q.worker(ctx)

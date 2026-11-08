@@ -336,3 +336,36 @@ func TestFinishError_RetriesThenSucceeds(t *testing.T) {
 		t.Fatalf("rows left: %d", n)
 	}
 }
+
+func TestStart_PrunesOldFailedJobs(t *testing.T) {
+	q, d := newQ(t, 1)
+	now := time.Now()
+	ins := func(target int, state string, created time.Time) {
+		t.Helper()
+		if _, err := d.Exec(`INSERT INTO jobs(kind,target_id,arg,priority,state,created_at) VALUES('k',?,'',10,?,?)`,
+			target, state, created.Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins(1, "failed", now.Add(-8*24*time.Hour))  // old failure: pruned
+	ins(2, "failed", now.Add(-6*24*time.Hour))  // recent failure: kept
+	ins(3, "queued", now.Add(-30*24*time.Hour)) // old but pending: not pruned, it runs
+	q.Handle("k", func(context.Context, Job) error { return nil })
+	start(t, q)
+	waitDone(t, q)
+	var ids []int
+	rows, err := d.Query(`SELECT target_id FROM jobs ORDER BY target_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	// target 3 ran and was deleted on success; only the recent failure stays.
+	if len(ids) != 1 || ids[0] != 2 {
+		t.Fatalf("remaining jobs %v, want [2]", ids)
+	}
+}
