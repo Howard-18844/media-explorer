@@ -103,17 +103,20 @@ type listing struct {
 
 // itemQuery loads item folders with, in the same row, the few columns their
 // entries need of: the file the tile comes from (TileSource's order), the
-// hover image when there is no cover video, and the first main file. Each
+// hover image when there is no cover video, the first main file, and whether
+// the cover video's row exists (a video hover needs it). Each
 // column costs, so only those are read; reference files are inside the item
 // folder, so they share its root.
 const itemQuery = `SELECT i.dir_id, i.folder_img_id, i.cover_video_id, i.cover_image_id, i.main_ids,
 	t.id, t.rel, t.kind, t.size, t.mtime, t.has_embedded_art, t.broken, (t.probed_mtime IS NOT NULL AND t.probed_mtime = t.mtime),
 	h.id, h.rel, h.size, h.mtime,
-	m.id, m.kind, m.has_embedded_art, m.width, m.height, m.duration_ms
+	m.id, m.rel, m.kind, m.size, m.mtime, m.has_embedded_art, m.width, m.height, m.duration_ms,
+	v.id
 	FROM item_folders i
 	LEFT JOIN files t ON t.id = COALESCE(i.folder_img_id, i.cover_image_id, i.cover_video_id, json_extract(i.main_ids, '$[0]'))
 	LEFT JOIN files h ON i.cover_video_id IS NULL AND h.id = i.cover_image_id
 	LEFT JOIN files m ON m.id = json_extract(i.main_ids, '$[0]')
+	LEFT JOIN files v ON v.id = i.cover_video_id
 	WHERE i.dir_id IN ` + idSet
 
 func baseName(rel string) string { return rel[strings.LastIndexByte(rel, '/')+1:] }
@@ -136,14 +139,16 @@ func (d *Deps) items(dirs []index.FileRow) (map[int64]media.Item, map[int64]inde
 		tArt, tProbed        sql.NullBool
 		hID, hSize, hMTime   sql.NullInt64
 		hRel                 sql.NullString
-		mID, mW, mH, mDur    sql.NullInt64
-		mKind                sql.NullString
+		mID, mSize, mMTime   sql.NullInt64
+		mW, mH, mDur, vID    sql.NullInt64
+		mRel, mKind          sql.NullString
 		mArt                 sql.NullBool
 	)
 	dest := []any{&dir, &fi, &cv, &ci, &mains,
 		&tID, &tRel, &tKind, &tSize, &tMTime, &tArt, &tBroken, &tProbed,
 		&hID, &hRel, &hSize, &hMTime,
-		&mID, &mKind, &mArt, &mW, &mH, &mDur}
+		&mID, &mRel, &mKind, &mSize, &mMTime, &mArt, &mW, &mH, &mDur,
+		&vID}
 	err := d.eachRow(itemQuery, ids, func(rows *sql.Rows) error {
 		if err := rows.Scan(dest...); err != nil {
 			return err
@@ -166,10 +171,15 @@ func (d *Deps) items(dirs []index.FileRow) (map[int64]media.Item, map[int64]inde
 		if mID.Valid {
 			m, ok := refs[mID.Int64] // the tile may be the main file itself
 			if !ok {
-				m = index.FileRow{ID: mID.Int64, Root: r, Kind: media.Kind(mKind.String), HasEmbeddedArt: mArt.Bool}
+				// Full enough for its art URL (embedded-art hover or tile).
+				m = index.FileRow{ID: mID.Int64, Root: r, Rel: mRel.String, Name: baseName(mRel.String),
+					Kind: media.Kind(mKind.String), Size: mSize.Int64, MTime: mMTime.Int64, HasEmbeddedArt: mArt.Bool}
 			}
 			m.Width, m.Height, m.DurationMs = int(mW.Int64), int(mH.Int64), mDur.Int64
 			refs[mID.Int64] = m
+		}
+		if _, ok := refs[vID.Int64]; vID.Valid && !ok {
+			refs[vID.Int64] = index.FileRow{ID: vID.Int64, Root: r, Kind: media.KindVideo} // marks it present
 		}
 		return nil
 	})
@@ -197,7 +207,7 @@ func (d *Deps) mosaics(dirIDs []int64) (map[int64][]int64, error) {
 }
 
 const (
-	maxParts = 8    // concurrent item queries per listing (SQLite WAL readers)
+	maxParts = 4    // concurrent item queries per listing (SQLite WAL readers)
 	minPart  = 2000 // fewest ids worth a query of their own
 )
 
@@ -525,7 +535,9 @@ func itemInfo(it media.Item, refs map[int64]index.FileRow, failed map[failKey]bo
 	}
 	switch src := media.HoverSource(it, children); src.Kind {
 	case "video":
-		info.Hover = &HoverInfo{Kind: "video", URL: "/api/file/" + strconv.FormatInt(src.FileID, 10)}
+		if _, ok := refs[src.FileID]; ok { // the cover video's row must exist
+			info.Hover = &HoverInfo{Kind: "video", URL: "/api/file/" + strconv.FormatInt(src.FileID, 10)}
+		}
 	case "image":
 		if f, ok := refs[src.FileID]; ok {
 			info.Hover = &HoverInfo{Kind: "image", URL: thumbURL(f, src.Embedded, "512")}

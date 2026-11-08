@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
 )
 
@@ -524,6 +525,39 @@ func TestLibrariesAPI_Views(t *testing.T) {
 				t.Fatalf("%s: added %d", view, en.Added)
 			}
 		}
+	}
+}
+
+// The embedded-art hover of a single-audio item is keyed by the audio file's
+// own version, also when the tile comes from folder.jpg; a cover video whose
+// row is gone gives no video hover.
+func TestLibrariesAPI_ItemHoverSources(t *testing.T) {
+	e := newEnv(t)
+	e.add("Music", "dir", 0, 1, false, "")
+	album := e.add("Music/Album", "dir", 0, 1, false, "")
+	img := e.add("Music/Album/folder.jpg", "image", 3, 4, false, "")
+	song := e.add("Music/Album/song.flac", "audio", 1234, 5678, true, "")
+	e.item(album, img, 0, 0, song)
+	clipDir := e.add("Music/Clip", "dir", 0, 1, false, "")
+	main := e.add("Music/Clip/clip.mp4", "video", 1, 1, false, "")
+	e.item(clipDir, 0, 99999, 0, main) // cover video row missing
+	c := e.login()
+	var lib libResp
+	c.decode("POST", "/api/libraries", `{"name":"All","type":"mixed","icon":"","folders":["media/Music"]}`, &lib)
+	var items itemsResp
+	if code := c.decode("GET", fmt.Sprintf("/api/libraries/%d/items", lib.ID), "", &items); code != 200 || len(items.Entries) != 2 {
+		t.Fatalf("%d %+v", code, items.Entries)
+	}
+	a, b := items.Entries[0], items.Entries[1]
+	want := fmt.Sprintf("/api/art/%d?k=%s&v=512", song, thumbs.Key("media", "Music/Album/song.flac", 1234, 5678)[:8])
+	if a.Item == nil || a.Item.Hover == nil || a.Item.Hover.Kind != "image" || a.Item.Hover.URL != want {
+		t.Fatalf("hover %+v, want %s", a.Item, want)
+	}
+	if !strings.HasPrefix(a.Item.Tile, fmt.Sprintf("/api/thumb/%d?k=", img)) {
+		t.Fatalf("tile %q", a.Item.Tile)
+	}
+	if b.Item == nil || b.Item.Hover != nil {
+		t.Fatalf("missing cover video: %+v", b.Item)
 	}
 }
 
