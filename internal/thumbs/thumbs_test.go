@@ -330,7 +330,7 @@ func TestDetectVAAPI(t *testing.T) {
 
 // --- queue-facing ---
 
-func queueEnv(t *testing.T) (*jobs.Queue, func() []string) {
+func queueEnv(t *testing.T) (*jobs.Queue, func(wantPrio int) []string) {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
@@ -338,7 +338,7 @@ func queueEnv(t *testing.T) (*jobs.Queue, func() []string) {
 	}
 	t.Cleanup(func() { d.Close() })
 	q := jobs.New(d, 1)
-	return q, func() []string {
+	return q, func(wantPrio int) []string {
 		rows, err := d.Query(`SELECT arg, priority FROM jobs WHERE kind='thumb' ORDER BY arg`)
 		if err != nil {
 			t.Fatal(err)
@@ -351,8 +351,8 @@ func queueEnv(t *testing.T) (*jobs.Queue, func() []string) {
 			if err := rows.Scan(&a, &p); err != nil {
 				t.Fatal(err)
 			}
-			if p != jobs.PrioBackground {
-				t.Fatalf("prio %d", p)
+			if p != wantPrio {
+				t.Fatalf("prio %d want %d", p, wantPrio)
 			}
 			out = append(out, a)
 		}
@@ -380,12 +380,29 @@ func TestEnqueueFor_Variants(t *testing.T) {
 	}
 	for _, c := range cases {
 		q, got := queueEnv(t)
-		if err := EnqueueFor(q, c.f); err != nil {
+		if err := EnqueueFor(q, c.f, 0); err != nil {
 			t.Fatal(err)
 		}
-		if g := got(); !slices.Equal(g, c.want) {
+		if g := got(jobs.PrioBackground); !slices.Equal(g, c.want) {
 			t.Errorf("%s: got %v want %v", c.name, g, c.want)
 		}
+	}
+}
+
+func TestEnqueueFor_InheritsPriority(t *testing.T) {
+	q, got := queueEnv(t)
+	if err := EnqueueFor(q, row("v.mp4", media.KindVideo), jobs.PrioVisible); err != nil {
+		t.Fatal(err)
+	}
+	if g := got(jobs.PrioVisible); !slices.Equal(g, []string{"256", "512", "sprite"}) {
+		t.Fatalf("got %v", g)
+	}
+	q2, got2 := queueEnv(t)
+	if err := EnqueueFor(q2, row("a.jpg", media.KindImage), 1); err != nil {
+		t.Fatal(err)
+	}
+	if g := got2(jobs.PrioBackground); len(g) != 2 {
+		t.Fatalf("got %v", g)
 	}
 }
 
@@ -460,5 +477,78 @@ func TestHandler_MissingRowNoError(t *testing.T) {
 	e, _ := handlerEnv(t, nil)
 	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: 9999, Arg: "256"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// videoHandlerEnv indexes a video at rel (unprobed) for handler tests.
+func videoHandlerEnv(t *testing.T, rel string) (*tenv, index.FileRow, *index.Store) {
+	t.Helper()
+	e := setup(t, nil)
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	store := index.Store{DB: d}
+	e.g.Store = store
+	p := filepath.Join(e.dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc := &index.Scanner{Store: store, Roots: e.roots, Q: jobs.New(d, 1), Bus: e.g.Bus}
+	if err := sc.ScanAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.Lookup("media", rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, r, &store
+}
+
+func TestHandler_UnprobedVideoRetriesWithoutMarker(t *testing.T) {
+	e, r, _ := videoHandlerEnv(t, "v.mp4")
+	if r.Probed {
+		t.Fatal("setup: row already probed")
+	}
+	for _, v := range []Variant{V256, V512, Sprite} {
+		if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: string(v)}); !errors.Is(err, errNotProbed) {
+			t.Fatalf("%s: want errNotProbed, got %v", v, err)
+		}
+		if e.g.Failed(r, v) || e.g.Exists(r, v) {
+			t.Fatalf("%s: marker or output written for an unprobed video", v)
+		}
+	}
+	if c := e.fake.CallsSnapshot(); len(c) != 0 {
+		t.Fatalf("tools ran: %v", c)
+	}
+}
+
+func TestHandler_UnprobedCoverIsExempt(t *testing.T) {
+	e, r, _ := videoHandlerEnv(t, "Movie/cover.mp4")
+	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.g.Exists(r, "256") {
+		t.Fatal("cover thumbnail not generated")
+	}
+	if c := e.fake.CallsSnapshot(); len(c) != 1 || !hasSeq(c[0], "-ss", "0") {
+		t.Fatalf("calls %v", c)
+	}
+}
+
+func TestHandler_ProbedVideoSeeksTenPercent(t *testing.T) {
+	e, r, store := videoHandlerEnv(t, "v.mp4")
+	if _, err := store.DB.Exec(`UPDATE files SET duration_ms=40000, probed_mtime=mtime WHERE id=?`, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.fake.CallsSnapshot(); len(c) != 1 || !hasSeq(c[0], "-ss", "4.000") {
+		t.Fatalf("calls %v", c)
 	}
 }

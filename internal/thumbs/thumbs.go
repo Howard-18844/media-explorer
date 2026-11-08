@@ -295,9 +295,31 @@ func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string)
 	return nil
 }
 
-// EnqueueFor queues the post-probe thumbnail variants for f at background
-// priority. Broken and other kinds queue nothing.
-func EnqueueFor(q *jobs.Queue, f index.FileRow) error {
+// NeedsProbe reports whether variant v of f must wait for the probe: video
+// frames are picked from the duration, so a video thumbnail or sprite made
+// before the probe would be taken at the wrong time (or fail) and stick in the
+// cache. Item-folder covers always use frame 0 and are exempt.
+func NeedsProbe(f index.FileRow, v Variant) bool {
+	if f.Kind != media.KindVideo || f.Probed || isCover(f.Name) {
+		return false
+	}
+	switch v {
+	case V256, V512, Sprite:
+		return true
+	}
+	return false
+}
+
+// errNotProbed is returned by the handler for a video variant whose probe has
+// not landed yet; it is retryable and never writes a failure marker.
+var errNotProbed = errors.New("thumbs: video not probed yet")
+
+// EnqueueFor queues the post-probe thumbnail variants for f at prio, but never
+// below background priority (a probe run for a visible tile hands its priority
+// on so the thumbnail follows immediately). Broken and other kinds queue
+// nothing.
+func EnqueueFor(q *jobs.Queue, f index.FileRow, prio int) error {
+	prio = max(jobs.PrioBackground, prio)
 	if f.Broken != "" || f.IsDir {
 		return nil
 	}
@@ -316,7 +338,7 @@ func EnqueueFor(q *jobs.Queue, f index.FileRow) error {
 		}
 	}
 	for _, v := range vs {
-		if err := q.Enqueue(jobKind, f.ID, string(v), jobs.PrioBackground); err != nil {
+		if err := q.Enqueue(jobKind, f.ID, string(v), prio); err != nil {
 			return err
 		}
 	}
@@ -336,6 +358,9 @@ func Handler(g *Gen) jobs.Handler {
 		}
 		if err := validate(row, v); err != nil {
 			return err
+		}
+		if !g.Exists(row, v) && NeedsProbe(row, v) {
+			return errNotProbed // retried with backoff; no marker
 		}
 		if !g.Exists(row, v) {
 			if g.Failed(row, v) {

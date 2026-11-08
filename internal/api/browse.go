@@ -167,7 +167,8 @@ func (s *server) fileRowsByID(ids []int64) (map[int64]index.FileRow, error) {
 		for j, id := range chunk {
 			args[j] = id
 		}
-		rows, err := s.Store.DB.Query(`SELECT id, root, rel, name, kind, size, mtime, has_embedded_art, broken
+		rows, err := s.Store.DB.Query(`SELECT id, root, rel, name, kind, size, mtime, has_embedded_art, broken,
+			(probed_mtime IS NOT NULL AND probed_mtime = mtime)
 			FROM files WHERE id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`)`, args...)
 		if err != nil {
 			return nil, err
@@ -176,7 +177,7 @@ func (s *server) fileRowsByID(ids []int64) (map[int64]index.FileRow, error) {
 			var f index.FileRow
 			var kind string
 			var broken sql.NullString
-			if err := rows.Scan(&f.ID, &f.Root, &f.Rel, &f.Name, &kind, &f.Size, &f.MTime, &f.HasEmbeddedArt, &broken); err != nil {
+			if err := rows.Scan(&f.ID, &f.Root, &f.Rel, &f.Name, &kind, &f.Size, &f.MTime, &f.HasEmbeddedArt, &broken, &f.Probed); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -441,12 +442,23 @@ func (s *server) ls(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, lsResponse{Path: p, Entries: entries})
 }
 
-// want enqueues the variant at visible priority when it is missing.
+// want enqueues the variant at visible priority when it is missing. A video
+// that has not been probed yet gets a visible-priority probe instead; the
+// probe hands its priority on to the thumbnails it queues.
 func (s *server) want(f index.FileRow, v thumbs.Variant) {
 	if s.Q == nil || s.Gen.Exists(f, v) {
 		return
 	}
-	_ = s.Q.Enqueue("thumb", f.ID, string(v), jobs.PrioVisible)
+	_ = s.enqueueVariant(f, v)
+}
+
+// enqueueVariant queues variant v of f at visible priority, or the probe it
+// depends on (see thumbs.NeedsProbe).
+func (s *server) enqueueVariant(f index.FileRow, v thumbs.Variant) error {
+	if thumbs.NeedsProbe(f, v) {
+		return s.Q.Enqueue("probe", f.ID, "", jobs.PrioVisible)
+	}
+	return s.Q.Enqueue("thumb", f.ID, string(v), jobs.PrioVisible)
 }
 
 // itemChildren builds the minimal child list TileSource/HoverSource consult.

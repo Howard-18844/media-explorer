@@ -75,13 +75,22 @@ func (e *env) add(rel, kind string, size, mtime int64, art bool, broken string) 
 		b = broken
 	}
 	var id int64
-	err := e.db.QueryRow(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind,size,mtime,has_embedded_art,broken)
-		VALUES('media',?,?,?,?,?,?,?,?,?) RETURNING id`,
-		rel, parent, path.Base(rel), kind == "dir", kind, size, mtime, art, b).Scan(&id)
+	// Rows start out probed (probed_mtime = mtime); see unprobe.
+	err := e.db.QueryRow(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind,size,mtime,has_embedded_art,broken,probed_mtime)
+		VALUES('media',?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+		rel, parent, path.Base(rel), kind == "dir", kind, size, mtime, art, b, mtime).Scan(&id)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	return id
+}
+
+// unprobe marks a row as not probed yet (as straight after a scan).
+func (e *env) unprobe(id int64) {
+	e.t.Helper()
+	if _, err := e.db.Exec(`UPDATE files SET probed_mtime=NULL WHERE id=?`, id); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *env) item(dir, folder, cv, ci int64, mains ...int64) {
@@ -549,5 +558,23 @@ func TestMe_ReturnsCSRF(t *testing.T) {
 	}
 	if code := c.json("GET", "/api/me", "", &me); code != 200 || me.Username != "admin" || !me.IsAdmin || me.CSRF != c.csrf {
 		t.Fatal(code, me)
+	}
+}
+
+func TestLs_UnprobedVideoQueuesVisibleProbe(t *testing.T) {
+	e := newEnv(t)
+	id := e.add("a.mp4", "video", 1, 1, false, "")
+	e.unprobe(id)
+	out, code := e.login().ls("path=media")
+	if code != 200 || len(out.Entries) != 1 || out.Entries[0].Thumb == "" {
+		t.Fatalf("%d %+v", code, out)
+	}
+	var prio, n int
+	if err := e.db.QueryRow(`SELECT priority FROM jobs WHERE kind='probe' AND target_id=?`, id).Scan(&prio); err != nil {
+		t.Fatal(err)
+	}
+	e.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind='thumb' AND target_id=?`, id).Scan(&n)
+	if prio != 100 || n != 0 {
+		t.Fatalf("probe prio %d, thumb jobs %d", prio, n)
 	}
 }

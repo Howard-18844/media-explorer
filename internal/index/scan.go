@@ -88,7 +88,7 @@ func (s *Scanner) loadKnown(root, parentRel string) (map[string]*known, error) {
 		var w, h, dur sql.NullInt64
 		var broken sql.NullString
 		if err := rows.Scan(&k.ID, &k.Root, &k.Rel, &k.ParentRel, &k.Name, &k.IsDir, &kind, &k.Size, &k.MTime,
-			&w, &h, &dur, &k.HasEmbeddedArt, &broken, &k.probedMTime); err != nil {
+			&w, &h, &dur, &k.HasEmbeddedArt, &broken, &k.Probed, &k.probedMTime); err != nil {
 			return nil, err
 		}
 		k.Kind = media.Kind(kind)

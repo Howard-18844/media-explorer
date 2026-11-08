@@ -366,12 +366,22 @@ func TestProbeHandler_PersistsAndCallsBack(t *testing.T) {
 	row := e.rel(t, "x.jpg")
 	fake := &execx.Fake{Respond: func(string, []string) ([]byte, error) { return jpegJSON(), nil }}
 	var got FileRow
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(r FileRow) { got = r })
-	if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: row.ID}); err != nil {
+	gotPrio := -1
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(r FileRow, prio int) { got, gotPrio = r, prio })
+	if row.Probed {
+		t.Fatal("row probed before the probe ran")
+	}
+	if err := h(context.Background(), jobs.Job{Kind: "probe", TargetID: row.ID, Priority: jobs.PrioVisible}); err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != row.ID || got.Width != 640 || got.Height != 480 {
+	if got.ID != row.ID || got.Width != 640 || got.Height != 480 || !got.Probed {
 		t.Fatalf("callback row %+v", got)
+	}
+	if gotPrio != jobs.PrioVisible {
+		t.Fatalf("callback priority %d want %d", gotPrio, jobs.PrioVisible)
+	}
+	if !e.rel(t, "x.jpg").Probed {
+		t.Fatal("Lookup does not report Probed")
 	}
 	var codecs string
 	var pm int64
@@ -403,7 +413,7 @@ func TestProbeHandler_CanceledNotPersisted(t *testing.T) {
 		return nil, ctx.Err()
 	}}
 	called := false
-	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(FileRow) { called = true })
+	h := ProbeHandler(e.sc.Store, e.sc.Roots, fake, func(FileRow, int) { called = true })
 	err := h(ctx, jobs.Job{Kind: "probe", TargetID: row.ID})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
@@ -474,5 +484,34 @@ func TestScan_ScanDirOnVanishedDir(t *testing.T) {
 	got := drain(ch)
 	if len(got) != 1 || got[0].Type != "dir" || got[0].Data != "media/a" {
 		t.Fatalf("events %v", got)
+	}
+}
+
+func TestFileRow_ProbedTracksMTime(t *testing.T) {
+	e := setup(t)
+	p := e.write(t, "v.mp4", "x")
+	e.scan(t)
+	row := e.rel(t, "v.mp4")
+	if row.Probed {
+		t.Fatal("new row must be unprobed")
+	}
+	e.d.Exec(`UPDATE files SET probed_mtime=mtime WHERE id=?`, row.ID)
+	if !e.rel(t, "v.mp4").Probed {
+		t.Fatal("probed_mtime=mtime must be Probed")
+	}
+	kids, err := e.sc.Store.Children("media", "")
+	if err != nil || len(kids) != 1 || !kids[0].Probed {
+		t.Fatalf("Children %+v %v", kids, err)
+	}
+	if g, err := e.sc.Store.Get(row.ID); err != nil || !g.Probed {
+		t.Fatalf("Get %+v %v", g, err)
+	}
+	later := time.UnixMilli(row.MTime).Add(5 * time.Second)
+	if err := os.Chtimes(p, later, later); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t)
+	if e.rel(t, "v.mp4").Probed {
+		t.Fatal("changed file must be unprobed again")
 	}
 }

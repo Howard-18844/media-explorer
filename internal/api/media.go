@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/index"
-	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/thumbs"
 )
@@ -146,7 +145,8 @@ func (s *server) file(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, row.Name, st.ModTime(), f)
 }
 
-// serveVariant serves a cached image variant, or queues it and answers 202.
+// serveVariant serves a cached image variant, or queues it (or, for an
+// unprobed video, its probe) and answers 202.
 func (s *server) serveVariant(w http.ResponseWriter, r *http.Request, f index.FileRow, v thumbs.Variant) {
 	if s.Gen.Exists(f, v) {
 		// Open and Stat first: headers (especially immutable) are only set
@@ -186,7 +186,7 @@ func (s *server) serveVariant(w http.ResponseWriter, r *http.Request, f index.Fi
 		writeErr(w, http.StatusNotFound, "thumbnail unavailable")
 		return
 	}
-	if err := s.Q.Enqueue("thumb", f.ID, string(v), jobs.PrioVisible); err != nil {
+	if err := s.enqueueVariant(f, v); err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}

@@ -87,12 +87,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	gen := &thumbs.Gen{CacheDir: cacheDir, R: runner, Store: store, Roots: roots, VAAPI: vaapi, Bus: bus}
 
 	q := jobs.New(database, cfg.ThumbWorkers)
-	q.Handle("probe", index.ProbeHandler(store, roots, runner, func(f index.FileRow) {
-		if err := thumbs.EnqueueFor(q, f); err != nil {
-			slog.Warn("enqueue thumbnails failed", "id", f.ID, "err", err)
-		}
-	}))
-	q.Handle("thumb", thumbs.Handler(gen))
+	registerJobs(q, store, roots, runner, gen)
 	q.Start(ctx)
 
 	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden}
@@ -158,6 +153,18 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		slog.Warn("background goroutines did not stop in time")
 	}
 	return result
+}
+
+// registerJobs installs the probe and thumb handlers. A finished probe queues
+// the file's thumbnails at the probe's own priority (never below background),
+// so a probe run for a visible tile is followed at once by its thumbnail.
+func registerJobs(q *jobs.Queue, store index.Store, roots pathsafe.Roots, runner execx.Runner, gen *thumbs.Gen) {
+	q.Handle("probe", index.ProbeHandler(store, roots, runner, func(f index.FileRow, prio int) {
+		if err := thumbs.EnqueueFor(q, f, prio); err != nil {
+			slog.Warn("enqueue thumbnails failed", "id", f.ID, "err", err)
+		}
+	}))
+	q.Handle("thumb", thumbs.Handler(gen))
 }
 
 // watchState exposes only "" or "limited" publicly; the reason may contain

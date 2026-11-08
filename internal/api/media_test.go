@@ -399,3 +399,54 @@ func TestFile_SymlinkInsideRootWorks(t *testing.T) {
 		t.Fatalf("%d %q", r.StatusCode, b)
 	}
 }
+
+func (e *env) jobCount(kind string, id int64) int {
+	e.t.Helper()
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind=? AND target_id=?`, kind, id).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+func (e *env) probePrio(id int64) (int, bool) {
+	var p int
+	err := e.db.QueryRow(`SELECT priority FROM jobs WHERE kind='probe' AND target_id=?`, id).Scan(&p)
+	return p, err == nil
+}
+
+func TestThumbAndSprite_UnprobedVideoQueuesProbe(t *testing.T) {
+	for _, p := range []string{"/api/thumb/%d?v=256", "/api/thumb/%d?v=512", "/api/sprite/%d"} {
+		e := newEnv(t)
+		id := e.add("a.mp4", "video", 10, 5, false, "")
+		e.unprobe(id)
+		r := e.get(e.login(), fmt.Sprintf(p, id))
+		r.Body.Close()
+		if r.StatusCode != 202 {
+			t.Fatalf("%s: status %d", p, r.StatusCode)
+		}
+		if prio, ok := e.probePrio(id); !ok || prio != jobs.PrioVisible {
+			t.Fatalf("%s: probe job prio=%d ok=%v", p, prio, ok)
+		}
+		if n := e.jobCount("thumb", id); n != 0 {
+			t.Fatalf("%s: %d thumb jobs queued before the probe", p, n)
+		}
+	}
+}
+
+func TestThumb_UnprobedCoverVideoQueuesThumb(t *testing.T) {
+	e := newEnv(t)
+	id := e.add("Movie/cover.mp4", "video", 10, 5, false, "")
+	e.unprobe(id)
+	r := e.get(e.login(), fmt.Sprintf("/api/thumb/%d?v=256", id))
+	r.Body.Close()
+	if r.StatusCode != 202 {
+		t.Fatal(r.StatusCode)
+	}
+	if prio, ok := e.jobPrio(id, "256"); !ok || prio != jobs.PrioVisible {
+		t.Fatalf("thumb job prio=%d ok=%v", prio, ok)
+	}
+	if n := e.jobCount("probe", id); n != 0 {
+		t.Fatalf("cover queued %d probes", n)
+	}
+}
