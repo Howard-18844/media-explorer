@@ -17,10 +17,11 @@ type Runner interface {
 	Run(ctx context.Context, name string, args ...string) (stdout []byte, err error)
 }
 
-// ExitError is returned when a command exits non-zero.
+// ExitError is returned when a command exits non-zero or is killed.
 type ExitError struct {
-	Code   int
-	Stderr string
+	Code     int
+	Stderr   string
+	Signaled bool // terminated by a signal (unix only; e.g. OOM kill)
 }
 
 func (e *ExitError) Error() string {
@@ -47,7 +48,7 @@ func (o OS) Run(ctx context.Context, name string, args ...string) ([]byte, error
 		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return stdout.Bytes(), &ExitError{Code: ee.ExitCode(), Stderr: stderr.String()}
+			return stdout.Bytes(), &ExitError{Code: ee.ExitCode(), Stderr: stderr.String(), Signaled: signaled(ee.ProcessState)}
 		}
 		return stdout.Bytes(), err
 	}

@@ -48,6 +48,11 @@ type Ready struct {
 // it never writes a failure marker.
 var errInvalid = errors.New("invalid thumbnail variant")
 
+// errNoInput marks a deterministic content failure found without a failing
+// tool exit (no embedded RAW preview, a probed video without a duration). It
+// counts like a tool failure for the marker decision.
+var errNoInput = errors.New("no usable input")
+
 // Key is the cache key: hex sha256(root\x00rel\x00size\x00mtime)[:32].
 func Key(root, rel string, size, mtime int64) string {
 	h := sha256.Sum256([]byte(root + "\x00" + rel + "\x00" + strconv.FormatInt(size, 10) + "\x00" + strconv.FormatInt(mtime, 10)))
@@ -148,8 +153,9 @@ func validate(f index.FileRow, v Variant) error {
 	return nil
 }
 
-// Generate creates variant v of f if the inputs allow it. Non-cancellation
-// failures leave a .fail marker so the same file version is not retried.
+// Generate creates variant v of f if the inputs allow it. A deterministic
+// failure of this file version leaves a .fail marker so it is not retried
+// (see markable); every other failure is returned for the queue to retry.
 func (g *Gen) Generate(ctx context.Context, f index.FileRow, v Variant) error {
 	root, _, err := g.Roots.Split(f.Root)
 	if err != nil {
@@ -162,25 +168,57 @@ func (g *Gen) Generate(ctx context.Context, f index.FileRow, v Variant) error {
 	return g.generate(ctx, f, v, abs)
 }
 
-func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs string) (err error) {
+func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs string) error {
 	if err := validate(f, v); err != nil {
 		return err
 	}
 	final := g.Path(f, v)
 	dir := filepath.Dir(final)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return err // cache-side: retry, never mark
 	}
 	tmp := final + tmpExt
-	defer func() {
-		if err != nil {
-			_ = os.Remove(tmp)
-			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-				_ = os.WriteFile(g.failPath(f, v), nil, 0o644)
-			}
+	if err := g.produce(ctx, f, v, abs, dir, tmp); err != nil {
+		_ = os.Remove(tmp)
+		if markable(ctx, f, abs, err) {
+			_ = os.WriteFile(g.failPath(f, v), nil, 0o644)
 		}
-	}()
+		return err
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+		return err // cache-side: retry, never mark
+	}
+	_ = os.Remove(g.failPath(f, v))
+	return nil
+}
 
+// markable reports whether a failure is a deterministic verdict on this exact
+// file version, worth a .fail marker: a tool that exited normally with an
+// error (not killed by a signal, not canceled) or a content failure, while the
+// source is still the regular file the row describes. A missing or changed
+// source, a killed tool or a cache-side error (temp files, rename) is
+// transient and left to the queue's retry.
+func markable(ctx context.Context, f index.FileRow, abs string, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var ee *execx.ExitError
+	switch {
+	case errors.As(err, &ee):
+		if ee.Signaled || ee.Code < 0 {
+			return false
+		}
+	case errors.Is(err, errNoInput):
+	default:
+		return false
+	}
+	st, serr := os.Stat(abs)
+	return serr == nil && st.Mode().IsRegular() && st.Size() == f.Size && st.ModTime().UnixMilli() == f.MTime
+}
+
+// produce runs the tools that write variant v of f to tmp.
+func (g *Gen) produce(ctx context.Context, f index.FileRow, v Variant, abs, dir, tmp string) (err error) {
 	switch {
 	case v == Sprite:
 		err = g.sprite(ctx, f, abs, dir, tmp)
@@ -192,14 +230,7 @@ func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs stri
 	default:
 		err = g.image(ctx, f, abs, size(v), tmp)
 	}
-	if err != nil {
-		return err
-	}
-	if err = os.Rename(tmp, final); err != nil {
-		return err
-	}
-	_ = os.Remove(g.failPath(f, v))
-	return nil
+	return err
 }
 
 // webpOut selects the still-image libwebp encoder (not libwebp_anim) at Q80.
@@ -228,7 +259,7 @@ func (g *Gen) image(ctx context.Context, f index.FileRow, abs string, n int, tmp
 			return fmt.Errorf("exiftool: %w", err)
 		}
 		if len(out) == 0 {
-			return errors.New("exiftool: no embedded preview")
+			return fmt.Errorf("exiftool: %w: no embedded preview", errNoInput)
 		}
 		if err := os.WriteFile(jpg, out, 0o644); err != nil {
 			return err
@@ -274,7 +305,7 @@ func (g *Gen) ffmpeg(ctx context.Context, ss, in, vf string, outArgs []string, o
 // sprite grabs 10 frames (5%, 15% ... 95%) and joins them into one WebP.
 func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string) error {
 	if f.DurationMs <= 0 {
-		return errors.New("sprite: unknown duration")
+		return fmt.Errorf("sprite: %w: unknown duration", errNoInput)
 	}
 	work, err := os.MkdirTemp(dir, "sprite.tmp.")
 	if err != nil {

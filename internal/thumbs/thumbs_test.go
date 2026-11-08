@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/db"
@@ -65,6 +66,24 @@ func setup(t *testing.T, respond func(string, []string) ([]byte, error)) *tenv {
 func row(rel string, kind media.Kind) index.FileRow {
 	name := rel[strings.LastIndex(rel, "/")+1:]
 	return index.FileRow{ID: 1, Root: "media", Rel: rel, Name: name, Kind: kind, Size: 10, MTime: 1000}
+}
+
+// place writes the source file of f so that it matches the row (size and
+// mtime), as the marker decision requires.
+func (e *tenv) place(t *testing.T, f index.FileRow) string {
+	t.Helper()
+	p := filepath.Join(e.dir, filepath.FromSlash(f.Rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, make([]byte, f.Size), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mt := time.UnixMilli(f.MTime)
+	if err := os.Chtimes(p, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func hasSeq(args []string, seq ...string) bool {
@@ -236,6 +255,7 @@ func TestGenerate_FailureMarker(t *testing.T) {
 		return nil, &execx.ExitError{Code: 1, Stderr: "bad image"}
 	})
 	f := row("p.jpg", media.KindImage)
+	e.place(t, f)
 	if e.g.Failed(f, "256") {
 		t.Fatal("failed before run")
 	}
@@ -550,5 +570,118 @@ func TestHandler_ProbedVideoSeeksTenPercent(t *testing.T) {
 	}
 	if c := e.fake.CallsSnapshot(); len(c) != 1 || !hasSeq(c[0], "-ss", "4.000") {
 		t.Fatalf("calls %v", c)
+	}
+}
+
+func failWith(err error) func(string, []string) ([]byte, error) {
+	return func(string, []string) ([]byte, error) { return nil, err }
+}
+
+func TestGenerate_NoMarkerWhenSourceMissing(t *testing.T) {
+	e := setup(t, failWith(&execx.ExitError{Code: 1, Stderr: "No such file"}))
+	f := row("gone.jpg", media.KindImage)
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if e.g.Failed(f, "256") {
+		t.Fatal("marker written for a missing source")
+	}
+}
+
+func TestGenerate_NoMarkerWhenSourceChanged(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mut  func(*index.FileRow)
+	}{
+		{"size", func(f *index.FileRow) { f.Size++ }},
+		{"mtime", func(f *index.FileRow) { f.MTime += 1000 }},
+	} {
+		e := setup(t, failWith(&execx.ExitError{Code: 1, Stderr: "truncated"}))
+		f := row("p.jpg", media.KindImage)
+		e.place(t, f)
+		c.mut(&f) // the row no longer describes the file on disk
+		if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+			t.Fatalf("%s: want error", c.name)
+		}
+		if e.g.Failed(f, "256") {
+			t.Fatalf("%s: marker written for a changed source", c.name)
+		}
+	}
+}
+
+func TestGenerate_NoMarkerWhenToolSignaled(t *testing.T) {
+	e := setup(t, failWith(&execx.ExitError{Code: -1, Signaled: true}))
+	f := row("p.jpg", media.KindImage)
+	e.place(t, f)
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if e.g.Failed(f, "256") {
+		t.Fatal("marker written for a signal-killed tool")
+	}
+}
+
+func TestGenerate_NoMarkerForNonToolErrors(t *testing.T) {
+	e := setup(t, failWith(errors.New("exec: ffmpeg not found")))
+	f := row("p.jpg", media.KindImage)
+	e.place(t, f)
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if e.g.Failed(f, "256") {
+		t.Fatal("marker written for a non-tool error")
+	}
+}
+
+func TestGenerate_NoMarkerWhenCacheUnwritable(t *testing.T) {
+	e := setup(t, nil)
+	f := row("p.jpg", media.KindImage)
+	e.place(t, f)
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.g.CacheDir = blocker // MkdirAll under a regular file fails
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if e.g.Failed(f, "256") {
+		t.Fatal("marker written for a cache-side error")
+	}
+}
+
+func TestGenerate_MarkerForNormalExitOnMatchingFile(t *testing.T) {
+	e := setup(t, failWith(&execx.ExitError{Code: 1, Stderr: "corrupt"}))
+	f := row("p.jpg", media.KindImage)
+	e.place(t, f)
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if !e.g.Failed(f, "256") {
+		t.Fatal("no marker for a deterministic tool failure")
+	}
+}
+
+func TestGenerate_MarkerForMissingRawPreview(t *testing.T) {
+	e := setup(t, nil)
+	// exiftool succeeds with empty output: a content failure, marked.
+	e.fake.Respond = func(string, []string) ([]byte, error) { return nil, nil }
+	f := row("x.cr2", media.KindImage)
+	e.place(t, f)
+	if err := e.g.Generate(context.Background(), f, "256"); err == nil {
+		t.Fatal("want error")
+	}
+	if !e.g.Failed(f, "256") {
+		t.Fatal("no marker for a RAW without an embedded preview")
+	}
+}
+
+func TestHandler_TransientFailureIsRetried(t *testing.T) {
+	e, r := handlerEnv(t, failWith(&execx.ExitError{Code: -1, Signaled: true}))
+	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err == nil {
+		t.Fatal("want a retryable error")
+	}
+	if e.g.Failed(r, "256") {
+		t.Fatal("marker written")
 	}
 }
