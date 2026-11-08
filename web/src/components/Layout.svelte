@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, type Entry, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing } from '../lib/nav'
+  import { api, ApiError, type Entry, type Library, type LibraryView, type UserSettings } from '../lib/api'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId } from '../lib/nav'
+  import { affectsLibrary, defaultSort, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
   import Toolbar from './Toolbar.svelte'
+  import Libraries from './Libraries.svelte'
   import Tree from './Tree.svelte'
   import Browser from './Browser.svelte'
   import SettingsDialog from './SettingsDialog.svelte'
@@ -13,7 +15,7 @@
   import { tracker } from '../lib/thumbs'
   import { sound } from '../lib/sound'
 
-  let { username, onLogout }: { username: string; onLogout: () => void } = $props()
+  let { username, isAdmin = false, onLogout }: { username: string; isAdmin?: boolean; onLogout: () => void } = $props()
 
   let nav = createNav('')
   let current = $state('')
@@ -34,6 +36,16 @@
   let pendingSettings: Partial<UserSettings> = {}
   let previewEntry = $state<Entry | null>(null)
   let sizeTimer: ReturnType<typeof setTimeout> | undefined
+  // Libraries: the sidebar list, and the open library (from its last load) with its view.
+  let libs = $state<Library[]>([])
+  let currentLib = $state<Library | null>(null)
+  let libView = $state<LibraryView>('items')
+  let hideOffline = $state(readHideOffline())
+  let volumeSignal = $state<{ root: string; seq: number } | null>(null)
+  let selectReq = $state<{ path: string; seq: number } | null>(null)
+  const libName = $derived(libs.find((l) => l.id === libraryId(current))?.name ?? currentLib?.name ?? '')
+  const libSort = $derived(isLibrary(current) && currentLib ? defaultSort(currentLib.type) : null)
+  const shownEntries = $derived(visibleEntries(entries, hideOffline))
 
   function setView(v: UserSettings['view']) {
     view = v
@@ -100,25 +112,91 @@
     } catch { /* storage unavailable */ }
     return 260
   }
+  function readHideOffline(): boolean {
+    try { return localStorage.getItem('me.hideOffline') === '1' } catch { return false }
+  }
+  function setHideOffline(v: boolean) {
+    hideOffline = v
+    try { localStorage.setItem('me.hideOffline', v ? '1' : '0') } catch { /* storage unavailable */ }
+  }
+  // The view is kept per library; the in-memory copy covers unavailable storage.
+  const libViews: Record<number, LibraryView> = {}
+  function readLibView(id: number): LibraryView {
+    if (libViews[id]) return libViews[id]
+    let v: string | null = null
+    try { v = localStorage.getItem(libViewKey(id)) } catch { /* storage unavailable */ }
+    return v === 'folders' || v === 'files' ? v : 'items'
+  }
+  async function setLibView(v: LibraryView) {
+    const id = libraryId(current)
+    if (id === null || v === libView) return
+    libViews[id] = v
+    try { localStorage.setItem(libViewKey(id), v) } catch { /* storage unavailable */ }
+    await navLoad(current)
+  }
+  let libsSeq = 0
+  async function loadLibs() {
+    const seq = ++libsSeq
+    try {
+      const l = await api.libraries()
+      if (seq === libsSeq) libs = l
+    } catch { /* keep the current list */ }
+  }
+  let libsTimer: ReturnType<typeof setTimeout> | undefined
+  function scheduleLibs() {
+    clearTimeout(libsTimer)
+    libsTimer = setTimeout(loadLibs, 300)
+  }
+  function reorderLibs(ids: number[]) {
+    const byId = new Map(libs.map((l) => [l.id, l]))
+    libs = ids.flatMap((id) => byId.get(id) ?? [])
+    api.reorderLibraries(ids).catch(() => {
+      toast = 'Could not re-order libraries'
+      loadLibs()
+    })
+  }
+  const offlineToast = (location: string) => (toast = offlineMessage(location))
+  function isOffline(e: unknown): e is ApiError {
+    return e instanceof ApiError && e.status === 409 && e.message === 'offline'
+  }
+
   function sync() {
     current = nav.current
     canBack = nav.canBack
     canForward = nav.canForward
   }
 
+  // A location is a folder path or 'lib:<id>' (a library, in its per-library view).
+  type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView }
+  async function fetchListing(path: string): Promise<Listing> {
+    const id = libraryId(path)
+    if (id === null) return { entries: (await api.ls(path)).entries, lib: null, view: 'items' }
+    const view = readLibView(id)
+    const known = libs.find((l) => l.id === id)
+    const s = known ? defaultSort(known.type) : undefined
+    const r = await api.library(id, view, s?.sort, s?.order)
+    return { entries: r.entries, lib: r.library, view }
+  }
+  function apply(l: Listing) {
+    entries = l.entries
+    currentLib = l.lib
+    libView = l.view
+  }
   // Only the latest load's result is applied: 'ok', 'fail' or 'stale' (superseded).
+  // A folder on an offline drive keeps the previous listing and says so in a toast.
   let loadSeq = 0
   async function load(path: string): Promise<'ok' | 'fail' | 'stale'> {
     const seq = ++loadSeq
     try {
-      const r = await api.ls(path)
+      const l = await fetchListing(path)
       if (seq !== loadSeq) return 'stale'
-      entries = r.entries
+      apply(l)
       pathError = ''
       return 'ok'
     } catch (e) {
       if (seq !== loadSeq) return 'stale'
-      pathError = (e as Error).message
+      if (isOffline(e)) offlineToast(e.volume || path.split('/')[0])
+      else pathError = (e as Error).message
       return 'fail'
     }
   }
@@ -140,9 +218,9 @@
     const nav0 = loadSeq
     const seq = ++refreshSeq
     try {
-      const r = await api.ls(path)
+      const l = await fetchListing(path)
       if (seq !== refreshSeq || nav0 !== loadSeq || navLoads > 0 || path !== current) return
-      entries = r.entries
+      apply(l)
     } catch { /* keep the current listing */ }
   }
   async function navLoad(path: string) {
@@ -171,6 +249,13 @@
   const back = () => move(nav.peekBack(), () => nav.back())
   const forward = () => move(nav.peekForward(), () => nav.forward())
   const up = () => move(nav.peekUp(), () => nav.up())
+  // From a library: go to the entry's real folder and select it there.
+  async function openLocation(e: Entry) {
+    const p = parentOf(e.path)
+    if (p === null) return
+    await go(p)
+    if (current === p) selectReq = { path: e.path, seq: (selectReq?.seq ?? 0) + 1 }
+  }
 
   function onKey(e: KeyboardEvent) {
     if (keysBlocked(e)) return
@@ -211,7 +296,9 @@
       if (s.tileSize >= 96 && s.tileSize <= 384) tileSize = s.tileSize
     }).catch(() => {})
     ;(async () => {
+      const libsLoaded = loadLibs() // known before a library start location loads (its default sort)
       try { roots = (await api.roots()).map((r) => r.name) } catch { /* 401 handled by App */ }
+      await libsLoaded
       if (!alive) return
       let start = fromHash(location.hash)
       if (!start || (await load(start)) !== 'ok') {
@@ -228,7 +315,15 @@
       closeEvents = api.events((type, data) => {
         if (type === 'dir') {
           if (typeof data === 'string') invalidateMains(data)
-          if (affectsListing(data, current)) scheduleRefresh()
+          const hit = isLibrary(current)
+            ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
+            : affectsListing(data, current)
+          if (hit) scheduleRefresh()
+        } else if (type === 'volume' || type === 'library') {
+          scheduleLibs()
+          if (isLibrary(current)) scheduleRefresh()
+          if (type === 'volume' && data && typeof data.root === 'string')
+            volumeSignal = { root: data.root, seq: (volumeSignal?.seq ?? 0) + 1 }
         } else if (type === 'thumb' && data && typeof data.id === 'number') tracker.ready(data.id, String(data.v))
       })
     })()
@@ -241,34 +336,39 @@
     const onMq = () => (narrow = mq.matches)
     onMq()
     mq.addEventListener('change', onMq)
-    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); mq.removeEventListener('change', onMq) }
+    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); clearTimeout(libsTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); mq.removeEventListener('change', onMq) }
   })
 </script>
 
 <svelte:window onkeydown={onKey} />
 
 <div class="app">
-  <Toolbar path={current} bind:error={pathError} {canBack} {canForward} canUp={parentOf(current) !== null}
+  <Toolbar path={current} bind:error={pathError} {libName} libView={isLibrary(current) ? libView : null} onLibView={setLibView} {canBack} {canForward} canUp={parentOf(current) !== null}
     onBack={back} onForward={forward} onUp={up} onGo={go} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
     hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
     onToggleTree={() => { treeOpen = !treeOpen; previewOpen = false }}
     onTogglePreview={() => { previewOpen = !previewOpen; treeOpen = false }} />
   <div class="body" style="--tree-w:{treeWidth}px">
-    <aside class="tree" class:open={treeOpen} aria-label="Folders"><Tree {current} onGo={go} /></aside>
+    <aside class="tree" class:open={treeOpen} aria-label="Folders">
+      <!-- onEdit: the library editor arrives with Task 11. -->
+      <Libraries {libs} {current} {isAdmin} onGo={go} onEdit={() => {}} onReorder={reorderLibs} />
+      <Tree {current} onGo={go} onOffline={offlineToast} volume={volumeSignal} />
+    </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
     <main>
-      <Browser path={current} {entries} {view} {tileSize} {settings} onNavigate={go} onOpenItem={openItem} onOpenImage={openImage}
-        onPreview={showEntry} onSelectionChange={selectionChanged} />
+      <Browser path={current} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
+        onNavigate={go} onOpenItem={openItem} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
+        onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} />
     </main>
     <aside class="preview" class:open={previewOpen} class:empty={!paneActive} aria-label="Preview">
       <PreviewPane entry={shown} selection={selected} {autoplay} paused={viewer !== null || (narrow && !previewOpen)} />
     </aside>
   </div>
   {#if settingsOpen}
-    <SettingsDialog {settings} onChange={changeSettings} onClose={() => { settingsOpen = false; flushSettings() }} />
+    <SettingsDialog {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
   {/if}
   {#if viewer}
     <ImageViewer images={viewer.images} startId={viewer.startId} onClose={() => (viewer = null)} />

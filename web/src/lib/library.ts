@@ -26,3 +26,19 @@ export function affectsLibrary(eventPath: string, lib: Library): boolean {
     return eventPath === base || eventPath.startsWith(base + '/')
   })
 }
+
+// libViewKey is the localStorage key of a library's chosen view.
+export function libViewKey(id: number): string {
+  return 'me.libview.' + id
+}
+
+// tileBadges: the source badge shows only in library views; offline mirrors the entry.
+export function tileBadges(e: Entry, inLibrary: boolean): { location?: string; offline: boolean } {
+  const b: { location?: string; offline: boolean } = { offline: !!e.offline }
+  if (inLibrary && e.location) b.location = e.location
+  return b
+}
+
+export function offlineMessage(location: string): string {
+  return `Drive offline: ${location}. Reconnect it to open this.`
+}

@@ -1,11 +1,16 @@
 <script lang="ts">
+  import type { LibraryView } from '../lib/api'
   import Breadcrumb from './Breadcrumb.svelte'
+  const LIB_VIEWS: { v: LibraryView; label: string }[] = [
+    { v: 'items', label: 'Items' }, { v: 'folders', label: 'Folders' }, { v: 'files', label: 'All files' },
+  ]
   let {
-    path, error = $bindable(''), canBack, canForward, canUp,
+    path, error = $bindable(''), libName = '', libView = null, onLibView = () => {}, canBack, canForward, canUp,
     onBack, onForward, onUp, onGo, onToggleTree, onTogglePreview, onLogout, username,
     view, tileSize, onView, onSize, hoverSound, onToggleSound, onSettings,
   }: {
-    path: string; error?: string; canBack: boolean; canForward: boolean; canUp: boolean
+    path: string; error?: string; libName?: string; libView?: LibraryView | null; onLibView?: (v: LibraryView) => void
+    canBack: boolean; canForward: boolean; canUp: boolean
     onBack: () => void; onForward: () => void; onUp: () => void; onGo: (p: string) => void
     onToggleTree: () => void; onTogglePreview: () => void; onLogout: () => void; username: string
     view: 'grid' | 'details'; tileSize: number; onView: (v: 'grid' | 'details') => void; onSize: (n: number) => void
@@ -26,7 +31,14 @@
   <button class="iconbtn" aria-label="Up" title="Up (Alt+Up)" disabled={!canUp} onclick={onUp}>
     <svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
   </button>
-  <Breadcrumb {path} bind:error {onGo} />
+  <Breadcrumb {path} bind:error {libName} {onGo} />
+  {#if libView}
+    <div class="libview" role="group" aria-label="Library view">
+      {#each LIB_VIEWS as o (o.v)}
+        <button aria-pressed={libView === o.v} onclick={() => onLibView(o.v)}>{o.label}</button>
+      {/each}
+    </div>
+  {/if}
   <button class="iconbtn" aria-label={view === 'grid' ? 'Switch to details view' : 'Switch to grid view'}
     title={view === 'grid' ? 'Details view' : 'Grid view'} onclick={() => onView(view === 'grid' ? 'details' : 'grid')}>
     {#if view === 'grid'}
@@ -59,6 +71,11 @@
 <style>
   .toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
   .size { width: 90px; }
+  .libview { display: flex; flex: none; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+  .libview button { background: transparent; border: 0; padding: 0 10px; height: 30px; font-size: 13px; white-space: nowrap; }
+  .libview button + button { border-left: 1px solid var(--border); }
+  .libview button:hover { background: var(--hover); }
+  .libview button[aria-pressed='true'] { background: var(--selected); }
   .narrow { display: none; }
   @media (max-width: 767px) {
     .narrow { display: inline-grid; }

@@ -3,9 +3,11 @@
   import { api, type Health, type UserSettings } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
 
-  let { settings, onChange, onClose }: {
+  let { settings, hideOffline, onChange, onHideOffline, onClose }: {
     settings: UserSettings
+    hideOffline: boolean
     onChange: (p: Partial<UserSettings>) => void
+    onHideOffline: (v: boolean) => void
     onClose: () => void
   } = $props()
 
@@ -64,6 +66,14 @@
           value={settings.hoverVolume} oninput={(e) => setVolume(e.currentTarget.value)} />
         <span class="num">{Math.round(settings.hoverVolume * 100)}%</span>
       </div>
+    </section>
+
+    <section>
+      <h3>Libraries</h3>
+      <label class="row">
+        <input type="checkbox" checked={hideOffline} onchange={(e) => onHideOffline(e.currentTarget.checked)} />
+        <span>Hide offline items</span>
+      </label>
     </section>
 
     <section>

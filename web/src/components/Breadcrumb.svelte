@@ -1,5 +1,8 @@
 <script lang="ts">
-  let { path, error = $bindable(''), onGo }: { path: string; error?: string; onGo: (p: string) => void } = $props()
+  import { isLibrary } from '../lib/nav'
+  let { path, error = $bindable(''), libName = '', onGo }: {
+    path: string; error?: string; libName?: string; onGo: (p: string) => void
+  } = $props()
   let editing = $state(false)
   let text = $state('')
   let input = $state<HTMLInputElement>()
@@ -36,7 +39,9 @@
 </script>
 
 <div class="wrap">
-  {#if editing}
+  {#if isLibrary(path)}
+    <div class="crumbs lib"><span class="seg">Libraries</span><span class="sep">›</span><span class="seg">{libName}</span></div>
+  {:else if editing}
     <input bind:this={input} bind:value={text} onkeydown={key} onblur={() => { editing = false; error = '' }}
       class="edit" aria-label="Path" aria-invalid={error ? 'true' : 'false'} />
   {:else}
@@ -56,8 +61,10 @@
   .crumbs, .edit { width: 100%; height: 32px; padding: 0 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .crumbs { display: flex; align-items: center; gap: 2px; overflow: hidden; white-space: nowrap; cursor: text; }
   .edit[aria-invalid="true"] { border-color: var(--danger); }
+  .crumbs.lib { cursor: default; }
   .seg { background: transparent; border: 0; padding: 2px 6px; border-radius: var(--radius-sm); }
   .seg:hover { background: var(--hover); }
   .sep { color: var(--muted); }
+  .crumbs.lib .seg:hover { background: transparent; }
   .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
 </style>

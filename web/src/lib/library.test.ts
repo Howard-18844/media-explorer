@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { affectsLibrary, defaultSort, visibleEntries, TYPE_ICONS } from './library'
+import { affectsLibrary, defaultSort, visibleEntries, TYPE_ICONS, libViewKey, tileBadges, offlineMessage } from './library'
 import type { Library, Entry } from './api'
 
 const lib = (rel: string, root = 'media'): Library => ({
@@ -38,5 +38,31 @@ describe('visibleEntries', () => {
 describe('TYPE_ICONS', () => {
   it('covers every type', () => {
     expect(Object.keys(TYPE_ICONS).sort()).toEqual(['mixed', 'movies', 'music', 'photos', 'tv'])
+  })
+})
+
+describe('libViewKey', () => {
+  it('is per library', () => {
+    expect(libViewKey(3)).toBe('me.libview.3')
+  })
+})
+
+describe('tileBadges', () => {
+  const on = { name: 'a', location: 'media' } as Entry
+  const off = { name: 'b', location: 'USB1', offline: true } as Entry
+  it('shows no location in a folder view', () => {
+    expect(tileBadges(on, false)).toEqual({ offline: false })
+    expect(tileBadges(off, false)).toEqual({ offline: true })
+    expect('location' in tileBadges(on, false)).toBe(false)
+  })
+  it('shows the location in a library', () => {
+    expect(tileBadges(on, true)).toEqual({ location: 'media', offline: false })
+    expect(tileBadges(off, true)).toEqual({ location: 'USB1', offline: true })
+  })
+})
+
+describe('offlineMessage', () => {
+  it('names the drive', () => {
+    expect(offlineMessage('USB1')).toBe('Drive offline: USB1. Reconnect it to open this.')
   })
 })

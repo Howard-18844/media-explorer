@@ -2,7 +2,8 @@
   import { onDestroy, untrack } from 'svelte'
   import type { Entry, UserSettings } from '../lib/api'
   import { createHover } from '../lib/hover'
-  import { clear, remap, selectAll, type Sel } from '../lib/selection'
+  import { clear, click, remap, selectAll, type Sel } from '../lib/selection'
+  import { isLibrary } from '../lib/nav'
   import { sortEntries, type SortBy } from '../lib/sort'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
@@ -11,23 +12,51 @@
   import { keysBlocked } from '../lib/overlay'
 
   let {
-    path, entries, view, tileSize, settings, onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange,
+    path, entries, view, tileSize, settings, initialSort = null, select = null,
+    onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation,
   }: {
     path: string
     entries: Entry[]
     view: 'grid' | 'details'
     tileSize: number
     settings: UserSettings
+    // Applied whenever the location changes (a library's default sort); null keeps the current sort.
+    initialSort?: { sort: SortBy; order: 'asc' | 'desc' } | null
+    // A request to select the entry with this path once it is listed (seq makes repeats distinct).
+    select?: { path: string; seq: number } | null
     onNavigate: (path: string) => void
     onOpenItem: (e: Entry) => void
     onOpenImage: (e: Entry, images: Entry[]) => void
     onPreview: (e: Entry) => void
     onSelectionChange: (e: Entry[]) => void
+    onOffline: (e: Entry) => void
+    onOpenLocation: (e: Entry) => void
   } = $props()
+
+  const inLibrary = $derived(isLibrary(path))
 
   // Sort is session-only component state.
   let sortBy = $state<SortBy>('name')
   let order = $state<'asc' | 'desc'>('asc')
+  // A location with its own default sort (a library) applies it on entry; the folder sort in use
+  // before is restored when leaving for a folder.
+  let sortedFor: string | null = null
+  let folderSort: { sortBy: SortBy; order: 'asc' | 'desc' } | null = null
+  $effect.pre(() => {
+    const p = path
+    untrack(() => {
+      if (p === sortedFor) return
+      sortedFor = p
+      if (initialSort) {
+        folderSort ??= { sortBy, order }
+        sortBy = initialSort.sort
+        order = initialSort.order
+      } else if (folderSort) {
+        ;({ sortBy, order } = folderSort)
+        folderSort = null
+      }
+    })
+  })
   const sorted = $derived(sortEntries(entries, sortBy, order))
 
   // Selection is held as indices into `sorted` (what the lib operates on) and
@@ -44,8 +73,12 @@
   })
   $effect(() => {
     const s = sel
-    const list = untrack(() => sorted)
-    onSelectionChange([...s.selected].sort((a, b) => a - b).map((i) => list[i]).filter(Boolean))
+    // Untracked: the callback reads the parent's selection state, which must not become a
+    // dependency of this effect (it writes that state, so it would re-run without end).
+    untrack(() => {
+      const list = sorted
+      onSelectionChange([...s.selected].sort((a, b) => a - b).map((i) => list[i]).filter(Boolean))
+    })
   })
 
   // Hover previews: one controller per Browser; at most one tile hovering at a time.
@@ -68,6 +101,21 @@
     if (id !== null && !sorted.some((e) => e.id === id)) untrack(() => (hoverId = null))
   })
   onDestroy(() => { hoverId = null })
+
+  // Select (and scroll to) a requested entry once it is in the list.
+  let grid: { reveal: (i: number) => void } | undefined = $state()
+  let selectDone = 0
+  $effect(() => {
+    const r = select
+    if (!r || r.seq === selectDone) return
+    const i = sorted.findIndex((e) => e.path === r.path)
+    if (i < 0) return
+    untrack(() => {
+      selectDone = r.seq
+      sel = click(clear(), i, { ctrl: false, shift: false })
+      queueMicrotask(() => grid?.reveal(i))
+    })
+  })
 
   let root: HTMLDivElement
   function focusGrid() {
@@ -104,10 +152,11 @@
   }
 
   function open(e: Entry, forceFolder: boolean) {
+    if (e.offline) { onOffline(e); return }
     if (e.kind === 'dir') {
       if (!forceFolder && e.item && e.item.main.length === 1) onOpenItem(e)
       else onNavigate(e.path)
-    } else if (e.kind === 'image') onOpenImage(e, sorted.filter((x) => x.kind === 'image'))
+    } else if (e.kind === 'image') onOpenImage(e, sorted.filter((x) => x.kind === 'image' && !x.offline))
     else onPreview(e)
   }
 
@@ -116,11 +165,12 @@
     menu
       ? [
           { label: 'Open', action: () => open(menu!.entry, false) },
-          { label: 'Open folder', hidden: menu.entry.kind !== 'dir', action: () => onNavigate(menu!.entry.path) },
+          { label: 'Open folder', hidden: menu.entry.kind !== 'dir', action: () => open(menu!.entry, true) },
           {
-            label: 'Open in new tab', hidden: menu.entry.kind === 'dir',
+            label: 'Open in new tab', hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
             action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
           },
+          { label: 'Open file location', hidden: !inLibrary, action: () => onOpenLocation(menu!.entry) },
           { label: 'Properties', action: () => onPreview(menu!.entry) },
         ]
       : [],
@@ -135,10 +185,10 @@
 
 <div class="browser" bind:this={root}>
   {#if view === 'grid'}
-    <Grid items={sorted} bind:sel bind:dragging {tileSize} label="Files" onOpen={open}
+    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {tileSize} label="Files" onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
       {#snippet tile(e: Entry, size: number)}
-        <Tile entry={e} {size} hovering={hoverId === e.id} hoverSound={settings.hoverSound}
+        <Tile entry={e} {size} {inLibrary} hovering={hoverId === e.id} hoverSound={settings.hoverSound}
           hoverVolume={settings.hoverVolume}
           onEnter={(id) => { if (!blocked()) hover.enter(id) }} onLeave={(id) => hover.leave(id)}
           onTouchStart={(id) => { if (!blocked()) hoverId = id }}
@@ -146,7 +196,7 @@
       {/snippet}
     </Grid>
   {:else}
-    <Details items={sorted} bind:sel {sortBy} {order} onSort={sort} onOpen={open}
+    <Details bind:this={grid} items={sorted} bind:sel {inLibrary} {sortBy} {order} onSort={sort} onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })} />
   {/if}
   <div class="status" role="status">{status}</div>

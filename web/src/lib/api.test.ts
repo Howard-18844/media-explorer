@@ -36,6 +36,11 @@ describe('api', () => {
     await expect(api.ls('x')).rejects.toMatchObject({ message: 'not found', status: 404 })
   })
 
+  it('a 409 offline carries the volume label', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => res(409, { error: 'offline', volume: 'USB1' })))
+    await expect(api.ls('drives/USB1/Films')).rejects.toMatchObject({ message: 'offline', status: 409, volume: 'USB1' })
+  })
+
   it('ls encodes query', async () => {
     const f = vi.fn((..._a: unknown[]) => res(200, { path: 'a b', entries: [] }))
     vi.stubGlobal('fetch', f)

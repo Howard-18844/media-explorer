@@ -36,11 +36,13 @@ export class ApiError extends Error {
   status: number
   field?: string
   msg?: string
-  constructor(message: string, status: number, field?: string, msg?: string) {
+  volume?: string // the drive label of a 409 "offline"
+  constructor(message: string, status: number, field?: string, msg?: string, volume?: string) {
     super(message)
     this.status = status
     this.field = field
     this.msg = msg
+    this.volume = volume
   }
 }
 
@@ -69,7 +71,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   }
   if (!res.ok) {
     if (res.status === 401) unauthorizedSubs.forEach((f) => f())
-    throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status, data?.field, data?.msg)
+    throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status, data?.field, data?.msg, data?.volume)
   }
   return data as T
 }

@@ -22,9 +22,10 @@
   import KindIcon from './KindIcon.svelte'
 
   let {
-    items, sel = $bindable(), sortBy, order, onSort, onOpen, onContext,
+    items, sel = $bindable(), inLibrary = false, sortBy, order, onSort, onOpen, onContext,
   }: {
     items: Entry[]
+    inLibrary?: boolean
     sel: Sel
     sortBy: SortBy
     order: 'asc' | 'desc'
@@ -33,11 +34,17 @@
     onContext: (x: number, y: number, e: Entry) => void
   } = $props()
 
-  const COLS = 'minmax(220px, 1fr) 110px 90px 170px 110px 80px'
-  const cols: { label: string; by?: SortBy; right?: boolean }[] = [
+  const BASE_COLS = 'minmax(220px, 1fr) 110px 90px 170px 110px 80px'
+  const BASE: { label: string; by?: SortBy; right?: boolean }[] = [
     { label: 'Name', by: 'name' }, { label: 'Type', by: 'kind' }, { label: 'Size', by: 'size', right: true },
     { label: 'Date modified', by: 'mtime' }, { label: 'Resolution' }, { label: 'Duration', right: true },
   ]
+  // Library views add a Location column (the root or drive name), so same-named items can be told apart.
+  const COLS = $derived(inLibrary ? BASE_COLS + ' 120px' : BASE_COLS)
+  const cols = $derived(inLibrary ? [...BASE, { label: 'Location' }] : BASE)
+
+  let grid: Grid | undefined = $state()
+  export function reveal(i: number) { grid?.reveal(i) }
 
   function type(e: Entry): string {
     if (e.kind === 'dir') return e.item ? 'Item folder' : 'File folder'
@@ -46,7 +53,7 @@
   }
 </script>
 
-<Grid {items} bind:sel rowsMode rowH={28} headerH={28} minWidth={760} label="Files" {onOpen} {onContext}>
+<Grid bind:this={grid} {items} bind:sel rowsMode rowH={28} headerH={28} minWidth={inLibrary ? 888 : 760} label="Files" {onOpen} {onContext}>
   {#snippet header()}
     <div class="row hrow" style="grid-template-columns:{COLS}">
       {#each cols as c (c.label)}
@@ -62,19 +69,21 @@
     </div>
   {/snippet}
   {#snippet cell({ entry: e })}
-    <div class="row" style="grid-template-columns:{COLS}">
+    <div class="row" class:offline={e.offline} style="grid-template-columns:{COLS}">
       <span class="name" title={e.name}><KindIcon kind={e.kind} size={16} /><span class="t">{e.name}</span></span>
       <span class="t">{type(e)}</span>
       <span class="t right">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>
       <span class="t">{new Date(e.mtime).toLocaleString()}</span>
       <span class="t">{e.width && e.height ? `${e.width}×${e.height}` : ''}</span>
       <span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
+      {#if inLibrary}<span class="t">{e.location ?? ''}{e.offline ? ' · offline' : ''}</span>{/if}
     </div>
   {/snippet}
 </Grid>
 
 <style>
   .row { display: grid; align-items: center; height: 28px; padding: 0 8px; gap: 8px; font-size: 13px; }
+  .row.offline { opacity: 0.45; }
   .h { background: transparent; border: 0; padding: 0; text-align: left; color: var(--muted); font-size: 12px; white-space: nowrap; }
   button.h:hover { color: var(--text); }
   .right { text-align: right; justify-self: end; }

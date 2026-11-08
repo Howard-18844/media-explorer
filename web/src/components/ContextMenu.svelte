@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type MenuItem = { label: string; hidden?: boolean; action: () => void }
+  export type MenuItem = { label: string; hidden?: boolean; disabled?: boolean; action: () => void }
 </script>
 
 <script lang="ts">
@@ -18,13 +18,13 @@
     const r = el.getBoundingClientRect()
     left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4))
     top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4))
-    el.querySelector('button')?.focus()
+    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     const down = (e: PointerEvent) => { if (!el.contains(e.target as Node)) onClose() }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
-        const b = [...el.querySelectorAll('button')]
+        const b = [...el.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
         const i = b.indexOf(document.activeElement as HTMLButtonElement)
         b[(i + (e.key === 'ArrowDown' ? 1 : b.length - 1)) % b.length]?.focus()
       }
@@ -44,7 +44,7 @@
 
 <div class="menu" role="menu" bind:this={el} style="left:{left}px; top:{top}px">
   {#each shown as it (it.label)}
-    <button role="menuitem" onclick={() => { it.action(); onClose() }}>{it.label}</button>
+    <button role="menuitem" disabled={it.disabled} onclick={() => { it.action(); onClose() }}>{it.label}</button>
   {/each}
 </div>
 
@@ -54,5 +54,5 @@
     border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   }
   button { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 6px 10px; border-radius: var(--radius-sm); }
-  button:hover, button:focus-visible { background: var(--hover); outline: none; }
+  button:hover:not(:disabled), button:focus-visible { background: var(--hover); outline: none; }
 </style>

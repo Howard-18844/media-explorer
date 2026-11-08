@@ -79,7 +79,7 @@
     }
   }
 
-  function reveal(i: number) {
+  export function reveal(i: number) {
     const top = Math.floor(i / layout.cols) * layout.rowH
     const bottom = top + layout.rowH
     if (top < box.scrollTop) box.scrollTop = top
@@ -193,7 +193,7 @@
       {@const p = pos(i)}
       {@const selected = sel.selected.has(i)}
       <div class="cell" class:selected class:focused={sel.focus === i} role="option" aria-selected={selected}
-        data-i={i} style="left:{p.left}px; top:{p.top}px; width:{p.w}px; height:{p.h}px">
+        aria-disabled={e.offline ? 'true' : undefined} data-i={i} style="left:{p.left}px; top:{p.top}px; width:{p.w}px; height:{p.h}px">
         {#if cell}{@render cell({ entry: e, index: i, selected })}{:else if tile}{@render tile(e, tileSize, selected)}{/if}
       </div>
     {/each}

@@ -7,11 +7,13 @@
 
   let phase = $state<'loading' | 'setup' | 'login' | 'app'>('loading')
   let username = $state('')
+  let isAdmin = $state(false)
 
   async function boot() {
     try {
       const m = await api.me()
       username = m.username
+      isAdmin = m.isAdmin
       phase = 'app'
     } catch {
       await showAuth()
@@ -46,5 +48,5 @@
 {:else if phase === 'login'}
   <Login onDone={boot} />
 {:else if phase === 'app'}
-  <Layout {username} onLogout={logout} />
+  <Layout {username} {isAdmin} onLogout={logout} />
 {/if}
