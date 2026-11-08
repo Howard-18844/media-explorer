@@ -1,0 +1,49 @@
+package db
+
+import (
+	"database/sql"
+	_ "embed"
+	"fmt"
+)
+
+//go:embed schema.sql
+var schemaV1 string
+
+//go:embed schema_v2.sql
+var schemaV2 string
+
+// steps[i] upgrades user_version i -> i+1; schema.sql is step 0, schema_v2.sql is step 1.
+var steps = []string{schemaV1, schemaV2}
+
+const schemaVersion = 2
+
+// migrate applies each pending step in its own transaction, bumping
+// user_version inside that transaction so a failure leaves the DB at the
+// last good version.
+func migrate(d *sql.DB) error {
+	var v int
+	if err := d.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	for i := v; i < len(steps); i++ {
+		if err := applyStep(d, i); err != nil {
+			return fmt.Errorf("migrate to v%d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+func applyStep(d *sql.DB, i int) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(steps[i]); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

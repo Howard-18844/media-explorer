@@ -49,7 +49,7 @@ func TestOpen_Idempotent(t *testing.T) {
 	defer d.Close()
 	var v int
 	d.QueryRow("PRAGMA user_version").Scan(&v)
-	if v != 1 {
+	if v != schemaVersion {
 		t.Fatalf("user_version = %d", v)
 	}
 }
@@ -113,5 +113,128 @@ func TestJobsPendingUnique(t *testing.T) {
 	}
 	if _, err := d.Exec(ins); err != nil {
 		t.Fatalf("after done: %v", err)
+	}
+}
+
+func userVersion(t *testing.T, d *sql.DB) int {
+	t.Helper()
+	var v int
+	if err := d.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestMigrate_FreshIsV2(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "me.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if v := userVersion(t, d); v != 2 {
+		t.Fatalf("user_version = %d", v)
+	}
+	tables := []string{"files", "item_folders", "jobs", "users", "sessions", "user_settings", "volumes", "libraries", "library_folders"}
+	for _, tbl := range tables {
+		var n int
+		if err := d.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", tbl).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("table %s missing (n=%d err=%v)", tbl, n, err)
+		}
+	}
+}
+
+func TestMigrate_V1Upgrade(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "me.db")
+	raw, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(steps[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec("PRAGMA user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO files(root, rel, parent_rel, name, is_dir, kind, mtime) VALUES('r','a.mp4','','a.mp4',0,'video',1000)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO users(username, pass_hash, is_admin, created_at) VALUES('u','h',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	d, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if v := userVersion(t, d); v != 2 {
+		t.Fatalf("user_version = %d", v)
+	}
+	var added int64
+	if err := d.QueryRow("SELECT added_at FROM files WHERE rel='a.mp4'").Scan(&added); err != nil || added != 1000 {
+		t.Fatalf("added_at = %d err=%v", added, err)
+	}
+	var n int
+	d.QueryRow("SELECT count(*) FROM users").Scan(&n)
+	if n != 1 {
+		t.Fatalf("users = %d", n)
+	}
+	d.QueryRow("SELECT count(*) FROM libraries").Scan(&n)
+	if n != 0 {
+		t.Fatalf("libraries = %d", n)
+	}
+}
+
+func TestMigrate_StepFailureRollsBack(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "me.db")
+	raw, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(steps[0]); err != nil {
+		t.Fatal(err)
+	}
+	raw.Exec("PRAGMA user_version = 1")
+	raw.Close()
+
+	orig := steps
+	defer func() { steps = orig }()
+	steps = append(append([]string{}, orig[:1]...), "CREATE TABLE half(x); THIS IS NOT SQL;")
+	if _, err := Open(p); err == nil {
+		t.Fatal("expected error")
+	}
+	raw, err = sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if v := userVersion(t, raw); v != 1 {
+		t.Fatalf("user_version = %d, want 1", v)
+	}
+	var n int
+	raw.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='half'").Scan(&n)
+	if n != 0 {
+		t.Fatal("partial step not rolled back")
+	}
+}
+
+func TestMigrate_Idempotent(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "me.db")
+	d, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Exec("INSERT INTO libraries(name,type,position,created_at) VALUES('L','movies',0,1)")
+	d.Close()
+	d, err = Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	var n int
+	d.QueryRow("SELECT count(*) FROM libraries").Scan(&n)
+	if v := userVersion(t, d); v != 2 || n != 1 {
+		t.Fatalf("version=%d libraries=%d", v, n)
 	}
 }
