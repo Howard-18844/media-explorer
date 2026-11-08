@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { affectsLibrary, defaultSort, visibleEntries, TYPE_ICONS, libViewKey, tileBadges, offlineMessage, inVolume } from './library'
+import { affectsLibrary, defaultSort, visibleEntries, TYPE_ICONS, libViewKey, tileBadges, offlineMessage, inVolume, togglePick, formatBytes } from './library'
 import type { Library, Entry } from './api'
 
 const lib = (rel: string, root = 'media'): Library => ({
@@ -78,5 +78,32 @@ describe('inVolume', () => {
     expect(inVolume('media/Movies', 'media', '')).toBe(true)
     expect(inVolume('media', 'media', '')).toBe(true)
     expect(inVolume('mediax/a', 'media', '')).toBe(false)
+  })
+})
+
+describe('togglePick', () => {
+  it('adding a parent drops its picked descendants', () => {
+    expect(togglePick(['media/Movies/A', 'media/Music'], 'media/Movies')).toEqual(['media/Music', 'media/Movies'])
+  })
+  it('adding a descendant of a picked path is a no-op', () => {
+    const l = ['media/Movies']
+    expect(togglePick(l, 'media/Movies/A')).toEqual(l)
+  })
+  it('a sibling with a shared prefix is independent', () => {
+    expect(togglePick(['media/Movies'], 'media/Movies 2')).toEqual(['media/Movies', 'media/Movies 2'])
+    expect(togglePick(['media/Movies 2'], 'media/Movies')).toEqual(['media/Movies 2', 'media/Movies'])
+  })
+  it('toggling a picked path removes it', () => {
+    expect(togglePick(['media/Movies', 'media/Music'], 'media/Movies')).toEqual(['media/Music'])
+  })
+})
+
+describe('formatBytes', () => {
+  it('formats with a unit', () => {
+    expect(formatBytes(1.8e12)).toBe('1.8 TB')
+    expect(formatBytes(512e9)).toBe('512 GB')
+  })
+  it('is empty for unknown', () => {
+    expect(formatBytes(0)).toBe('')
   })
 })

@@ -48,3 +48,26 @@ export function inVolume(path: string, root: string, rel: string): boolean {
   const base = rel ? root + '/' + rel : root
   return path === base || path.startsWith(base + '/')
 }
+
+const under = (path: string, base: string) => path.startsWith(base + '/')
+
+// togglePick: un-picks a picked path; otherwise picks it, dropping its picked descendants.
+// A path below an already-picked folder is already covered, so it is a no-op.
+export function togglePick(picked: string[], path: string): string[] {
+  if (picked.includes(path)) return picked.filter((p) => p !== path)
+  if (picked.some((p) => under(path, p))) return picked
+  return [...picked.filter((p) => !under(p, path)), path]
+}
+
+// formatBytes: "1.8 TB", "512 GB"; '' when the size is unknown.
+export function formatBytes(n: number): string {
+  if (!n || n < 0) return ''
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+  let i = 0
+  while (n >= 1000 && i < units.length - 1) {
+    n /= 1000
+    i++
+  }
+  const v = n >= 100 || i === 0 ? Math.round(n) : Math.round(n * 10) / 10
+  return `${v} ${units[i]}`
+}

@@ -1,0 +1,187 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte'
+  import { api, ApiError, type Library, type LibraryType } from '../lib/api'
+  import { setOverlay } from '../lib/overlay'
+  import { togglePick } from '../lib/library'
+  import FolderPicker from './FolderPicker.svelte'
+
+  // lib: the library being edited, or null to add one.
+  let { lib, onSaved, onDeleted, onClose }: {
+    lib: Library | null
+    onSaved: (l: Library, created: boolean) => void
+    onDeleted: (id: number) => void
+    onClose: () => void
+  } = $props()
+
+  const TYPES: { value: LibraryType; label: string }[] = [
+    { value: 'movies', label: 'Movies' },
+    { value: 'tv', label: 'TV' },
+    { value: 'music', label: 'Music' },
+    { value: 'photos', label: 'Photos' },
+    { value: 'mixed', label: 'Mixed' },
+  ]
+  const BADGES = { ok: '● online', offline: '○ offline', missing: '⚠ missing' }
+
+  const init = untrack(() => lib) // the form starts from the library as opened
+  let dlg: HTMLDialogElement
+  let name = $state(init?.name ?? '')
+  let type = $state<LibraryType>(init?.type ?? 'movies')
+  let icon = $state(init?.icon ?? '')
+  let folders = $state<string[]>(init?.folders.map((f) => f.path) ?? [])
+  const states = new Map((init?.folders ?? []).map((f) => [f.path, f.state]))
+  let errors = $state<Record<string, string>>({})
+  let general = $state('')
+  let busy = $state(false)
+  let picking = $state(false)
+  let confirming = $state(false)
+  const opener = document.activeElement as HTMLElement | null
+
+  onMount(() => {
+    setOverlay(true)
+    dlg.showModal()
+    dlg.querySelector<HTMLElement>('input')?.focus()
+    return () => { setOverlay(false); if (dlg.open) dlg.close() }
+  })
+
+  function closed() {
+    opener?.focus?.()
+    onClose()
+  }
+  function addFolders(paths: string[]) {
+    let next = folders
+    for (const p of paths) if (!next.includes(p)) next = togglePick(next, p)
+    folders = next
+  }
+  function fail(e: unknown) {
+    if (e instanceof ApiError && e.status === 400 && e.field && e.msg) errors = { [e.field]: e.msg }
+    else general = (e as Error).message
+  }
+  async function save(ev: Event) {
+    ev.preventDefault()
+    errors = {}
+    general = ''
+    busy = true
+    try {
+      const input = { name: name.trim(), type, icon: icon.trim(), folders }
+      const saved = lib ? await api.updateLibrary(lib.id, input) : await api.createLibrary(input)
+      onSaved(saved, lib === null)
+      dlg.close()
+    } catch (e) {
+      fail(e)
+    } finally {
+      busy = false
+    }
+  }
+  async function remove() {
+    if (!lib) return
+    busy = true
+    try {
+      await api.deleteLibrary(lib.id)
+      onDeleted(lib.id)
+      dlg.close()
+    } catch (e) {
+      confirming = false
+      fail(e)
+    } finally {
+      busy = false
+    }
+  }
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog bind:this={dlg} aria-label={lib ? 'Edit library' : 'Add library'} onclose={closed}
+  onclick={(e) => { if (e.target === dlg) dlg.close() }}>
+  <form class="body" onsubmit={save}>
+    <h2>{lib ? 'Edit library' : 'Add library'}</h2>
+
+    <label class="field">
+      <span>Name</span>
+      <input bind:value={name} required aria-invalid={!!errors.name} />
+      {#if errors.name}<small class="err" role="alert">{errors.name}</small>{/if}
+    </label>
+
+    <label class="field">
+      <span>Type</span>
+      <select bind:value={type}>
+        {#each TYPES as t}<option value={t.value}>{t.label}</option>{/each}
+      </select>
+      {#if errors.type}<small class="err" role="alert">{errors.type}</small>{/if}
+    </label>
+
+    <label class="field">
+      <span>Icon (optional emoji)</span>
+      <input class="icon" bind:value={icon} maxlength="8" />
+      {#if errors.icon}<small class="err" role="alert">{errors.icon}</small>{/if}
+    </label>
+
+    <div class="field">
+      <span>Folders</span>
+      <ul class="folders">
+        {#each folders as p (p)}
+          {@const st = states.get(p) ?? 'ok'}
+          <li>
+            <span class="path" title={p}>{p}</span>
+            <span class="badge {st}">{BADGES[st]}</span>
+            <button type="button" class="rm" aria-label="Remove {p}" onclick={() => (folders = folders.filter((x) => x !== p))}>✕</button>
+          </li>
+        {/each}
+      </ul>
+      {#if errors.folders}<small class="err" role="alert">{errors.folders}</small>{/if}
+      <button type="button" class="add" onclick={() => (picking = true)}>＋ Add folder</button>
+    </div>
+
+    {#if general}<p class="err" role="alert">{general}</p>{/if}
+
+    {#if confirming && lib}
+      <div class="confirm" role="alertdialog">
+        <p>Delete library "{lib.name}"? Your files are not touched.</p>
+        <div class="actions">
+          <button type="button" onclick={() => (confirming = false)}>Cancel</button>
+          <button type="button" class="danger" disabled={busy} onclick={remove}>Delete</button>
+        </div>
+      </div>
+    {:else}
+      <div class="actions">
+        {#if lib}<button type="button" class="danger" onclick={() => (confirming = true)}>Delete library</button>{/if}
+        <span class="spacer"></span>
+        <button type="button" onclick={() => dlg.close()}>Cancel</button>
+        <button type="submit" class="primary" disabled={busy}>Save</button>
+      </div>
+    {/if}
+  </form>
+</dialog>
+
+{#if picking}
+  <FolderPicker existing={folders} onAdd={addFolders} onClose={() => (picking = false)} />
+{/if}
+
+<style>
+  dialog {
+    width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--surface-2); color: var(--text);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+  .body { padding: 20px 24px; user-select: text; }
+  h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+  .field > span { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  input, select { padding: 5px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); }
+  input.icon { width: 80px; }
+  .folders { list-style: none; margin: 0; padding: 0; }
+  .folders li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { flex: none; font-size: 12px; color: #2e8b57; }
+  .badge.offline { color: var(--muted); }
+  .badge.missing { color: var(--danger); }
+  .rm { flex: none; background: transparent; border: 0; color: var(--muted); }
+  .add { align-self: flex-start; }
+  .err { color: var(--danger); font-size: 13px; }
+  .actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .spacer { flex: 1; }
+  .confirm { margin-top: 16px; }
+  .confirm p { margin: 0 0 8px; }
+  .confirm .actions { justify-content: flex-end; margin-top: 8px; }
+  .danger { color: var(--danger); }
+  .primary { padding: 6px 16px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: var(--radius-sm); font-weight: 600; }
+  .primary:disabled { opacity: 0.6; }
+</style>

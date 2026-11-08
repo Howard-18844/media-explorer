@@ -5,6 +5,7 @@
   import { affectsLibrary, defaultSort, inVolume, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
   import Toolbar from './Toolbar.svelte'
   import Libraries from './Libraries.svelte'
+  import LibraryEditor from './LibraryEditor.svelte'
   import Tree from './Tree.svelte'
   import Browser from './Browser.svelte'
   import SettingsDialog from './SettingsDialog.svelte'
@@ -146,6 +147,17 @@
   function scheduleLibs() {
     clearTimeout(libsTimer)
     libsTimer = setTimeout(loadLibs, 300)
+  }
+  // The library editor: lib null = add.
+  let editing = $state<{ lib: Library | null } | null>(null)
+  async function libSaved(l: Library, created: boolean) {
+    await loadLibs()
+    if (created) go('lib:' + l.id)
+    else if (libraryId(current) === l.id) scheduleRefresh() // its folders may have changed
+  }
+  async function libDeleted(id: number) {
+    await loadLibs()
+    if (libraryId(current) === id) await go(roots[0] ?? '')
   }
   function reorderLibs(ids: number[]) {
     const byId = new Map(libs.map((l) => [l.id, l]))
@@ -351,8 +363,7 @@
     onTogglePreview={() => { previewOpen = !previewOpen; treeOpen = false }} />
   <div class="body" style="--tree-w:{treeWidth}px">
     <aside class="tree" class:open={treeOpen} aria-label="Folders">
-      <!-- onEdit: the library editor arrives with Task 11. -->
-      <Libraries {libs} {current} {isAdmin} onGo={go} onEdit={() => {}} onReorder={reorderLibs} />
+      <Libraries {libs} {current} {isAdmin} onGo={go} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       <Tree {current} onGo={go} onOffline={offlineToast} volume={volumeSignal} />
     </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -370,6 +381,9 @@
   </div>
   {#if settingsOpen}
     <SettingsDialog {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
+  {/if}
+  {#if editing}
+    <LibraryEditor lib={editing.lib} onSaved={libSaved} onDeleted={libDeleted} onClose={() => (editing = null)} />
   {/if}
   {#if viewer}
     <ImageViewer images={viewer.images} startId={viewer.startId} onClose={() => (viewer = null)} />
