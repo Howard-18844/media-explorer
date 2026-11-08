@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-type Root struct{ Name, Path string }
+type Root struct {
+	Name, Path string
+	Removable  bool
+}
 
 type Config struct {
 	Port           int
@@ -18,6 +21,7 @@ type Config struct {
 	ThumbWorkers   int
 	RescanInterval time.Duration
 	ShowHidden     bool
+	VolumeCheck    string // "mount" | "exists"
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -52,6 +56,26 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.Roots, err = parseRoots(get("ME_MEDIA_ROOTS", "/media")); err != nil {
 		return Config{}, err
 	}
+	for _, n := range strings.Split(get("ME_REMOVABLE_ROOTS", ""), ",") {
+		n = strings.TrimSpace(n)
+		if n == "" {
+			continue
+		}
+		found := false
+		for i := range c.Roots {
+			if c.Roots[i].Name == n {
+				c.Roots[i].Removable = true
+				found = true
+			}
+		}
+		if !found {
+			return Config{}, fmt.Errorf("ME_REMOVABLE_ROOTS: unknown root %q", n)
+		}
+	}
+	c.VolumeCheck = get("ME_VOLUME_CHECK", "mount")
+	if c.VolumeCheck != "mount" && c.VolumeCheck != "exists" {
+		return Config{}, fmt.Errorf("ME_VOLUME_CHECK: must be \"mount\" or \"exists\", got %q", c.VolumeCheck)
+	}
 	return c, nil
 }
 
@@ -65,7 +89,7 @@ func parseRoots(s string) ([]Root, error) {
 		}
 		var r Root
 		if name, p, ok := strings.Cut(entry, "="); ok {
-			r = Root{strings.TrimSpace(name), strings.TrimSpace(p)}
+			r = Root{Name: strings.TrimSpace(name), Path: strings.TrimSpace(p)}
 		} else {
 			r.Path = entry
 			r.Name = path.Base(strings.TrimRight(entry, "/"))

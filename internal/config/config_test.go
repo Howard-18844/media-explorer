@@ -19,7 +19,7 @@ func TestLoad_Defaults(t *testing.T) {
 		c.RescanInterval != time.Hour || c.ShowHidden {
 		t.Fatalf("bad defaults: %+v", c)
 	}
-	if len(c.Roots) != 1 || c.Roots[0] != (Root{"media", "/media"}) {
+	if len(c.Roots) != 1 || c.Roots[0] != (Root{Name: "media", Path: "/media"}) {
 		t.Fatalf("bad roots: %+v", c.Roots)
 	}
 }
@@ -29,7 +29,7 @@ func TestLoad_Roots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Root{{"Movies", "/srv/movies"}, {"photos", "/srv/photos"}}
+	want := []Root{{Name: "Movies", Path: "/srv/movies"}, {Name: "photos", Path: "/srv/photos"}}
 	if len(c.Roots) != 2 || c.Roots[0] != want[0] || c.Roots[1] != want[1] {
 		t.Fatalf("got %+v", c.Roots)
 	}
@@ -47,5 +47,39 @@ func TestLoad_RejectsReservedPorts(t *testing.T) {
 func TestLoad_RejectsDuplicateRootNames(t *testing.T) {
 	if _, err := Load(env(map[string]string{"ME_MEDIA_ROOTS": "a=/x,a=/y"})); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestLoad_RemovableRoots(t *testing.T) {
+	c, err := Load(env(map[string]string{
+		"ME_MEDIA_ROOTS":     "media=/media,drives=/drives",
+		"ME_REMOVABLE_ROOTS": "drives",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Roots[1].Removable != true || c.Roots[0].Removable != false {
+		t.Fatalf("bad removable flags: %+v", c.Roots)
+	}
+}
+
+func TestLoad_RemovableUnknown(t *testing.T) {
+	_, err := Load(env(map[string]string{"ME_REMOVABLE_ROOTS": "usb"}))
+	if err == nil || !strings.Contains(err.Error(), `unknown root "usb"`) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLoad_VolumeCheck(t *testing.T) {
+	c, err := Load(env(nil))
+	if err != nil || c.VolumeCheck != "mount" {
+		t.Fatalf("default: %q %v", c.VolumeCheck, err)
+	}
+	c, err = Load(env(map[string]string{"ME_VOLUME_CHECK": "exists"}))
+	if err != nil || c.VolumeCheck != "exists" {
+		t.Fatalf("exists: %q %v", c.VolumeCheck, err)
+	}
+	if _, err = Load(env(map[string]string{"ME_VOLUME_CHECK": "foo"})); err == nil {
+		t.Fatal("want error for foo")
 	}
 }
