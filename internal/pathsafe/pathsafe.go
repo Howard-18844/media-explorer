@@ -37,12 +37,22 @@ func (r Roots) List() []config.Root {
 	return append([]config.Root(nil), r.order...)
 }
 
+// badChars returns the characters rejected anywhere in a path. A backslash is
+// a separator only on Windows; elsewhere it is a legal filename character.
+func badChars() string {
+	if runtime.GOOS == "windows" {
+		return "\\\x00"
+	}
+	return "\x00"
+}
+
 // Split parses "<root>" or "<root>/<rel>" lexically (no filesystem access).
+// Only "/" separates segments.
 func (r Roots) Split(clientPath string) (config.Root, string, error) {
 	if clientPath == "" {
 		return config.Root{}, "", ErrUnknownRoot
 	}
-	if strings.ContainsAny(clientPath, "\\\x00") || strings.HasPrefix(clientPath, "/") {
+	if strings.ContainsAny(clientPath, badChars()) || strings.HasPrefix(clientPath, "/") {
 		return config.Root{}, "", ErrOutsideRoot
 	}
 	name, rest, _ := strings.Cut(clientPath, "/")
@@ -69,7 +79,7 @@ func (r Roots) Split(clientPath string) (config.Root, string, error) {
 // Abs returns the absolute OS path for rel under root, rejecting any result
 // whose symlink-resolved location is outside the resolved root.
 func (r Roots) Abs(root config.Root, rel string) (string, error) {
-	if strings.ContainsRune(rel, 0) || strings.Contains(rel, "\\") {
+	if strings.ContainsAny(rel, badChars()) {
 		return "", ErrOutsideRoot
 	}
 	for _, seg := range strings.Split(rel, "/") {

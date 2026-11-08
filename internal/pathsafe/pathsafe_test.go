@@ -31,10 +31,60 @@ func TestSplit_Valid(t *testing.T) {
 
 func TestSplit_RejectsTraversal(t *testing.T) {
 	r, _ := newRoots(t)
-	for _, p := range []string{"media/../etc", "media/a/../../x", "/etc/passwd", `media\..\x`, "media/a\x00b"} {
+	for _, p := range []string{"media/../etc", "media/a/../../x", "media/./../x", "/etc/passwd", "media/a\x00b"} {
 		if _, _, err := r.Split(p); !errors.Is(err, ErrOutsideRoot) {
 			t.Errorf("%q: got %v", p, err)
 		}
+	}
+}
+
+func TestSplit_WindowsRejectsBackslash(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows only")
+	}
+	r, root := newRoots(t)
+	for _, p := range []string{`media\..\x`, `media/a\b.jpg`, `media/a\..\..\x`} {
+		if _, _, err := r.Split(p); !errors.Is(err, ErrOutsideRoot) {
+			t.Errorf("%q: got %v", p, err)
+		}
+	}
+	if _, err := r.Abs(root, `a\b.jpg`); !errors.Is(err, ErrOutsideRoot) {
+		t.Errorf("Abs: got %v", err)
+	}
+}
+
+func TestBackslashNameAllowedOffWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("non-windows only")
+	}
+	r, root := newRoots(t)
+	_, rel, err := r.Split(`media/a\b.jpg`)
+	if err != nil || rel != `a\b.jpg` {
+		t.Fatalf("Split: %q %v", rel, err)
+	}
+	abs, err := r.Abs(root, rel)
+	if err != nil || abs != filepath.Join(root.Path, `a\b.jpg`) {
+		t.Fatalf("Abs: %q %v", abs, err)
+	}
+	if err := os.WriteFile(abs, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(abs); err != nil || string(b) != "x" {
+		t.Fatalf("open: %q %v", b, err)
+	}
+	// A backslash is not a separator here: `a\..\..\x` is one literal name
+	// that stays inside the root, while "/"-separated ".." is still refused.
+	if _, rel, err := r.Split(`media/a\..\..\x`); err != nil || rel != `a\..\..\x` {
+		t.Fatalf("literal name: %q %v", rel, err)
+	}
+	if abs, err := r.Abs(root, `a\..\..\x`); err != nil || filepath.Dir(abs) != filepath.Clean(root.Path) {
+		t.Fatalf("literal Abs: %q %v", abs, err)
+	}
+	if _, _, err := r.Split(`media/a\b/../../x`); !errors.Is(err, ErrOutsideRoot) {
+		t.Errorf("Split dotdot: got %v", err)
+	}
+	if _, err := r.Abs(root, `a\b/../../x`); !errors.Is(err, ErrOutsideRoot) {
+		t.Errorf("Abs dotdot: got %v", err)
 	}
 }
 
