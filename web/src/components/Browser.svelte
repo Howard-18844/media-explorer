@@ -1,20 +1,22 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
-  import type { Entry } from '../lib/api'
+  import { onDestroy, untrack } from 'svelte'
+  import type { Entry, UserSettings } from '../lib/api'
+  import { createHover } from '../lib/hover'
   import { clear, remap, selectAll, type Sel } from '../lib/selection'
   import { sortEntries, type SortBy } from '../lib/sort'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
   import ContextMenu from './ContextMenu.svelte'
-  import KindIcon from './KindIcon.svelte'
+  import Tile from './Tile.svelte'
 
   let {
-    path, entries, view, tileSize, onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange,
+    path, entries, view, tileSize, settings, onNavigate, onOpenItem, onOpenImage, onPreview, onSelectionChange,
   }: {
     path: string
     entries: Entry[]
     view: 'grid' | 'details'
     tileSize: number
+    settings: UserSettings
     onNavigate: (path: string) => void
     onOpenItem: (e: Entry) => void
     onOpenImage: (e: Entry) => void
@@ -44,6 +46,27 @@
     const list = untrack(() => sorted)
     onSelectionChange([...s.selected].sort((a, b) => a - b).map((i) => list[i]).filter(Boolean))
   })
+
+  // Hover previews: one controller per Browser; at most one tile hovering at a time.
+  let hoverId = $state<number | null>(null)
+  let dragging = $state(false)
+  const hover = createHover({
+    delayMs: untrack(() => settings.hoverDelayMs),
+    start: (id) => { if (!blocked()) hoverId = id },
+    stop: (id) => { if (hoverId === id) hoverId = null },
+  })
+  const blocked = () => dragging || menu !== null
+  $effect(() => hover.setDelay(settings.hoverDelayMs))
+  // A rubber-band drag or an open context menu ends any running preview.
+  $effect(() => {
+    if ((dragging || menu) && untrack(() => hoverId) !== null) hoverId = null
+  })
+  // Reloads/sorts can remove the hovered tile.
+  $effect(() => {
+    const id = hoverId
+    if (id !== null && !sorted.some((e) => e.id === id)) untrack(() => (hoverId = null))
+  })
+  onDestroy(() => { hoverId = null })
 
   let root: HTMLDivElement
   function focusGrid() {
@@ -111,19 +134,14 @@
 
 <div class="browser" bind:this={root}>
   {#if view === 'grid'}
-    <Grid items={sorted} bind:sel {tileSize} label="Files" onOpen={open}
+    <Grid items={sorted} bind:sel bind:dragging {tileSize} label="Files" onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
       {#snippet tile(e: Entry, size: number)}
-        <div class="tile">
-          <div class="thumb" style="height:{size}px">
-            {#if e.thumb}
-              <img loading="lazy" draggable="false" alt="" src={e.thumb + '&v=' + (size <= 200 ? 256 : 512)} />
-            {:else}
-              <KindIcon kind={e.kind} size={Math.round(size * 0.4)} />
-            {/if}
-          </div>
-          <div class="label" title={e.name}>{e.name}</div>
-        </div>
+        <Tile entry={e} {size} hovering={hoverId === e.id} hoverSound={settings.hoverSound}
+          hoverVolume={settings.hoverVolume}
+          onEnter={(id) => { if (!blocked()) hover.enter(id) }} onLeave={(id) => hover.leave(id)}
+          onTouchStart={(id) => { if (!blocked()) hoverId = id }}
+          onTouchEnd={(id) => { if (hoverId === id) hoverId = null }} />
       {/snippet}
     </Grid>
   {:else}
@@ -139,11 +157,4 @@
 <style>
   .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .status { flex: none; padding: 4px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); background: var(--surface); }
-  .tile { height: 100%; display: flex; flex-direction: column; padding: 0; }
-  .thumb { flex: none; display: grid; place-items: center; overflow: hidden; width: 100%; }
-  .thumb img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
-  .label {
-    padding: 4px 4px 0; font-size: 12px; line-height: 16px; text-align: center; word-break: break-word;
-    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  }
 </style>

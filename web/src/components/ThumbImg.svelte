@@ -1,0 +1,90 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte'
+  import type { Entry } from '../lib/api'
+  import { tracker, parseAsset } from '../lib/thumbs'
+  import KindIcon from './KindIcon.svelte'
+
+  // An <img> that understands the thumbnail endpoints: 202 -> shimmer until the SSE "thumb" event
+  // (then re-request with a fresh URL); 404/other -> generic kind icon.
+  let { url, kind, iconSize = 40, quiet = false, fade = false, probe = false, onload }: {
+    url: string
+    kind?: Entry['kind']
+    iconSize?: number
+    quiet?: boolean // no shimmer / no icon: renders nothing until the image is usable
+    fade?: boolean // fade in once loaded (hover crossfade)
+    probe?: boolean // invisible loader only (sprite sheet shown as a background elsewhere)
+    onload?: () => void
+  } = $props()
+
+  let n = $state(0)
+  let phase = $state<'ok' | 'pending' | 'fail'>('ok')
+  let loaded = $state(false)
+  let tries = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let alive = true
+  let lastUrl = ''
+  const asset = $derived(parseAsset(url))
+  const src = $derived(n ? url + (url.includes('?') ? '&' : '?') + 'r=' + n : url)
+
+  $effect(() => {
+    if (url === lastUrl) return
+    lastUrl = url
+    n = 0; phase = 'ok'; loaded = false; tries = 0
+    clearTimeout(timer)
+  })
+
+  function retry() {
+    if (!alive) return
+    n++
+    phase = 'ok'
+  }
+
+  async function failed() {
+    const u = src
+    let status = 0
+    try { status = (await fetch(u)).status } catch { /* network error */ }
+    if (!alive || u !== src) return
+    if (status === 202 && asset) {
+      phase = 'pending'
+      tracker.want(asset.id, asset.v, retry)
+      // Safety net for a missed SSE event (reconnect gap): poll again a few times.
+      if (tries++ < 3) {
+        clearTimeout(timer)
+        timer = setTimeout(() => { if (phase === 'pending') retry() }, 15000)
+      }
+    } else if (status === 200 && tries++ < 2) {
+      retry() // became ready between the failed load and the probe
+    } else {
+      phase = 'fail'
+    }
+  }
+
+  onDestroy(() => {
+    alive = false
+    clearTimeout(timer)
+    if (asset && asset.v !== 'sprite') tracker.drop(asset.id)
+  })
+</script>
+
+{#if phase === 'ok'}
+  <img class:fade class:loaded class:probe {src} alt="" draggable="false" loading={quiet ? undefined : 'lazy'}
+    onload={() => { loaded = true; onload?.() }} onerror={failed} />
+{:else if !quiet && phase === 'pending'}
+  <div class="shimmer" aria-hidden="true"></div>
+{:else if !quiet && kind}
+  <KindIcon {kind} size={iconSize} />
+{/if}
+
+<style>
+  img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  img.probe { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  img.fade { opacity: 0; transition: opacity 0.25s; }
+  img.fade.loaded { opacity: 1; }
+  .shimmer {
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, var(--hover) 25%, var(--selected) 50%, var(--hover) 75%);
+    background-size: 200% 100%; animation: shimmer 1.4s linear infinite;
+  }
+  @keyframes shimmer { from { background-position: 200% 0 } to { background-position: -200% 0 } }
+  @media (prefers-reduced-motion: reduce) { .shimmer { animation: none } }
+</style>

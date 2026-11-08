@@ -11,11 +11,12 @@
   // Generic virtual scroller with Explorer selection. Grid mode: wrapped tiles;
   // rows mode (Details): one column of fixed-height rows.
   let {
-    items, sel = $bindable(), tileSize = 160, rowsMode = false, rowH = 28, headerH = 0, minWidth = 0,
+    items, sel = $bindable(), dragging = $bindable(false), tileSize = 160, rowsMode = false, rowH = 28, headerH = 0, minWidth = 0,
     label, cell, header, onOpen, onContext, tile,
   }: {
     items: Entry[]
     sel: Sel
+    dragging?: boolean
     tileSize?: number
     rowsMode?: boolean
     rowH?: number
@@ -91,6 +92,7 @@
   }
 
   let band = $state<{ x: number; y: number; w: number; h: number } | null>(null)
+  $effect(() => { dragging = band !== null })
 
   function onPointerDown(e: PointerEvent) {
     if (e.button !== 0) return

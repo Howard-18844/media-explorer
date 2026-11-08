@@ -20,6 +20,7 @@ export type UserSettings = {
   tileSize: number
   view: 'grid' | 'details'
 }
+export type Health = { ok: boolean; version: string; vaapi: boolean; watch: '' | 'limited' }
 export type TreeNode = { name: string; path: string; hasChildren: boolean }
 
 export class ApiError extends Error {
@@ -79,6 +80,7 @@ export const api = {
     csrf = m.csrf
     return m
   },
+  health: () => call<Health>('GET', '/api/health'),
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (p: Partial<UserSettings>) => call<UserSettings>('PUT', '/api/settings', p),
   async setup(u: string, p: string) {

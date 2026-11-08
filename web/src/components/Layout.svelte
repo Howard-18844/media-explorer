@@ -5,6 +5,10 @@
   import Toolbar from './Toolbar.svelte'
   import Tree from './Tree.svelte'
   import Browser from './Browser.svelte'
+  import SettingsDialog from './SettingsDialog.svelte'
+  import Toast from './Toast.svelte'
+  import { tracker } from '../lib/thumbs'
+  import { sound } from '../lib/sound'
 
   let { username, onLogout }: { username: string; onLogout: () => void } = $props()
 
@@ -20,6 +24,11 @@
   let roots: string[] = []
   let view = $state<UserSettings['view']>('grid')
   let tileSize = $state(160)
+  let settings = $state<UserSettings>({ hoverSound: false, hoverDelayMs: 300, hoverVolume: 0.6, tileSize: 160, view: 'grid' })
+  let settingsOpen = $state(false)
+  let toast = $state('')
+  let settingsTimer: ReturnType<typeof setTimeout> | undefined
+  let pendingSettings: Partial<UserSettings> = {}
   let previewEntry = $state<Entry | null>(null)
   let sizeTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -32,6 +41,30 @@
     clearTimeout(sizeTimer)
     sizeTimer = setTimeout(() => api.saveSettings({ tileSize: n }).catch(() => {}), 300)
   }
+  // Hover settings apply immediately; saving is debounced so slider drags don't spam the server.
+  function changeSettings(p: Partial<UserSettings>) {
+    settings = { ...settings, ...p }
+    pendingSettings = { ...pendingSettings, ...p }
+    clearTimeout(settingsTimer)
+    settingsTimer = setTimeout(flushSettings, 300)
+  }
+  function flushSettings() {
+    clearTimeout(settingsTimer)
+    const p = pendingSettings
+    pendingSettings = {}
+    if (Object.keys(p).length) api.saveSettings(p).catch(() => {})
+  }
+  function toggleSound() {
+    changeSettings({ hoverSound: !settings.hoverSound })
+    flushSettings()
+  }
+  // Once per page session, if sound is on but the page was never clicked, say how to enable it.
+  $effect(() => {
+    if (sound.needsHint(settings)) {
+      sound.markHintShown()
+      toast = 'Click anywhere once to allow hover sound'
+    }
+  })
   function showEntry(e: Entry) {
     previewEntry = e
     previewOpen = true
@@ -127,6 +160,7 @@
     api.settings().then((s) => {
       if (!alive) return
       if (s.view === 'grid' || s.view === 'details') view = s.view
+      settings = { ...settings, hoverSound: !!s.hoverSound, hoverDelayMs: s.hoverDelayMs ?? 300, hoverVolume: s.hoverVolume ?? 0.6 }
       if (s.tileSize >= 96 && s.tileSize <= 384) tileSize = s.tileSize
     }).catch(() => {})
     ;(async () => {
@@ -146,6 +180,7 @@
       if (!alive) return
       closeEvents = api.events((type, data) => {
         if (type === 'dir' && data === current) load(current)
+        else if (type === 'thumb' && data && typeof data.id === 'number') tracker.ready(data.id, String(data.v))
       })
     })()
     const onHash = () => {
@@ -153,7 +188,7 @@
       if (p && p !== current) go(p)
     }
     window.addEventListener('hashchange', onHash)
-    return () => { alive = false; clearTimeout(sizeTimer); closeEvents(); window.removeEventListener('hashchange', onHash) }
+    return () => { alive = false; clearTimeout(sizeTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash) }
   })
 </script>
 
@@ -162,6 +197,7 @@
 <div class="app">
   <Toolbar path={current} bind:error={pathError} {canBack} {canForward} canUp={parentOf(current) !== null}
     onBack={back} onForward={forward} onUp={up} onGo={go} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
+    hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
     onToggleTree={() => { treeOpen = !treeOpen; previewOpen = false }}
     onTogglePreview={() => { previewOpen = !previewOpen; treeOpen = false }} />
   <div class="body" style="--tree-w:{treeWidth}px">
@@ -171,13 +207,17 @@
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
     <main>
-      <Browser path={current} {entries} {view} {tileSize} onNavigate={go} onOpenItem={showEntry} onOpenImage={showEntry}
+      <Browser path={current} {entries} {view} {tileSize} {settings} onNavigate={go} onOpenItem={showEntry} onOpenImage={showEntry}
         onPreview={showEntry} onSelectionChange={selectionChanged} />
     </main>
     <aside class="preview" class:open={previewOpen} aria-label="Preview">
       {#if previewEntry}<p class="pname">{previewEntry.name}</p>{/if}
     </aside>
   </div>
+  {#if settingsOpen}
+    <SettingsDialog {settings} onChange={changeSettings} onClose={() => { settingsOpen = false; flushSettings() }} />
+  {/if}
+  {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   {#if treeOpen || previewOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => { treeOpen = false; previewOpen = false }}></div>
