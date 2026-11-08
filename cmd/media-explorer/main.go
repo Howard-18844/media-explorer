@@ -26,13 +26,18 @@ import (
 	"github.com/davidho/media-explorer/internal/execx"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/thumbs"
+	"github.com/davidho/media-explorer/internal/volumes"
 	"github.com/davidho/media-explorer/web"
 )
 
 // version is overridable via -ldflags "-X main.version=...".
 var version = "dev"
+
+// volumeCheckEvery is how often the drive monitor re-checks; tests shorten it.
+var volumeCheckEvery = 15 * time.Second
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
@@ -90,10 +95,36 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	registerJobs(q, store, roots, runner, gen, bus)
 	q.Start(ctx)
 
-	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden}
+	monitor := volumes.NewMonitor(database, roots, volumes.NewChecker(cfg.VolumeCheck), bus, time.Now)
+	// Drive state must be known before the first scan so an unplugged drive
+	// is skipped rather than treated as emptied.
+	if err := monitor.Check(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("initial volume check failed", "err", err)
+	}
+
+	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor}
 	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
+	// Registered after the first Check: drives already online are covered by
+	// the initial scan and the watcher's own tree walk. Callbacks run inside
+	// Check, so the work is handed to a goroutine (the monitor goroutine is
+	// still counted in wg, so Add here cannot race wg.Wait).
+	monitor.OnOnline(func(v volumes.Volume) {
+		root, _, err := roots.Split(v.Root)
+		if err != nil {
+			return
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			watcher.WatchTree(filepath.Join(root.Path, v.Rel))
+			if err := watcher.Rescan(ctx, root, v.Rel); err != nil && ctx.Err() == nil {
+				slog.Error("rescan of returned volume failed", "root", v.Root, "volume", v.Name, "err", err)
+			}
+		}()
+	})
+	go func() { defer wg.Done(); monitor.Run(ctx, volumeCheckEvery) }()
 	go func() {
 		defer wg.Done()
 		// Through the watcher so it holds the scan lock: the initial scan
@@ -118,8 +149,11 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	handler := api.New(api.Deps{
 		UI:   ui,
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
+		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
+		Vols: monitor,
 		Health: func() map[string]any {
-			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded())}
+			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
+				"volumes": volumeCounts(monitor.List())}
 		},
 	})
 	// No WriteTimeout: SSE and large file streams must not be cut off.
@@ -177,6 +211,20 @@ func watchState(reason string) string {
 		return ""
 	}
 	return "limited"
+}
+
+// volumeCounts is the public health view of drive state: counts only, never
+// labels or paths.
+func volumeCounts(vs []volumes.Volume) map[string]int {
+	c := map[string]int{"online": 0, "offline": 0}
+	for _, v := range vs {
+		if v.Online {
+			c["online"]++
+		} else {
+			c["offline"]++
+		}
+	}
+	return c
 }
 
 // backupLoop snapshots the database about a minute after start, then daily.
