@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { api, onUnauthorized } from './api'
+import { api, onUnauthorized, ApiError } from './api'
 
 function res(status: number, body: unknown) {
   return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
@@ -41,5 +41,28 @@ describe('api', () => {
     vi.stubGlobal('fetch', f)
     await api.ls('a b', 'size', 'desc')
     expect(f.mock.calls[0][0]).toBe('/api/ls?path=a%20b&sort=size&order=desc')
+  })
+})
+
+describe('library api', () => {
+  it('createLibrary sends the csrf token and maps a 400 to field/msg', async () => {
+    const f = vi.fn()
+      .mockImplementationOnce(() => res(200, { username: 'u', isAdmin: true, csrf: 'tok9' }))
+      .mockImplementationOnce(() => res(400, { error: 'invalid', field: 'folders', msg: 'overlaps' }))
+    vi.stubGlobal('fetch', f)
+    await api.me()
+    const err = await api.createLibrary({ name: 'M', type: 'movies', icon: '', folders: ['media/M'] }).catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 400, field: 'folders', msg: 'overlaps' })
+    const [url, init] = f.mock.calls[1]
+    expect(url).toBe('/api/libraries')
+    expect(init.method).toBe('POST')
+    expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('tok9')
+  })
+  it('library() builds the items url', async () => {
+    const f = vi.fn((..._a: unknown[]) => res(200, { library: {}, folders: [], entries: [] }))
+    vi.stubGlobal('fetch', f)
+    await api.library(3, 'items', 'added', 'desc')
+    expect(f.mock.calls[0][0]).toBe('/api/libraries/3/items?view=items&sort=added&order=desc')
   })
 })

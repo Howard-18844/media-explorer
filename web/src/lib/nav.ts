@@ -49,7 +49,16 @@ export function createNav(start: string) {
   }
 }
 
+export function isLibrary(loc: string): boolean {
+  return /^lib:\d+$/.test(loc)
+}
+
+export function libraryId(loc: string): number | null {
+  return isLibrary(loc) ? Number(loc.slice(4)) : null
+}
+
 export function parentOf(path: string): string | null {
+  if (isLibrary(path)) return null
   const k = path.lastIndexOf('/')
   return k < 0 ? null : path.slice(0, k)
 }
@@ -63,10 +72,14 @@ export function affectsListing(eventPath: unknown, current: string): boolean {
 }
 
 export function toHash(path: string): string {
+  const id = libraryId(path)
+  if (id !== null) return '#/l/' + id
   return '#/b/' + path.split('/').map(encodeURIComponent).join('/')
 }
 
 export function fromHash(hash: string): string {
+  const m = /^#\/l\/(\d+)$/.exec(hash)
+  if (m) return 'lib:' + m[1]
   const pre = '#/b/'
   if (!hash.startsWith(pre)) return ''
   try {

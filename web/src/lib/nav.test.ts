@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createNav, toHash, fromHash, affectsListing } from './nav'
+import { createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf } from './nav'
 
 describe('affectsListing', () => {
   it('matches the folder itself and its direct children only', () => {
@@ -67,5 +67,31 @@ describe('nav', () => {
   it('unknown or empty hash gives empty string', () => {
     expect(fromHash('')).toBe('')
     expect(fromHash('#/x/y')).toBe('')
+  })
+})
+
+describe('library locations', () => {
+  it('round-trips through the hash', () => {
+    expect(toHash('lib:3')).toBe('#/l/3')
+    expect(fromHash('#/l/3')).toBe('lib:3')
+    expect(fromHash(toHash('lib:12'))).toBe('lib:12')
+    expect(fromHash('#/l/x')).toBe('')
+  })
+  it('identifies libraries and has no parent', () => {
+    expect(isLibrary('lib:3')).toBe(true)
+    expect(isLibrary('media/lib:3')).toBe(false)
+    expect(libraryId('lib:3')).toBe(3)
+    expect(libraryId('media/a')).toBeNull()
+    expect(parentOf('lib:3')).toBeNull()
+    expect(createNav('lib:3').up()).toBeNull()
+  })
+  it('back/forward across a library and a folder', () => {
+    const n = createNav('media')
+    n.go('lib:3')
+    n.go('media/a')
+    expect(n.back()).toBe('lib:3')
+    expect(n.back()).toBe('media')
+    expect(n.forward()).toBe('lib:3')
+    expect(n.forward()).toBe('media/a')
   })
 })

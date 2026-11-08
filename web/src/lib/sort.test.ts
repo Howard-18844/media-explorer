@@ -25,3 +25,21 @@ describe('sortEntries', () => {
     expect(src[0].name).toBe('a')
   })
 })
+
+describe('sortEntries library keys', () => {
+  const r = (name: string, width?: number, height?: number, durationMs?: number, added?: number): Entry =>
+    ({ id: 0, name, path: name, kind: 'video', size: 0, mtime: 0, width, height, durationMs, added })
+  it('resolution desc puts 4K before 1080p, missing last', () => {
+    const src = [r('hd', 1920, 1080), r('none'), r('uhd', 3840, 2160)]
+    expect(sortEntries(src, 'resolution', 'desc').map((x) => x.name)).toEqual(['uhd', 'hd', 'none'])
+    expect(sortEntries(src, 'resolution', 'asc').map((x) => x.name)).toEqual(['hd', 'uhd', 'none'])
+  })
+  it('duration and added sort with missing last in both orders', () => {
+    const d = [r('a', 0, 0, 5), r('b'), r('c', 0, 0, 9)]
+    expect(sortEntries(d, 'duration', 'desc').map((x) => x.name)).toEqual(['c', 'a', 'b'])
+    expect(sortEntries(d, 'duration', 'asc').map((x) => x.name)).toEqual(['a', 'c', 'b'])
+    const a = [r('x'), r('y', 0, 0, 0, 100), r('z', 0, 0, 0, 200)]
+    expect(sortEntries(a, 'added', 'desc').map((x) => x.name)).toEqual(['z', 'y', 'x'])
+    expect(sortEntries(a, 'added', 'asc').map((x) => x.name)).toEqual(['y', 'z', 'x'])
+  })
+})

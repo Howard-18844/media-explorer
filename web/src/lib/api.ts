@@ -11,6 +11,9 @@ export type Entry = {
   broken?: string
   thumb?: string
   mosaic?: number[]
+  location?: string
+  offline?: boolean
+  added?: number
   item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[]; mainKind?: 'audio' | 'video' }
 }
 export type UserSettings = {
@@ -21,13 +24,23 @@ export type UserSettings = {
   view: 'grid' | 'details'
 }
 export type Health = { ok: boolean; version: string; vaapi: boolean; watch: '' | 'limited' }
-export type TreeNode = { name: string; path: string; hasChildren: boolean }
+export type TreeNode = { name: string; path: string; hasChildren: boolean; drive?: boolean; online?: boolean }
+export type LibraryType = 'movies' | 'tv' | 'music' | 'photos' | 'mixed'
+export type LibraryFolder = { root: string; rel: string; path: string; state: 'ok' | 'offline' | 'missing' }
+export type Library = { id: number; name: string; type: LibraryType; icon: string; folders: LibraryFolder[] }
+export type LibraryInput = { name: string; type: LibraryType; icon: string; folders: string[] }
+export type Volume = { root: string; name: string; rel: string; online: boolean; reason?: string; free?: number; total?: number }
+export type LibraryView = 'items' | 'folders' | 'files'
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  field?: string
+  msg?: string
+  constructor(message: string, status: number, field?: string, msg?: string) {
     super(message)
     this.status = status
+    this.field = field
+    this.msg = msg
   }
 }
 
@@ -56,7 +69,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   }
   if (!res.ok) {
     if (res.status === 401) unauthorizedSubs.forEach((f) => f())
-    throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status)
+    throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status, data?.field, data?.msg)
   }
   return data as T
 }
@@ -80,6 +93,17 @@ export const api = {
     csrf = m.csrf
     return m
   },
+  libraries: () => call<Library[]>('GET', '/api/libraries'),
+  library: (id: number, view: LibraryView, sort?: string, order?: string) =>
+    call<{ library: Library; folders: LibraryFolder[]; entries: Entry[] }>(
+      'GET',
+      `/api/libraries/${id}/items?view=${q(view)}` + (sort ? `&sort=${q(sort)}` : '') + (order ? `&order=${q(order)}` : ''),
+    ),
+  createLibrary: (l: LibraryInput) => call<Library>('POST', '/api/libraries', l),
+  updateLibrary: (id: number, l: LibraryInput) => call<Library>('PUT', `/api/libraries/${id}`, l),
+  deleteLibrary: (id: number) => call<void>('DELETE', `/api/libraries/${id}`),
+  reorderLibraries: (ids: number[]) => call<void>('PUT', '/api/libraries/order', { ids }),
+  volumes: () => call<Volume[]>('GET', '/api/volumes'),
   health: () => call<Health>('GET', '/api/health'),
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (p: Partial<UserSettings>) => call<UserSettings>('PUT', '/api/settings', p),
@@ -95,7 +119,7 @@ export const api = {
   },
   events(on: (type: string, data: any) => void): () => void {
     const es = new EventSource('/api/events')
-    for (const t of ['thumb', 'dir']) {
+    for (const t of ['thumb', 'dir', 'volume', 'library']) {
       es.addEventListener(t, (e) => {
         try {
           on(t, JSON.parse((e as MessageEvent).data))
