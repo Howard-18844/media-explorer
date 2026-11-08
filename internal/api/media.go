@@ -86,6 +86,10 @@ func (s *server) file(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "is a directory")
 		return
 	}
+	if vol, off := s.offlineVolume(row.Root, row.Rel); off {
+		writeOffline(w, vol)
+		return
+	}
 	root, _, err := s.Roots.Split(row.Root)
 	if err != nil {
 		writeErr(w, http.StatusForbidden, "forbidden")
@@ -271,6 +275,10 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request) {
 	case "heic", "heif", "cr2", "nef", "arw", "dng":
 	default:
 		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	if vol, off := s.offlineVolume(row.Root, row.Rel); off {
+		writeOffline(w, vol)
 		return
 	}
 	s.serveVariant(w, r, row, thumbs.V2048)

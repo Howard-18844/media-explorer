@@ -25,22 +25,30 @@ import (
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/thumbs"
 )
 
 type env struct {
-	t     *testing.T
-	db    *sql.DB
-	srv   *httptest.Server
-	gen   *thumbs.Gen
-	q     *jobs.Queue
-	auth  *auth.Service
-	media string
-	bus   *events.Bus
+	t      *testing.T
+	db     *sql.DB
+	srv    *httptest.Server
+	gen    *thumbs.Gen
+	q      *jobs.Queue
+	auth   *auth.Service
+	media  string
+	drives string // removable root "drives" (newDrivesEnv only)
+	bus    *events.Bus
+	roots  pathsafe.Roots
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, false, nil) }
+
+// newDrivesEnv adds the removable root "drives" and the volume source vols.
+func newDrivesEnv(t *testing.T, vols VolumeSource) *env { return newEnvWith(t, true, vols) }
+
+func newEnvWith(t *testing.T, drives bool, vols VolumeSource) *env {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "me.db"))
 	if err != nil {
@@ -48,23 +56,37 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(func() { d.Close() })
 	media := t.TempDir()
-	roots := pathsafe.New([]config.Root{{Name: "media", Path: media}})
+	cfg := []config.Root{{Name: "media", Path: media}}
+	var drivesDir string
+	if drives {
+		drivesDir = t.TempDir()
+		cfg = append(cfg, config.Root{Name: "drives", Path: drivesDir, Removable: true})
+	}
+	roots := pathsafe.New(cfg)
 	cache := filepath.Join(t.TempDir(), "cache")
-	gen := &thumbs.Gen{CacheDir: cache, Roots: roots, Store: index.Store{DB: d}}
+	store := index.Store{DB: d}
+	gen := &thumbs.Gen{CacheDir: cache, Roots: roots, Store: store}
 	q := jobs.New(d, 1)
 	a := &auth.Service{DB: d, Cost: bcrypt.MinCost}
 	bus := events.NewBus()
-	h := New(Deps{Auth: a, Store: index.Store{DB: d}, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: "test",
+	h := New(Deps{Auth: a, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: "test",
+		Libs: libraries.Store{DB: d, Roots: roots, Index: store}, Vols: vols,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": "test", "vaapi": false, "watch": ""}
 		}})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &env{t: t, db: d, srv: srv, gen: gen, q: q, auth: a, media: media, bus: bus}
+	return &env{t: t, db: d, srv: srv, gen: gen, q: q, auth: a, media: media, drives: drivesDir, bus: bus, roots: roots}
 }
 
-// add inserts a file row and returns its id.
+// add inserts a file row under root "media" and returns its id.
 func (e *env) add(rel, kind string, size, mtime int64, art bool, broken string) int64 {
+	e.t.Helper()
+	return e.addIn("media", rel, kind, size, mtime, art, broken)
+}
+
+// addIn inserts a file row under root and returns its id.
+func (e *env) addIn(root, rel, kind string, size, mtime int64, art bool, broken string) int64 {
 	e.t.Helper()
 	parent := path.Dir(rel)
 	if parent == "." {
@@ -77,8 +99,8 @@ func (e *env) add(rel, kind string, size, mtime int64, art bool, broken string) 
 	var id int64
 	// Rows start out probed (probed_mtime = mtime); see unprobe.
 	err := e.db.QueryRow(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind,size,mtime,has_embedded_art,broken,probed_mtime)
-		VALUES('media',?,?,?,?,?,?,?,?,?,?) RETURNING id`,
-		rel, parent, path.Base(rel), kind == "dir", kind, size, mtime, art, b, mtime).Scan(&id)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+		root, rel, parent, path.Base(rel), kind == "dir", kind, size, mtime, art, b, mtime).Scan(&id)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -582,5 +604,90 @@ func TestLs_UnprobedVideoQueuesVisibleProbe(t *testing.T) {
 	e.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind='thumb' AND target_id=?`, id).Scan(&n)
 	if prio != 100 || n != 0 {
 		t.Fatalf("probe prio %d, thumb jobs %d", prio, n)
+	}
+}
+
+func TestLs_OfflineVolume409(t *testing.T) {
+	e := newDrivesEnv(t, fakeVols{off: map[string]bool{"drives/USB1": true}})
+	e.addIn("drives", "USB1", "dir", 0, 1, false, "")
+	e.addIn("drives", "USB2", "dir", 0, 1, false, "")
+	img := e.addIn("drives", "USB1/a.jpg", "image", 1, 1, false, "")
+	raw := e.addIn("drives", "USB1/b.heic", "image", 1, 1, false, "")
+	e.putThumb(img, thumbs.V256)
+	c := e.login()
+	code, b := c.body("GET", "/api/ls?path=drives/USB1", "")
+	if code != 409 || !strings.Contains(b, `"error":"offline"`) || !strings.Contains(b, `"volume":"USB1"`) {
+		t.Fatalf("%d %s", code, b)
+	}
+	if code := c.decode("GET", "/api/ls?path=drives/USB2", "", nil); code != 200 {
+		t.Fatal(code)
+	}
+	out, code := c.ls("path=drives")
+	if code != 200 || len(out.Entries) != 2 || !out.Entries[0].Offline || out.Entries[1].Offline {
+		t.Fatalf("%d %+v", code, out.Entries)
+	}
+	if resp := e.get(c, fmt.Sprintf("/api/thumb/%d?v=256", img)); resp.StatusCode != 200 {
+		t.Fatal("thumb", resp.StatusCode)
+	}
+	for _, p := range []string{fmt.Sprintf("/api/file/%d", img), fmt.Sprintf("/api/preview/%d", raw)} {
+		code, b := c.body("GET", p, "")
+		if code != 409 || !strings.Contains(b, `"error":"offline"`) {
+			t.Fatalf("%s: %d %s", p, code, b)
+		}
+	}
+}
+
+func TestTree_DriveNodes(t *testing.T) {
+	e := newDrivesEnv(t, fakeVols{off: map[string]bool{"drives/USB1": true}})
+	e.addIn("drives", "USB1", "dir", 0, 1, false, "")
+	e.addIn("drives", "USB2", "dir", 0, 1, false, "")
+	e.add("Movies", "dir", 0, 1, false, "")
+	c := e.login()
+	var out []struct {
+		Name   string
+		Drive  bool
+		Online *bool
+	}
+	if code := c.json("GET", "/api/tree?path=drives", "", &out); code != 200 || len(out) != 2 {
+		t.Fatalf("%d %+v", code, out)
+	}
+	if !out[0].Drive || out[0].Online == nil || *out[0].Online || !out[1].Drive || out[1].Online == nil || !*out[1].Online {
+		t.Fatalf("%+v", out)
+	}
+	code, b := c.body("GET", "/api/tree?path=media", "")
+	if code != 200 || strings.Contains(b, "drive") || strings.Contains(b, "online") {
+		t.Fatalf("%d %s", code, b)
+	}
+}
+
+func TestLs_NewSortKeysAndAdded(t *testing.T) {
+	e := newEnv(t)
+	e.add("d", "dir", 0, 5, false, "")
+	a := e.add("a.mp4", "video", 1, 1, false, "")
+	b := e.add("b.mp4", "video", 1, 1, false, "")
+	cc := e.add("c.mp4", "video", 1, 1, false, "")
+	e.setMeta(a, 1920, 1080, 30)
+	e.setMeta(b, 640, 480, 10)
+	e.setMeta(cc, 1280, 720, 20)
+	for id, at := range map[int64]int64{a: 2000, b: 3000, cc: 1000} {
+		if _, err := e.db.Exec(`UPDATE files SET added_at=? WHERE id=?`, at, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := e.login()
+	cases := map[string]string{
+		"sort=added&order=desc":     "d,b.mp4,a.mp4,c.mp4",
+		"sort=duration&order=asc":   "d,b.mp4,c.mp4,a.mp4",
+		"sort=resolution&order=asc": "d,b.mp4,c.mp4,a.mp4",
+	}
+	for q, want := range cases {
+		out, code := c.ls("path=media&" + q)
+		if code != 200 || strings.Join(names(out.Entries), ",") != want {
+			t.Fatalf("%s: %d %v", q, code, names(out.Entries))
+		}
+	}
+	out, _ := c.ls("path=media&sort=added")
+	if out.Entries[1].Added != 1000 || out.Entries[1].Location != "" {
+		t.Fatalf("%+v", out.Entries[1])
 	}
 }

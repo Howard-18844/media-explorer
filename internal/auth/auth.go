@@ -407,6 +407,18 @@ func writeJSONErr(w http.ResponseWriter, code int, msg string) {
 	w.Write([]byte(`{"error":"` + msg + `"}`))
 }
 
+// RequireAdmin rejects non-admin users with 403 {"error":"admin"}. It runs
+// inside Middleware, which supplies the user and checks CSRF first.
+func (s *Service) RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, ok := UserFrom(r.Context()); !ok || !u.IsAdmin {
+			writeJSONErr(w, http.StatusForbidden, "admin")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(CookieName)

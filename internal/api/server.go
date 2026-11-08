@@ -15,9 +15,17 @@ import (
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/thumbs"
+	"github.com/davidho/media-explorer/internal/volumes"
 )
+
+// VolumeSource reports drive state; *volumes.Monitor satisfies it.
+type VolumeSource interface {
+	List() []volumes.Volume
+	Online(root, name string) bool
+}
 
 // Deps are the collaborators the handlers need.
 type Deps struct {
@@ -30,6 +38,8 @@ type Deps struct {
 	Health  func() map[string]any
 	Version string
 	UI      fs.FS // built web UI served at "/" (may be nil)
+	Libs    libraries.Store
+	Vols    VolumeSource // nil: every volume is online
 }
 
 type server struct {
@@ -61,6 +71,7 @@ func New(d Deps) http.Handler {
 	in.HandleFunc("GET /api/ls", s.ls)
 	in.HandleFunc("GET /api/settings", s.getSettings)
 	in.HandleFunc("PUT /api/settings", s.putSettings)
+	s.registerLibraries(in)
 	s.registerMedia(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
@@ -78,6 +89,11 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// writeOffline answers 409 for content on an offline volume.
+func writeOffline(w http.ResponseWriter, vol string) {
+	writeJSON(w, http.StatusConflict, map[string]string{"error": "offline", "volume": vol})
 }
 
 // decodeBody reads a size-limited JSON body into v.
