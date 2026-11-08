@@ -69,7 +69,13 @@
 
   function local(e: { clientX: number; clientY: number }) {
     const r = box.getBoundingClientRect()
-    return { x: e.clientX - r.left + box.scrollLeft, y: e.clientY - r.top + box.scrollTop - headerH }
+    // Clamped to the content area so a drag outside the box can't grow the scroll extents.
+    const x = e.clientX - r.left + box.scrollLeft
+    const y = e.clientY - r.top + box.scrollTop - headerH
+    return {
+      x: Math.max(0, Math.min(Math.max(width, minWidth), x)),
+      y: Math.max(0, Math.min(layout.totalH, y)),
+    }
   }
 
   function reveal(i: number) {
@@ -147,8 +153,17 @@
   const NAV = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
   function onKeyDown(e: KeyboardEvent) {
     const t = e.target as HTMLElement
+    if (t.closest('[data-header]')) return
     if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
-    if (NAV.has(e.key) && !e.altKey) {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault()
+      const i = sel.focus
+      if (i === null || !items[i]) return
+      if (!sel.selected.has(i)) sel = click(clear(), i, { ctrl: false, shift: false })
+      reveal(i)
+      const r = box.getBoundingClientRect(), p = pos(i)
+      onContext(r.left + p.left - box.scrollLeft + 16, r.top + headerH + p.top - box.scrollTop + 16, items[i])
+    } else if (NAV.has(e.key) && !e.altKey) {
       if (rowsMode && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
       e.preventDefault()
       sel = moveFocus(sel, e.key as 'Home', layout.cols, items.length, e.shiftKey)
@@ -188,7 +203,7 @@
   .box { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; user-select: none; }
   .box:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .hdr { position: sticky; top: 0; z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--border); }
-  .content { position: relative; }
+  .content { position: relative; overflow: hidden; }
   .cell { position: absolute; border-radius: var(--radius); overflow: hidden; }
   .cell:hover { background: var(--hover); }
   .cell.selected { background: var(--selected); }

@@ -192,6 +192,7 @@
   .split:hover, .split:focus-visible { background-color: var(--accent); }
   main { flex: 1; min-width: 0; overflow: hidden; background: var(--surface-2); }
   .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); }
+  .preview { user-select: text; -webkit-user-select: text; }
   .pname { margin: 0; padding: 12px; word-break: break-word; }
   .backdrop { display: none; }
   @media (max-width: 767px) {

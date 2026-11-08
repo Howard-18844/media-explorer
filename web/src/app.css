@@ -54,3 +54,6 @@ button:disabled { cursor: default; opacity: 0.4; }
 .card button.primary { padding: 8px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: var(--radius-sm); font-weight: 600; }
 .err { color: var(--danger); font-size: 13px; margin: 0; }
 .center { height: 100%; display: grid; place-items: center; }
+
+.app { user-select: none; -webkit-user-select: none; }
+.app input, .app textarea { user-select: text; -webkit-user-select: text; }

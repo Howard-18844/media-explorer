@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import type { Entry } from '../lib/api'
-  import { clear, remap, type Sel } from '../lib/selection'
+  import { clear, remap, selectAll, type Sel } from '../lib/selection'
   import { sortEntries, type SortBy } from '../lib/sort'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
@@ -44,6 +44,27 @@
     onSelectionChange([...s.selected].sort((a, b) => a - b).map((i) => list[i]).filter(Boolean))
   })
 
+  let root: HTMLDivElement
+  function focusGrid() {
+    root?.querySelector<HTMLElement>('[role=listbox]')?.focus({ preventScroll: true })
+  }
+  const isTyping = (t: Element | null) =>
+    !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || (t as HTMLElement).isContentEditable)
+
+  // After a folder load, put focus in the grid (unless the user is typing somewhere).
+  $effect(() => {
+    void entries
+    untrack(() => { if (!isTyping(document.activeElement)) focusGrid() })
+  })
+
+  // Ctrl+A anywhere outside text fields selects items, never page text.
+  function onWindowKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'a') return
+    if (isTyping(e.target as Element)) return
+    e.preventDefault()
+    sel = selectAll(sel, sorted.length)
+  }
+
   function sort(by: SortBy) {
     if (sortBy === by) order = order === 'asc' ? 'desc' : 'asc'
     else { sortBy = by; order = 'asc' }
@@ -77,7 +98,9 @@
   )
 </script>
 
-<div class="browser">
+<svelte:window onkeydown={onWindowKey} />
+
+<div class="browser" bind:this={root}>
   {#if view === 'grid'}
     <Grid items={sorted} bind:sel {tileSize} label="Files" onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
@@ -100,7 +123,7 @@
   {/if}
   <div class="status" role="status">{status}</div>
   {#if menu}
-    <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => (menu = null)} />
+    <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => { menu = null; focusGrid() }} />
   {/if}
 </div>
 
