@@ -1,15 +1,20 @@
 package index
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -783,6 +788,101 @@ func TestScan_VanishedDirOnEmptiedVolumeKept(t *testing.T) {
 	}
 }
 
+func TestScan_DrivePulledMidScanKeepsRows(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	a := e.write(t, "USB1/Films/a.mp4", "x")
+	e.write(t, "USB1/Films/b.mp4", "x")
+	e.scan(t)
+	if err := os.Remove(a); err != nil {
+		t.Fatal(err)
+	}
+	// The drive goes after Films was listed but before its deletions apply.
+	e.sc.beforeDeletes = func() {
+		if err := os.RemoveAll(filepath.Join(e.dir, "USB1", "Films")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.sc.ScanDir(context.Background(), e.root, "USB1/Films", false); err != nil {
+		t.Fatal(err)
+	}
+	e.rel(t, "USB1/Films/a.mp4")
+	if m := g.marked(); len(m) != 1 || m[0] != "media/USB1/empty" {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestScan_UnreadableEntryKeepsRow(t *testing.T) {
+	e := setup(t)
+	for _, n := range []string{"a.mp4", "b.mp4", "c.mp4"} {
+		e.write(t, n, "x")
+	}
+	e.scan(t)
+	e.sc.entryInfo = func(ent fs.DirEntry) (fs.FileInfo, error) {
+		switch ent.Name() {
+		case "b.mp4":
+			return nil, syscall.EIO
+		case "c.mp4":
+			return nil, fs.ErrNotExist // vanished mid-scan
+		}
+		return ent.Info()
+	}
+	e.scan(t)
+	e.rel(t, "a.mp4")
+	e.rel(t, "b.mp4")
+	if _, err := e.sc.Store.Lookup("media", "c.mp4"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("c.mp4 should be gone: %v", err)
+	}
+}
+
+func TestScan_VolumeTopWithOnlyLinkNotEmpty(t *testing.T) {
+	e := setup(t)
+	removable(e)
+	g := withGate(e)
+	e.write(t, "USB1/Films/a.mp4", "x")
+	e.scan(t)
+	if err := os.RemoveAll(filepath.Join(e.dir, "USB1", "Films")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(e.dir, "nowhere"), filepath.Join(e.dir, "USB1", "link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := e.sc.ScanDir(context.Background(), e.root, "USB1", true); err != nil {
+		t.Fatal(err)
+	}
+	// The Monitor sees one visible entry, so the scanner must not force "empty";
+	// the drive is online and Films really went.
+	if m := g.marked(); len(m) != 0 {
+		t.Fatalf("marks %v", m)
+	}
+	if _, err := e.sc.Store.Lookup("media", "USB1/Films"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("USB1/Films should be gone: %v", err)
+	}
+}
+
+func TestScan_OfflineWarnsOnlyOnTransition(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	e := setup(t)
+	g := withGate(e)
+	e.write(t, "a.mp4", "x")
+	e.scan(t)
+	if err := os.Remove(filepath.Join(e.dir, "a.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t) // online -> offline: warn
+	g.set("media", "", false)
+	e.sc.markOffline(e.root, "", "empty") // already offline: debug
+	out := buf.String()
+	if strings.Count(out, "level=WARN msg=\"index: volume offline") != 1 ||
+		strings.Count(out, "level=DEBUG msg=\"index: volume offline") != 1 {
+		t.Fatalf("log:\n%s", out)
+	}
+}
+
 func TestScan_ReconnectKeepsIDsNoProbe(t *testing.T) {
 	e := setup(t)
 	removable(e)
@@ -790,8 +890,11 @@ func TestScan_ReconnectKeepsIDsNoProbe(t *testing.T) {
 	e.write(t, "USB1/Films/a.mp4", "x")
 	e.write(t, "USB1/Films/b.jpg", "x")
 	e.scan(t)
-	e.d.Exec(`UPDATE files SET probed_mtime=mtime WHERE is_dir=0`)
-	e.d.Exec(`DELETE FROM jobs`)
+	for _, q := range []string{`UPDATE files SET probed_mtime=mtime WHERE is_dir=0`, `DELETE FROM jobs`} {
+		if _, err := e.d.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	type snap struct {
 		id     int64
 		probed sql.NullInt64

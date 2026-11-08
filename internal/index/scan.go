@@ -33,6 +33,10 @@ type Scanner struct {
 	// Gate, when set, keeps offline volumes out of scans. nil means every
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
+
+	// Test hooks; nil means the default.
+	entryInfo     func(fs.DirEntry) (fs.FileInfo, error)
+	beforeDeletes func()
 }
 
 // Gate reports and records whether a volume (a drive) is online. name is ""
@@ -57,8 +61,15 @@ func (s *Scanner) online(root config.Root, rel string) bool {
 	return s.Gate.Online(root.Name, volumes.VolumeOf(root, rel))
 }
 
+// markOffline warns only on the online->offline transition; repeats while
+// the volume is already offline log at Debug.
 func (s *Scanner) markOffline(root config.Root, name, reason string) {
-	slog.Default().Warn("index: volume offline, keeping its rows", "root", root.Name, "volume", name, "reason", reason)
+	level := slog.LevelWarn
+	if s.Gate != nil && !s.Gate.Online(root.Name, name) {
+		level = slog.LevelDebug
+	}
+	slog.Default().Log(context.Background(), level, "index: volume offline, keeping its rows",
+		"root", root.Name, "volume", name, "reason", reason)
 	if s.Gate != nil {
 		s.Gate.MarkOffline(root.Name, name, reason)
 	}
@@ -79,6 +90,18 @@ func readReason(err error) string {
 	return "io-error"
 }
 
+// visibleCount counts the non-hidden entries, as the volume Monitor does
+// (whatever ShowHidden says), so both agree on what an empty top is.
+func visibleCount(entries []fs.DirEntry) int {
+	n := 0
+	for _, ent := range entries {
+		if !strings.HasPrefix(ent.Name(), ".") {
+			n++
+		}
+	}
+	return n
+}
+
 // volumeGone returns why the volume holding rel looks absent ("missing",
 // "io-error" or "empty"), or "" when its top folder has visible entries.
 func (s *Scanner) volumeGone(root config.Root, rel string) string {
@@ -90,12 +113,10 @@ func (s *Scanner) volumeGone(root config.Root, rel string) string {
 	if err != nil {
 		return readReason(err)
 	}
-	for _, ent := range entries {
-		if s.ShowHidden || !strings.HasPrefix(ent.Name(), ".") {
-			return ""
-		}
+	if visibleCount(entries) == 0 {
+		return "empty"
 	}
-	return "empty"
+	return ""
 }
 
 // ScanAll recursively scans every configured root. It returns an error only
@@ -234,8 +255,11 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		if !s.ShowHidden && strings.HasPrefix(name, ".") {
 			continue
 		}
-		info, err := ent.Info() // lstat-based; err means it vanished mid-scan
+		info, err := s.info(ent) // lstat-based
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				seen[name] = true // unreadable (e.g. drive pulled): keep its row
+			}
 			continue
 		}
 		childRel := joinRel(rel, name)
@@ -288,7 +312,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		}
 		work = append(work, p)
 	}
-	if volTop && len(seen) == 0 && len(existing) > 0 {
+	if volTop && visibleCount(entries) == 0 && len(existing) > 0 {
 		// An empty volume top is an unmounted drive, not deleted files.
 		s.markOffline(root, volumes.VolumeOf(root, rel), "empty")
 		return nil
@@ -306,6 +330,16 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	}
 	if err := s.enqueueProbes(probeIDs); err != nil {
 		return err
+	}
+	if len(deletes) > 0 && guard && !(root.Removable && rel == "") {
+		// The drive may have gone while this folder was being read.
+		if s.beforeDeletes != nil {
+			s.beforeDeletes()
+		}
+		if reason := s.volumeGone(root, rel); reason != "" {
+			s.markOffline(root, volumes.VolumeOf(root, rel), reason)
+			return nil
+		}
 	}
 
 	// Writes, in transactions of at most batchSize rows.
@@ -381,6 +415,13 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		}
 	}
 	return nil
+}
+
+func (s *Scanner) info(ent fs.DirEntry) (fs.FileInfo, error) {
+	if s.entryInfo != nil {
+		return s.entryInfo(ent)
+	}
+	return ent.Info()
 }
 
 func (s *Scanner) enqueueProbes(ids []int64) error {
