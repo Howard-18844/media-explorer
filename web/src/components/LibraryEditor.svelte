@@ -58,6 +58,7 @@
   }
   async function save(ev: Event) {
     ev.preventDefault()
+    if (confirming) return // Enter in a field while the delete confirm is open saves nothing
     errors = {}
     general = ''
     busy = true

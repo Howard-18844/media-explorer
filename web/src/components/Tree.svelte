@@ -49,8 +49,9 @@
     <li role="treeitem" aria-selected={current === n.path} aria-expanded={n.hasChildren ? !!open[n.path] : undefined}>
       <div class="row" class:sel={current === n.path}>
         {#if n.hasChildren}
+          <!-- Expanding an offline drive only says so; one already expanded can still collapse. -->
           <button class="twist" aria-label={open[n.path] ? 'Collapse ' + n.name : 'Expand ' + n.name}
-            onclick={() => (offline(n) ? onOffline(n.name) : (open[n.path] = !open[n.path]))}>{open[n.path] ? '▾' : '▸'}</button>
+            onclick={() => (offline(n) && !open[n.path] ? onOffline(n.name) : (open[n.path] = !open[n.path]))}>{open[n.path] ? '▾' : '▸'}</button>
         {:else}<span class="twist"></span>{/if}
         <button class="name" class:offline={offline(n)} title={offline(n) ? 'Drive offline' : undefined}
           onclick={() => (offline(n) ? onOffline(n.name) : onGo(n.path))}>{n.drive ? '💾 ' : ''}{n.name}</button>
