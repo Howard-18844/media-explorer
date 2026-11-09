@@ -101,9 +101,13 @@ class Player {
         const d = streamDuration(this.info, this.offset, el.duration)
         if (d > 0) this.duration = d
       }),
-      on('play', () => (this.paused = false)),
+      on('play', () => {
+        this.paused = false
+        this.poke()
+      }),
       on('pause', () => {
         this.paused = true
+        this.poke()
         this.save()
       }),
       on('ended', () => {
@@ -134,6 +138,7 @@ class Player {
         if (this.info && this.info.mode !== 'unsupported' && el.getAttribute('src')) this.ready = true
       }),
       on('playing', () => {
+        this.poke() // after buffering, give the controls a moment before they fade
         if (el.getAttribute('src')) this.ready = true
         this.loading = false
         this.error = ''
@@ -355,6 +360,8 @@ class Player {
   }
   exitFullscreen() {
     this.fsSeq++
+    this.hoverHold = false
+    this.poke()
     const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
     else if (d.webkitFullscreenElement) d.webkitExitFullscreen?.()
@@ -365,6 +372,8 @@ class Player {
   private enterPseudo() {
     this.pseudoFs = true
     this.fullscreen = true
+    this.hoverHold = false
+    this.poke()
   }
   // Android Chrome allows locking to landscape while fullscreen; turn a wide video sideways.
   private lockLandscape() {
@@ -377,7 +386,30 @@ class Player {
     const d = document as Document & { webkitFullscreenElement?: Element }
     const real = !!(document.fullscreenElement || d.webkitFullscreenElement)
     if (real) this.pseudoFs = false
-    this.fullscreen = real || this.pseudoFs
+    const fs = real || this.pseudoFs
+    if (fs !== this.fullscreen) this.hoverHold = false
+    this.fullscreen = fs
+    this.poke()
+  }
+
+  // Fullscreen video works like Jellyfin/Emby: the controls float over the picture and fade out
+  // after a few still seconds while playing; a move, tap or key brings them back.
+  // They never hide while paused, buffering, showing an error, or while a finger, mouse or focus is on them.
+  controlsShown = $state(true)
+  hoverHold = $state(false)
+  focusHold = $state(false)
+  get controlsHidden() {
+    return this.fullscreen && !this.controlsShown && !this.paused && !this.loading && !this.error && !this.hoverHold && !this.focusHold
+  }
+  private hideTimer: ReturnType<typeof setTimeout> | undefined
+  poke() {
+    this.controlsShown = true
+    clearTimeout(this.hideTimer)
+    if (this.fullscreen) this.hideTimer = setTimeout(() => (this.controlsShown = false), 3000)
+  }
+  hideControls() {
+    clearTimeout(this.hideTimer)
+    this.controlsShown = false
   }
 
   openView() {

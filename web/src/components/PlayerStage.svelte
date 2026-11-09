@@ -35,7 +35,17 @@
   const art = $derived(player.source.poster || (cur?.thumb ? cur.thumb + '&v=512' : ''))
   const bg = $derived(player.source.backdrop || player.source.poster || '')
 
+  // In fullscreen a finger tap shows or hides the controls (like Jellyfin); a mouse click still plays/pauses.
+  let lastPointer = ''
+  function videoClick() {
+    if (player.fullscreen && lastPointer === 'touch') {
+      if (!player.controlsHidden) player.hideControls()
+      else player.poke()
+    } else player.toggle()
+  }
+
   function onKey(e: KeyboardEvent) {
+    if (player.fullscreen) player.poke()
     if (!visible || keysBlocked(e) || e.ctrlKey || e.metaKey || e.altKey) return
     const t = e.target as HTMLElement | null
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
@@ -76,7 +86,7 @@
 
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video bind:this={video} playsinline preload="auto" class:hidden={isAudio}
-    onclick={() => player.toggle()} ondblclick={() => player.toggleFullscreen()}></video>
+    onpointerdown={(e) => (lastPointer = e.pointerType)} onclick={videoClick} ondblclick={() => player.toggleFullscreen()}></video>
 
   {#if isAudio}
     <div class="art">
@@ -102,6 +112,7 @@
 <style>
   .stage {
     position: absolute; inset: 0; z-index: 30; background: #000; color: #fff; display: grid; place-items: center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     visibility: hidden; opacity: 0; transform: scale(0.985); transition: opacity 0.2s var(--ease), transform 0.2s var(--ease), visibility 0s 0.2s;
   }
   .stage.visible { visibility: visible; opacity: 1; transform: none; transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }

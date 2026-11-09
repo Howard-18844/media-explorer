@@ -5,6 +5,12 @@
   import KindIcon from './KindIcon.svelte'
   import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
 
+  // A finger, mouse or keyboard focus on the bar keeps it up in fullscreen.
+  function release() {
+    player.hoverHold = false
+    player.poke()
+  }
+
   const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
   const cur = $derived(player.current)
   const idle = $derived(!cur)
@@ -18,7 +24,12 @@
   const thumb = $derived(cur?.thumb ? cur.thumb + '&v=256' : player.source.poster || '')
 </script>
 
-<footer class="bar" class:idle aria-label="Playback controls">
+<footer class="bar" class:idle aria-label="Playback controls"
+  onpointerenter={(e) => { if (e.pointerType === 'mouse') player.hoverHold = true }}
+  onpointerdown={() => (player.hoverHold = true)}
+  onpointerleave={release} onpointercancel={release}
+  onfocusin={() => (player.focusHold = true)}
+  onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { player.focusHold = false; player.poke() } }}>
   <div class="now">
     {#if idle}
       <span class="th empty"><KindIcon kind="audio" size={20} /></span>
@@ -35,7 +46,7 @@
     {/if}
   </div>
 
-  <div class="center">
+  <div class="mid">
     <div class="buttons">
       <button class="iconbtn" aria-label="Previous" title="Previous (Shift+P)" disabled={idle} onclick={() => player.prev()}>
         <svg viewBox="0 0 16 16"><path d="M4 3v10M13 3.5v9L6 8z" class="fill" /></svg>
@@ -114,7 +125,7 @@
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name.muted { color: var(--muted); }
   .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .center { display: grid; gap: 2px; justify-items: center; min-width: 0; }
+  .mid { display: grid; gap: 2px; justify-items: center; min-width: 0; }
   .buttons { display: flex; align-items: center; gap: 6px; }
   .iconbtn :global(.fill) { fill: currentColor; }
   .play {
@@ -152,7 +163,7 @@
   }
   @media (max-width: 767px) {
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
-    .center { grid-column: 1 / -1; grid-row: 2; }
+    .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
     .buttons .iconbtn[aria-label$='seconds'] { display: none; }
     .right .iconbtn[aria-label='Stop and close'] { display: inline-grid; }

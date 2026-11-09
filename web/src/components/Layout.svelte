@@ -512,7 +512,9 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="app" class:fs={player.fullscreen}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="app" class:fs={player.fullscreen} class:hidectl={player.controlsHidden}
+  onpointermove={(e) => { if (player.fullscreen && e.pointerType === 'mouse') player.poke() }}>
   <Toolbar path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} {canBack} {canForward} canUp={parentOf(current) !== null}
     onBack={back} onForward={forward} onUp={up} onGo={(p) => { clearSearch(); go(p) }} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
     hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
@@ -609,6 +611,17 @@
   .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); overflow: hidden; }
   .preview { user-select: text; -webkit-user-select: text; }
   .app.fs { position: fixed; inset: 0; z-index: 50; }
+  /* Fullscreen: the bar floats over the bottom of the video on a dark fade and hides when idle. */
+  .app.fs > :global(footer.bar) {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 60; padding-top: 28px;
+    background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.55) 35%, rgba(0, 0, 0, 0.85)); border-top: 0; color: #fff;
+    --text: #fff; --bg: #000; --muted: rgba(255, 255, 255, 0.78); --faint: rgba(255, 255, 255, 0.6);
+    --border: rgba(255, 255, 255, 0.22); --border-strong: rgba(255, 255, 255, 0.35); --surface-3: rgba(255, 255, 255, 0.14);
+    --hover: rgba(255, 255, 255, 0.14); transition: opacity 0.25s var(--ease);
+  }
+  .app.fs :global(.stage .top) { transition: opacity 0.25s var(--ease); }
+  .app.hidectl > :global(footer.bar), .app.hidectl :global(.stage .top) { opacity: 0; pointer-events: none; }
+  .app.hidectl { cursor: none; }
   .app.fs :global(.toolbar), .app.fs .tree, .app.fs .split, .app.fs .preview { display: none; }
   .backdrop { display: none; }
   @media (min-width: 768px) and (max-width: 1100px) {
