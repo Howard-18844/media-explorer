@@ -100,6 +100,11 @@
     </button>
     <input class="vol" type="range" min="0" max="1" step="0.01" value={player.muted ? 0 : player.volume} aria-label="Volume"
       style="--pct:{(player.muted ? 0 : player.volume) * 100}%" oninput={(e) => player.setVolume(Number(e.currentTarget.value))} />
+    <button class="iconbtn bgplay" class:on={player.background} aria-pressed={player.background} aria-label="Play in background"
+      title={player.background ? 'Play in background: on (keeps playing when the screen is locked or the player is closed)' : 'Play in background: off'}
+      onclick={() => player.setBackground(!player.background)}>
+      <svg viewBox="0 0 16 16"><path d="M3 10V8a5 5 0 0110 0v2M3 10h2v4H4a1 1 0 01-1-1zM13 10h-2v4h1a1 1 0 001-1z" /></svg>
+    </button>
     <button class="iconbtn" aria-label={player.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen (F)" disabled={idle || !player.isVideo}
       onclick={() => player.toggleFullscreen()}>
       <svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
@@ -145,6 +150,7 @@
     color: var(--muted); background: var(--surface-3); border: 1px solid var(--border);
   }
   .badge.busy { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .bgplay.on { color: var(--accent); }
   .rate { height: 30px; padding: 0 4px; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted); font-size: 12px; }
   input[type='range'] {
     -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer;

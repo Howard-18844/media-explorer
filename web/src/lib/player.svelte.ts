@@ -38,6 +38,9 @@ class Player {
   rate = $state(1)
   quality = $state<Quality>(readQuality()) // preferred quality for videos
   viewOpen = $state(false)
+  // Play in background: video keeps playing (as sound) when the view is closed, the phone is
+  // locked or another app is opened; the lock screen and notification get play/pause/skip.
+  background = $state(readFlag('me.bgPlay'))
   // Progress saved during this page session, by path (overrides what listings say).
   progress = $state<Record<string, Progress | null>>({})
 
@@ -45,6 +48,16 @@ class Player {
   private offset = 0 // seconds where the current piped stream (remux/transcode) starts
   private forced = false // this load already asked the server to convert (force=1)
   private seekSeq = 0
+  // A pause we asked for; any other pause (the browser hiding the page) is undone in background mode.
+  private ownPause = false
+  // When the page was hidden, when a pause we didn't make came, and whether this hide already resumed once.
+  private hiddenAt = 0
+  private foreignPauseAt = 0
+  private resumedThisHide = false
+  private pauseEl() {
+    this.ownPause = true
+    this.el?.pause()
+  }
 
   // keyframeAt: where a remux asked to start at t really starts; t itself if the server can't tell.
   private async keyframeAt(id: number | undefined, t: number): Promise<number> {
@@ -94,7 +107,10 @@ class Player {
       on('timeupdate', () => {
         if (!this.ready) return
         this.time = streamed(this.info) ? displayTime(this.offset, el.currentTime) : el.currentTime
-        if (!el.paused && shouldSave(Date.now(), this.lastSaved)) this.save()
+        if (!el.paused && shouldSave(Date.now(), this.lastSaved)) {
+          this.save()
+          this.syncPosition()
+        }
       }),
       on('durationchange', () => {
         if (this.info?.durationMs) return
@@ -102,13 +118,22 @@ class Player {
         if (d > 0) this.duration = d
       }),
       on('play', () => {
+        this.ownPause = false
         this.paused = false
         this.poke()
+        setPlaybackState('playing')
+        this.syncPosition()
       }),
       on('pause', () => {
         this.paused = true
         this.poke()
         this.save()
+        setPlaybackState('paused')
+        this.syncPosition()
+        if (!this.ownPause) {
+          this.foreignPauseAt = performance.now()
+          this.resumeHidden()
+        }
       }),
       on('ended', () => {
         // A piped stream that stops early broke: keep the spot, don't count it as finished.
@@ -135,6 +160,7 @@ class Player {
         this.loading = false
       }),
       on('seeked', () => {
+        this.syncPosition()
         if (this.info && this.info.mode !== 'unsupported' && el.getAttribute('src')) this.ready = true
       }),
       on('playing', () => {
@@ -145,13 +171,81 @@ class Player {
       }),
       on('waiting', () => (this.loading = true)),
     ]
+    // The browser pauses some media when the page is hidden, sometimes just before it says so.
+    const vis = () => {
+      if (!document.hidden) {
+        this.hiddenAt = 0
+        this.resumedThisHide = false
+        return
+      }
+      this.hiddenAt = performance.now()
+      if (el.paused && !this.ownPause) this.resumeHidden()
+    }
+    document.addEventListener('visibilitychange', vis)
+    offs.push(() => document.removeEventListener('visibilitychange', vis))
+    this.setActions()
     this.detach = () => offs.forEach((f) => f())
+  }
+
+  setBackground(on: boolean) {
+    this.background = on
+    try { localStorage.setItem('me.bgPlay', on ? '1' : '0') } catch { /* storage unavailable */ }
+  }
+  // resumeHidden: in background mode, undo the pause the browser makes as the page is hidden.
+  // Only a pause within a second of hiding counts, once per hide: later ones (headphones pulled,
+  // a phone call, another app's audio) are left alone.
+  private resumeHidden() {
+    const el = this.el
+    if (!this.background || !el || !document.hidden || el.ended || !el.getAttribute('src') || this.error) return
+    if (this.resumedThisHide || !this.hiddenAt || Math.abs(this.foreignPauseAt - this.hiddenAt) > 1000) return
+    this.resumedThisHide = true
+    el.play().catch(() => {})
+  }
+
+  // Lock screen, notification and headset buttons (Media Session API).
+  private setActions() {
+    if (!('mediaSession' in navigator)) return
+    const ms = navigator.mediaSession
+    const set = (a: MediaSessionAction, f: MediaSessionActionHandler) => { try { ms.setActionHandler(a, f) } catch { /* unsupported */ } }
+    set('play', () => { if (this.el?.paused) this.toggle() })
+    set('pause', () => { if (this.el && !this.el.paused) this.toggle() })
+    set('seekbackward', (d) => this.seekBy(-(d.seekOffset || 10)))
+    set('seekforward', (d) => this.seekBy(d.seekOffset || 10))
+    set('seekto', (d) => { if (d.seekTime !== undefined) this.seek(d.seekTime) })
+    set('previoustrack', () => this.prev())
+    set('nexttrack', () => this.next())
+    set('stop', () => this.stop())
+  }
+  private clearActions() {
+    if (!('mediaSession' in navigator)) return
+    for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'stop'] as MediaSessionAction[]) {
+      try { navigator.mediaSession.setActionHandler(a, null) } catch { /* unsupported */ }
+    }
+  }
+  private setMetadata(e: Entry) {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
+    const art = this.source.poster || (e.thumb ? e.thumb + '&v=512' : '')
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: e.name, artist: this.source.title,
+        artwork: art ? [{ src: new URL(art, location.href).href, sizes: '512x512' }] : [],
+      })
+    } catch { /* unsupported */ }
+  }
+  private syncPosition() {
+    if (!('mediaSession' in navigator) || !(this.duration > 0)) return
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: this.duration, playbackRate: this.rate, position: Math.max(0, Math.min(this.time, this.duration)),
+      })
+    } catch { /* unsupported */ }
   }
   release(el: HTMLVideoElement) {
     if (this.el !== el) return
     this.detach?.()
     this.detach = null
     this.el = null
+    this.clearActions()
   }
 
   // play: start a queue at index; startMs undefined = resume where the user stopped.
@@ -178,7 +272,7 @@ class Player {
     this.ready = false
     this.clearMeta()
     if (this.el) {
-      this.el.pause()
+      this.pauseEl()
       this.el.removeAttribute('src')
       this.el.load()
     }
@@ -188,6 +282,7 @@ class Player {
     this.loading = true
     this.time = 0
     this.duration = (e.durationMs ?? 0) / 1000
+    this.setMetadata(e)
     const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
     let info: PlayInfo
     try {
@@ -201,10 +296,11 @@ class Player {
     if (seq !== this.loadSeq) return
     this.info = info
     if (info.durationMs) this.duration = info.durationMs / 1000
+    this.syncPosition()
     if (info.mode === 'unsupported') {
       this.loading = false
       this.error = info.reason || "This file can't be played in the browser."
-      this.el?.pause()
+      this.pauseEl()
       this.el?.removeAttribute('src')
       return
     }
@@ -218,12 +314,14 @@ class Player {
       if (seq !== this.loadSeq) return
       this.offset = k
       this.time = k
+      this.syncPosition()
       this.setMeta(el, seq, () => (this.ready = true))
       el.src = withStart(info.url, k)
     } else {
       this.offset = 0
       // The resume seek happens once metadata is in; 'seeked' then marks the element ready.
       this.setMeta(el, seq, () => {
+        this.syncPosition()
         if (start > 0) el.currentTime = start
         else this.ready = true
       })
@@ -270,7 +368,7 @@ class Player {
       return
     }
     if (el.paused) el.play().catch(() => {})
-    else el.pause()
+    else this.pauseEl()
   }
 
   // seek: jump to t seconds; play: start playing afterwards even if paused now.
@@ -280,7 +378,6 @@ class Player {
     t = clampSeek(t, this.duration)
     this.time = t
     if (streamed(this.info)) {
-      const wasPaused = el.paused
       const info = this.info
       const id = this.current?.id
       const seq = ++this.seekSeq
@@ -288,14 +385,17 @@ class Player {
       void (snaps(info) ? this.keyframeAt(id, t) : Promise.resolve(t)).then((k) => {
         // A newer seek or another file wins.
         if (seq !== this.seekSeq || this.info !== info || this.el !== el) return
+        // Decide now, not before the await: a pause pressed meanwhile (e.g. on the lock screen) wins.
+        const resume = play || !el.paused
         this.offset = k
         this.time = k
         el.src = withStart(info.url, k)
         el.playbackRate = this.rate
-        if (!wasPaused || play) el.play().catch(() => {})
+        if (resume) el.play().catch(() => {})
       })
     } else el.currentTime = t
     this.save()
+    this.syncPosition()
   }
   seekBy(d: number) {
     this.seek(this.time + d)
@@ -331,6 +431,7 @@ class Player {
   setRate(r: number) {
     this.rate = r
     if (this.el) this.el.playbackRate = r
+    this.syncPosition()
   }
 
   // Fullscreen covers the whole app; the layout hides everything but the stage and the bar.
@@ -415,18 +516,18 @@ class Player {
   openView() {
     if (this.active) this.viewOpen = true
   }
-  // closeView: back to browsing. Audio keeps playing; video pauses.
+  // closeView: back to browsing. Audio keeps playing; video pauses unless it plays in background.
   closeView() {
     this.exitFullscreen()
     this.viewOpen = false
-    if (this.isVideo) this.el?.pause()
+    if (this.isVideo && !this.background) this.pauseEl()
     this.save()
   }
   stop() {
     this.exitFullscreen()
     this.save()
     this.loadSeq++
-    this.el?.pause()
+    this.pauseEl()
     this.viewOpen = false
     this.queue = []
     this.index = -1
@@ -436,6 +537,11 @@ class Player {
     this.time = 0
     this.duration = 0
     this.paused = true
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = null
+      setPlaybackState('none')
+      try { navigator.mediaSession.setPositionState() } catch { /* unsupported */ }
+    }
   }
 
   // save: store the position of the current track (the server clears it when finished).
@@ -455,6 +561,13 @@ function readNum(key: string, def: number): number {
     if (localStorage.getItem(key) !== null && v >= 0 && v <= 1) return v
   } catch { /* storage unavailable */ }
   return def
+}
+
+function readFlag(key: string): boolean {
+  try { return localStorage.getItem(key) === '1' } catch { return false }
+}
+function setPlaybackState(s: MediaSessionPlaybackState) {
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = s
 }
 
 export const player = new Player()
