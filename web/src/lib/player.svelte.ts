@@ -329,16 +329,55 @@ class Player {
   }
 
   // Fullscreen covers the whole app; the layout hides everything but the stage and the bar.
+  // Phones without the Fullscreen API (iPhone Safari) get the same layout without it ("pseudo"
+  // fullscreen), so our own controls stay; the native iOS player would replace them.
   fullscreen = $state(false)
+  private pseudoFs = false
+  // Bumped on exit, so a request that settles after the view was closed does nothing.
+  private fsSeq = 0
   toggleFullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-    else {
-      this.openView()
-      document.documentElement.requestFullscreen?.().catch(() => {})
+    if (this.fullscreen) return this.exitFullscreen()
+    this.openView()
+    const seq = ++this.fsSeq
+    const live = () => seq === this.fsSeq && this.viewOpen
+    const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void }
+    if (root.requestFullscreen) {
+      root.requestFullscreen({ navigationUI: 'hide' }).then(
+        () => (live() ? this.lockLandscape() : this.exitFullscreen()),
+        () => { if (live()) this.enterPseudo() })
+    } else if (root.webkitRequestFullscreen) {
+      // Old WebKit returns nothing and may refuse silently; fall back if nothing happened.
+      root.webkitRequestFullscreen()
+      setTimeout(() => { if (live() && !this.fullscreen) this.enterPseudo() }, 400)
+    } else {
+      this.enterPseudo()
     }
   }
+  exitFullscreen() {
+    this.fsSeq++
+    const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    else if (d.webkitFullscreenElement) d.webkitExitFullscreen?.()
+    this.pseudoFs = false
+    this.fullscreen = false
+    try { (screen.orientation as ScreenOrientation & { unlock?: () => void })?.unlock?.() } catch { /* unsupported */ }
+  }
+  private enterPseudo() {
+    this.pseudoFs = true
+    this.fullscreen = true
+  }
+  // Android Chrome allows locking to landscape while fullscreen; turn a wide video sideways.
+  private lockLandscape() {
+    const v = this.el
+    if (!v || !matchMedia('(pointer: coarse)').matches || v.videoWidth <= v.videoHeight) return
+    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
+    o?.lock?.('landscape').catch(() => {})
+  }
   syncFullscreen() {
-    this.fullscreen = !!document.fullscreenElement
+    const d = document as Document & { webkitFullscreenElement?: Element }
+    const real = !!(document.fullscreenElement || d.webkitFullscreenElement)
+    if (real) this.pseudoFs = false
+    this.fullscreen = real || this.pseudoFs
   }
 
   openView() {
@@ -346,11 +385,13 @@ class Player {
   }
   // closeView: back to browsing. Audio keeps playing; video pauses.
   closeView() {
+    this.exitFullscreen()
     this.viewOpen = false
     if (this.isVideo) this.el?.pause()
     this.save()
   }
   stop() {
+    this.exitFullscreen()
     this.save()
     this.loadSeq++
     this.el?.pause()

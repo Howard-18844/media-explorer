@@ -103,6 +103,8 @@
   .bar {
     flex: none; height: var(--bar-h); display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 2fr) minmax(0, 1fr);
     align-items: center; gap: 16px; padding: 0 16px; background: var(--surface); border-top: 1px solid var(--border);
+    padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: env(safe-area-inset-bottom); box-sizing: content-box;
   }
   .now { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .th { flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--surface-3); display: grid; place-items: center; color: var(--muted); }
@@ -151,7 +153,7 @@
   @media (max-width: 767px) {
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
     .center { grid-column: 1 / -1; grid-row: 2; }
-    .bar { height: auto; padding: 6px 10px; }
+    .bar { height: auto; padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
     .buttons .iconbtn[aria-label$='seconds'] { display: none; }
     .right .iconbtn[aria-label='Stop and close'] { display: inline-grid; }
   }

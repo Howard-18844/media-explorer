@@ -587,7 +587,8 @@
 </div>
 
 <style>
-  .app { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
+  /* dvh: on phones the bar stays above the browser's own toolbar instead of under it. */
+  .app { height: 100%; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
   .body { flex: 1; min-height: 0; display: flex; position: relative; }
   .tree { width: var(--tree-w); flex: none; overflow: auto; background: var(--surface); padding: 10px 6px; }
   .mainnav { padding: 0 2px 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -607,6 +608,7 @@
   /* The right panel keeps its width whatever is (or is not) selected, so the layout never jumps. */
   .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); overflow: hidden; }
   .preview { user-select: text; -webkit-user-select: text; }
+  .app.fs { position: fixed; inset: 0; z-index: 50; }
   .app.fs :global(.toolbar), .app.fs .tree, .app.fs .split, .app.fs .preview { display: none; }
   .backdrop { display: none; }
   @media (min-width: 768px) and (max-width: 1100px) {

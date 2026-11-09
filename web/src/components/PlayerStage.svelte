@@ -13,8 +13,10 @@
     player.attach(video)
     const fs = () => player.syncFullscreen()
     document.addEventListener('fullscreenchange', fs)
+    document.addEventListener('webkitfullscreenchange', fs)
     return () => {
       document.removeEventListener('fullscreenchange', fs)
+      document.removeEventListener('webkitfullscreenchange', fs)
       player.release(video)
       video.pause()
       video.removeAttribute('src')
@@ -49,7 +51,10 @@
     else if (k === 'm') player.toggleMute()
     else if (k === 'N' && e.shiftKey) player.next()
     else if (k === 'P' && e.shiftKey) player.prev()
-    else if (k === 'Escape' && !document.fullscreenElement) player.closeView()
+    else if (k === 'Escape' && !document.fullscreenElement) {
+      if (player.fullscreen) player.exitFullscreen()
+      else player.closeView()
+    }
     else return
     e.preventDefault()
   }
