@@ -15,6 +15,18 @@ export function computeLayout(count: number, width: number, tile: number, gap = 
   return { cols, tile, gap, rowH, rows, totalH: rows * rowH, count }
 }
 
+// On a narrow grid (phones, small players) where fewer than three tiles of the chosen size
+// fit, they shrink so three fit across and fill the row. Otherwise the chosen size stands.
+export const NARROW = 600
+export const NARROW_COLS = 3
+
+export function fitTile(width: number, tile: number, gap = 8): number {
+  if (width <= 0 || width >= NARROW || Math.floor(width / (tile + gap)) >= NARROW_COLS) return tile
+  // computeLayout gives every column a trailing gap, so the fit does too.
+  const cols = Math.max(NARROW_COLS, Math.floor(width / (tile + gap)))
+  return Math.max(1, Math.floor(width / cols) - gap)
+}
+
 /** Half-open [start, end) item index range, clamped to [0, count]. */
 export function visibleRange(l: Layout, scrollTop: number, viewportH: number, overscanRows = 2): [number, number] {
   const first = Math.max(0, Math.floor(scrollTop / l.rowH) - overscanRows)

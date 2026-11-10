@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeLayout, visibleRange, indexAt, indicesInRect } from './virtual'
+import { computeLayout, fitTile, visibleRange, indexAt, indicesInRect } from './virtual'
 
 describe('virtual', () => {
   it('computeLayout cols and rows', () => {
@@ -42,5 +42,23 @@ describe('virtual', () => {
     expect(indexAt(l, 168 + 5, l.rowH + 5)).toBe(6)
     expect(indexAt(l, 162, 10)).toBeNull() // in the gap
     expect(indexAt(l, 10, 1e7)).toBeNull()
+  })
+})
+
+describe('fitTile', () => {
+  it('keeps the chosen size on wide screens', () => {
+    expect(fitTile(1000, 160)).toBe(160)
+    expect(fitTile(600, 160)).toBe(160)
+  })
+  it('fits at least three tiles across a phone and fills the row', () => {
+    const t = fitTile(344, 160)
+    expect(t).toBe(106)
+    const l = computeLayout(10, 344, t)
+    expect(l.cols).toBe(3)
+    expect(l.cols * (t + 8)).toBeGreaterThan(344 - 3)
+  })
+  it('leaves the chosen size alone when three or more already fit', () => {
+    expect(fitTile(500, 96)).toBe(96)
+    expect(fitTile(590, 160)).toBe(160)
   })
 })

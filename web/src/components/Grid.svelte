@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from 'svelte'
-  import { computeLayout, visibleRange, indicesInRect, type Layout } from '../lib/virtual'
+  import { computeLayout, fitTile, visibleRange, indicesInRect, type Layout } from '../lib/virtual'
   import { click, clear, selectAll, moveFocus, rubberBand, type Sel } from '../lib/selection'
 
   // Generic virtual scroller with Explorer selection. Grid mode: wrapped tiles;
@@ -41,7 +41,7 @@
   const layout: Layout = $derived(
     rowsMode
       ? { cols: 1, tile: innerW, gap: 0, rowH, rows: items.length, totalH: items.length * rowH, count: items.length }
-      : computeLayout(items.length, innerW, tileSize),
+      : computeLayout(items.length, innerW, fitTile(innerW, tileSize)),
   )
   const range = $derived(visibleRange(layout, scrollTop, viewH))
   const visible = $derived(items.slice(range[0], range[1]))
@@ -203,7 +203,7 @@
       {@const selected = sel.selected.has(i)}
       <div class="cell" class:selected class:focused={sel.focus === i} role="option" aria-selected={selected}
         aria-disabled={e.offline ? 'true' : undefined} data-i={i} style="left:{p.left}px; top:{p.top}px; width:{p.w}px; height:{p.h}px">
-        {#if cell}{@render cell({ entry: e, index: i, selected })}{:else if tile}{@render tile(e, tileSize, selected)}{/if}
+        {#if cell}{@render cell({ entry: e, index: i, selected })}{:else if tile}{@render tile(e, layout.tile, selected)}{/if}
       </div>
     {/each}
     {#if band}<div class="band" style="left:{band.x}px; top:{band.y}px; width:{band.w}px; height:{band.h}px"></div>{/if}

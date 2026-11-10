@@ -591,7 +591,9 @@
 <style>
   /* dvh: on phones the bar stays above the browser's own toolbar instead of under it. */
   .app { height: 100%; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
-  .body { flex: 1; min-height: 0; display: flex; position: relative; }
+  /* Clipped so the off-screen side panels on phones never widen or lengthen the page. */
+  /* clip (not just hidden) so scrollIntoView inside a closed panel can't slide the page sideways either. */
+  .body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; overflow: clip; }
   .tree { width: var(--tree-w); flex: none; overflow: auto; background: var(--surface); padding: 10px 6px; }
   .mainnav { padding: 0 2px 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
   .navbtn {
@@ -631,9 +633,12 @@
     .split { display: none; }
     .tree, .preview {
       position: absolute; top: 0; bottom: 0; z-index: 40; transform: translateX(-100%);
-      transition: transform 0.18s var(--ease); border-right: 1px solid var(--border); width: min(300px, 85vw);
-      box-shadow: var(--shadow-lg);
+      transition: transform 0.18s var(--ease), visibility 0s 0.18s; border-right: 1px solid var(--border); width: min(300px, 85vw);
+      box-shadow: var(--shadow-lg); visibility: hidden;
     }
+    .tree.open, .preview.open { visibility: visible; transition: transform 0.18s var(--ease); }
+    /* With the idle player bar hidden, keep the last row clear of the phone's home indicator. */
+    .app:has(> :global(footer.bar.idle)) { padding-bottom: env(safe-area-inset-bottom); }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
     .tree.open, .preview.open { transform: none; }
     .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.45); }

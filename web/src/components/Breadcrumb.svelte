@@ -71,5 +71,12 @@
   .seg:hover { background: var(--hover); }
   .sep { color: var(--muted); }
   .crumbs.lib .seg:hover { background: transparent; }
+  /* A phone's toolbar has no room left for the path; it would only show as a sliver. */
+  /* The wrapper stays (zero width) so a path error can still show below it. */
+  @media (max-width: 479px) {
+    .wrap { flex: 0 0 0; }
+    .crumbs, .edit { display: none; }
+    .error { white-space: nowrap; }
+  }
   .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
 </style>

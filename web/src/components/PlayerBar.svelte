@@ -168,6 +168,8 @@
     .vol, .rate:not(.quality), .badge { display: none; }
   }
   @media (max-width: 767px) {
+    /* Small screens need the room for the files; the bar appears once something plays. */
+    .bar.idle { display: none; }
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
