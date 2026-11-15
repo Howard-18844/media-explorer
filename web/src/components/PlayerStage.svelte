@@ -35,9 +35,19 @@
   const isAudio = $derived(cur?.kind === 'audio')
   const art = $derived(player.source.poster || (cur?.thumb ? cur.thumb + '&v=512' : ''))
   const bg = $derived(player.source.backdrop || player.source.poster || '')
+  // A song plays over its folder's cover.mp4 when there is one (muted, looping, paused with the song).
+  const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const coverVid = $derived(isAudio && !reduceMotion ? player.source.coverVideo || '' : '')
+  let coverEl: HTMLVideoElement | undefined = $state()
+  $effect(() => {
+    const v = coverEl
+    if (!v || !coverVid) return
+    if (visible && !player.paused) v.play().catch(() => {})
+    else v.pause()
+  })
 
   // Lyrics: the sung line stays in the middle unless the user scrolled the list a moment ago.
-  const hasLyrics = $derived(isAudio && !!player.subId && player.cues.length > 0)
+  const hasLyrics = $derived(isAudio && player.lyricsMode && player.cues.length > 0)
   const lyricI = $derived(hasLyrics ? lyricIndex(player.cues, player.time) : -1)
   let lyricsEl: HTMLDivElement | undefined = $state()
   let userScrolled = 0
@@ -86,7 +96,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<section class="stage" class:visible class:audio={isAudio} aria-label="Player" aria-hidden={!visible}>
+<section class="stage" class:visible class:audio={isAudio} class:fs={player.fullscreen} aria-label="Player" aria-hidden={!visible}>
   {#if isAudio && bg}<div class="bg" style="background-image:url('{bg}')" aria-hidden="true"></div>{/if}
   <div class="top">
     <button class="back" bind:this={backBtn} onclick={() => player.closeView()} aria-label="Back to folder" title="Back (Esc)">
@@ -102,7 +112,7 @@
   <video bind:this={video} playsinline preload="auto" class:hidden={isAudio}
     onpointerdown={(e) => (lastPointer = e.pointerType)} onclick={videoClick} ondblclick={() => player.toggleFullscreen()}></video>
 
-  {#if !isAudio && player.subLines.length}
+  {#if !hasLyrics && player.subLines.length}
     <div class="cc" aria-hidden="true">
       {#each player.subLines as l, i (i)}<div><span>{l}</span></div>{/each}
     </div>
@@ -110,8 +120,15 @@
 
   {#if isAudio}
     <div class="audiobox" class:withlyrics={hasLyrics}>
-      <div class="art">
-        {#if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="art" class:vid={!!coverVid} onpointerdown={(e) => (lastPointer = e.pointerType)} onclick={videoClick}
+        ondblclick={() => player.toggleFullscreen()}>
+        {#if coverVid}
+          <!-- Fetched only once the view shows it (the effect plays it); a new folder's clip starts afresh. -->
+          {#key coverVid}
+            <video class="covervid" bind:this={coverEl} src={coverVid} muted loop playsinline preload="none" aria-hidden="true"></video>
+          {/key}
+        {:else if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
       </div>
       {#if hasLyrics}
         <div class="lyrics" bind:this={lyricsEl} role="group" aria-label="Lyrics"
@@ -147,10 +164,19 @@
   }
   .stage.visible { visibility: visible; opacity: 1; transform: none; transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
   .stage.audio { background: var(--bg); color: var(--text); }
+  .stage.audio.fs { background: #000; color: #fff; --text: #fff; --hover: rgba(255, 255, 255, 0.12); }
   .bg { position: absolute; inset: 0; background-size: cover; background-position: center; filter: blur(40px) saturate(1.3) brightness(0.55); transform: scale(1.2); }
   video { width: 100%; height: 100%; object-fit: contain; background: #000; grid-area: 1 / 1; }
   video.hidden { display: none; }
-  .audiobox { grid-area: 1 / 1; width: 100%; height: 100%; display: grid; place-items: center; padding: 72px 24px 24px; min-height: 0; }
+  .audiobox { grid-area: 1 / 1; width: 100%; height: 100%; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 72px 24px 24px; min-height: 0; }
+  /* Without lyrics the cover takes the whole stage, the way a video would. */
+  .audiobox:not(.withlyrics) { container-type: size; }
+  .audiobox:not(.withlyrics) .art { width: min(100cqw, 100cqh); }
+  .stage.fs .audiobox:not(.withlyrics) { padding: 0; }
+  .stage.fs .audiobox:not(.withlyrics) .art { border-radius: 0; box-shadow: none; }
+  .audiobox:not(.withlyrics) .art.vid { aspect-ratio: auto; width: 100%; height: 100%; background: none; box-shadow: none; }
+  .covervid { width: 100%; height: 100%; object-fit: cover; display: block; background: transparent; }
+  .audiobox:not(.withlyrics) .covervid { object-fit: contain; }
   .audiobox.withlyrics { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 32px; max-width: 1100px; }
   .withlyrics .art { width: min(380px, 100%); }
   .lyrics {

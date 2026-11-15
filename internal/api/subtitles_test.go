@@ -64,7 +64,20 @@ func TestSidecarSubsLyrics(t *testing.T) {
 	song := fr(1, "A", "01 Song.flac")
 	sib := []index.FileRow{song, fr(2, "A", "02 Next.flac"), fr(3, "A", "01 Song.lrc"), fr(4, "A", "02 Next.lrc"), fr(5, "A", "01 Song.srt")}
 	got := sidecarSubs(song, sib, nil)
-	if len(got) != 1 || got[0].ID != "f3" || got[0].Format != "lrc" || got[0].URL != "/api/subtitle/3" || got[0].Label != "Lyrics" {
+	if len(got) != 2 || got[0].ID != "f3" || got[0].Format != "lrc" || got[0].URL != "/api/subtitle/3" || got[0].Label != "Lyrics" {
+		t.Fatalf("got %+v", got)
+	}
+	// A song can have ordinary subtitles too (a talk, an audiobook).
+	if got[1].ID != "f5" || got[1].Format != "srt" {
+		t.Fatalf("srt: %+v", got[1])
+	}
+}
+
+func TestSidecarSubsLoneSongSkipsOthers(t *testing.T) {
+	song := fr(1, "A", "Song.flac")
+	sib := []index.FileRow{song, fr(2, "A", "Song MV.mp4"), fr(3, "A", "Song MV.srt"), fr(4, "A", "words.lrc")}
+	got := sidecarSubs(song, sib, nil)
+	if len(got) != 1 || got[0].ID != "f4" {
 		t.Fatalf("got %+v", got)
 	}
 }

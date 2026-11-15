@@ -73,6 +73,7 @@ describe('pickTrack', () => {
   it('lyrics show by default', () => {
     expect(pickTrack([t('l')], null, true)?.id).toBe('l')
     expect(pickTrack([t('l')], 'off', true)).toBeNull()
+    expect(pickTrack([t('a'), t('l', undefined, { format: 'lrc' })], null, true)?.id).toBe('l')
   })
   it('prefFor', () => {
     expect(prefFor(null)).toBe('off')

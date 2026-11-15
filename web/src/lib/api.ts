@@ -46,7 +46,7 @@ export type ContinueItem = {
   folder: string
   folderName: string
 }
-export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; poster?: string; tracks: Entry[] }
+export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[] }
 export type PlayInfo = {
   mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
   url: string

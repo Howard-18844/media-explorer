@@ -102,7 +102,7 @@ export function lyricIndex(cues: Cue[], t: number): number {
 // turned off; subtitles follow the last choice, else the file's default or forced track.
 export function pickTrack(tracks: SubTrack[], pref: string | null, lyrics: boolean): SubTrack | null {
   if (!tracks.length || pref === 'off') return null
-  if (lyrics) return tracks[0]
+  if (lyrics) return tracks.find((t) => t.format === 'lrc') ?? tracks[0]
   if (pref && pref !== 'on') {
     const base = (l?: string) => (l ?? '').split(/[-_]/)[0]
     const exact = tracks.find((t) => t.lang === pref && !t.forced) ?? tracks.find((t) => t.lang === pref)

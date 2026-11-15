@@ -3,6 +3,7 @@
   import { fmtTime } from '../lib/time'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import BarMenu from './BarMenu.svelte'
   import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
 
   // A finger, mouse or keyboard focus on the bar keeps it up in fullscreen.
@@ -21,6 +22,9 @@
   const pct = $derived(player.duration > 0 ? Math.min(100, (shownT / player.duration) * 100) : 0)
   const quals = $derived(offeredQualities(player.info))
   const mode = $derived(badge(player.info))
+  // A song's .lrc is "lyrics"; anything else (a video's, or a song's .srt) is "subtitles".
+  const subWord = $derived(player.subs.length && player.subs.every((t) => t.format === 'lrc') ? 'Lyrics' : 'Subtitles')
+  const subOptions = $derived([{ value: '', label: subWord + ' off' }, ...player.subs.map((t) => ({ value: t.id, label: t.label }))])
   const thumb = $derived(cur?.thumb ? cur.thumb + '&v=256' : player.source.poster || '')
 </script>
 
@@ -81,24 +85,16 @@
   <div class="right">
     {#if mode}<span class="badge" class:busy={mode.startsWith('Trans') || mode.startsWith('Conv')} title="How the server is sending this file">{mode}</span>{/if}
     {#if quals.length}
-      <select class="rate quality" aria-label="Quality" title="Quality (lower uses less bandwidth; converted on the server)"
-        value={shownQuality(player.quality, quals)}
-        onchange={(e) => { const v = e.currentTarget.value; if (isQuality(v)) player.setQuality(v) }}>
-        {#each quals as q (q)}<option value={q}>{qualityLabel(q)}</option>{/each}
-      </select>
+      <BarMenu class="quality" label="Quality" title="Quality (lower uses less bandwidth; converted on the server)"
+        value={shownQuality(player.quality, quals)} options={quals.map((q) => ({ value: q, label: qualityLabel(q) }))}
+        onpick={(v) => { if (isQuality(v)) player.setQuality(v) }} />
     {/if}
     {#if player.subs.length}
-      <select class="rate subs" class:on={!!player.subId} aria-label={player.isLyrics ? 'Lyrics' : 'Subtitles'}
-        title={player.subError || (player.isLyrics ? 'Lyrics' : 'Subtitles')}
-        value={player.subId ?? ''} onchange={(e) => player.setSub(e.currentTarget.value || null)}>
-        <option value="">{player.isLyrics ? 'Lyrics off' : 'Subtitles off'}</option>
-        {#each player.subs as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
-      </select>
+      <BarMenu class="subs" on={!!player.subId} label={subWord} title={player.subError || subWord}
+        value={player.subId ?? ''} options={subOptions} onpick={(v) => player.setSub(v || null)} />
     {/if}
-    <select class="rate" aria-label="Playback speed" title="Playback speed" disabled={idle}
-      value={player.rate} onchange={(e) => player.setRate(Number(e.currentTarget.value))}>
-      {#each RATES as r (r)}<option value={r}>{r}×</option>{/each}
-    </select>
+    <BarMenu class="speed" label="Playback speed" disabled={idle}
+      value={player.rate} options={RATES.map((r) => ({ value: r, label: r + '×' }))} onpick={(v) => player.setRate(v)} />
     <button class="iconbtn" aria-label={player.muted || player.volume === 0 ? 'Unmute' : 'Mute'} title="Mute (M)" onclick={() => player.toggleMute()}>
       {#if player.muted || player.volume === 0}
         <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM11.5 6l3 4M14.5 6l-3 4" /></svg>
@@ -113,7 +109,7 @@
       onclick={() => player.setBackground(!player.background)}>
       <svg viewBox="0 0 16 16"><path d="M3 10V8a5 5 0 0110 0v2M3 10h2v4H4a1 1 0 01-1-1zM13 10h-2v4h1a1 1 0 001-1z" /></svg>
     </button>
-    <button class="iconbtn" aria-label={player.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen (F)" disabled={idle || !player.isVideo}
+    <button class="iconbtn" aria-label={player.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen (F)" disabled={idle}
       onclick={() => player.toggleFullscreen()}>
       <svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
     </button>
@@ -160,9 +156,7 @@
   }
   .badge.busy { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
   .bgplay.on { color: var(--accent); }
-  .subs { max-width: 120px; text-overflow: ellipsis; }
-  .subs.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-  .rate { height: 30px; padding: 0 4px; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted); font-size: 12px; }
+  .right :global(.subs) { max-width: 120px; }
   input[type='range'] {
     -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer;
   }
@@ -180,7 +174,7 @@
     .vol, .badge { display: none; }
   }
   @media (max-width: 900px) {
-    .rate:not(.quality):not(.subs) { display: none; }
+    .right :global(.speed) { display: none; }
   }
   @media (max-width: 767px) {
     /* Small screens need the room for the files; the bar appears once something plays. */
@@ -189,7 +183,7 @@
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
     .buttons .iconbtn[aria-label$='seconds'] { display: none; }
-    .subs { max-width: 92px; }
+    .right :global(.subs) { max-width: 92px; }
     .right .iconbtn[aria-label='Stop and close'] { display: inline-grid; }
   }
 </style>

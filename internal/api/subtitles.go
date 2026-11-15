@@ -86,10 +86,29 @@ func sidecarSubs(m index.FileRow, siblings, nested []index.FileRow) []subTrack {
 			idx[f.ParentRel+"/"+strings.ToLower(b)] = true
 		}
 	}
+	// Other media files with a longer name than m's that also start with it ("Song MV.mp4" next
+	// to "Song.flac"): a subtitle named after one of them is theirs, not m's.
+	var longer []string
 	for _, f := range siblings {
-		if f.ID != m.ID && !f.IsDir && f.Kind == m.Kind {
+		if f.ID == m.ID || f.IsDir {
+			continue
+		}
+		if f.Kind == m.Kind {
 			alone = false
 		}
+		if f.Kind == media.KindAudio || f.Kind == media.KindVideo {
+			if ob, _ := splitExt(f.Name); len(ob) > len(mBase) && nameTagged(ob, mBase) {
+				longer = append(longer, ob)
+			}
+		}
+	}
+	theirs := func(b string) bool {
+		for _, ob := range longer {
+			if strings.EqualFold(b, ob) || nameTagged(b, ob) {
+				return true
+			}
+		}
+		return false
 	}
 	var out []subTrack
 	for _, f := range append(append([]index.FileRow{}, siblings...), nested...) {
@@ -97,18 +116,18 @@ func sidecarSubs(m index.FileRow, siblings, nested []index.FileRow) []subTrack {
 			continue
 		}
 		b, e := splitExt(f.Name)
-		if !subFileExts[e] || (e == "sub" && idx[f.ParentRel+"/"+strings.ToLower(b)]) {
+		if !subFileExts[e] || (e == "sub" && idx[f.ParentRel+"/"+strings.ToLower(b)]) || theirs(b) {
 			continue
 		}
-		// Lyrics go with songs, subtitles with videos.
-		if (e == "lrc") != (m.Kind == media.KindAudio) {
+		// Lyrics go with songs; a song can also have ordinary subtitles (a talk, an audiobook).
+		if e == "lrc" && m.Kind != media.KindAudio {
 			continue
 		}
 		// Compared without lowercasing: that can change byte lengths, and the tag is cut by bytes.
 		var tag string
 		switch {
 		case strings.EqualFold(b, mBase):
-		case len(b) > len(mBase) && strings.EqualFold(b[:len(mBase)], mBase) && strings.ContainsRune("._- ", rune(b[len(mBase)])):
+		case nameTagged(b, mBase):
 			tag = b[len(mBase)+1:]
 		case alone:
 			tag = b
@@ -128,6 +147,12 @@ func sidecarSubs(m index.FileRow, siblings, nested []index.FileRow) []subTrack {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Label < out[j].Label })
 	return out
+}
+
+// nameTagged reports whether name is base followed by a separator and more ("Movie.en").
+// Compared without lowercasing: that can change byte lengths, and the tag is cut by bytes.
+func nameTagged(name, base string) bool {
+	return len(name) > len(base) && strings.EqualFold(name[:len(base)], base) && strings.ContainsRune("._- ", rune(name[len(base)]))
 }
 
 var langCode = regexp.MustCompile(`^[a-z]{2,3}([-_][a-z0-9]{2,4})?$`)

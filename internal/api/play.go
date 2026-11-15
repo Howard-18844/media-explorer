@@ -58,9 +58,12 @@ type folderResponse struct {
 	Title    string `json:"title"`
 	Backdrop string `json:"backdrop,omitempty"`
 	// BackdropVideo is the item folder's cover.mp4, used when there is no backdrop image.
-	BackdropVideo string  `json:"backdropVideo,omitempty"`
-	Poster        string  `json:"poster,omitempty"`
-	Tracks        []Entry `json:"tracks"`
+	BackdropVideo string `json:"backdropVideo,omitempty"`
+	// CoverVideo is the item folder's cover.mp4 even when there is a backdrop image: songs show it
+	// in place of a picture while they play.
+	CoverVideo string  `json:"coverVideo,omitempty"`
+	Poster     string  `json:"poster,omitempty"`
+	Tracks     []Entry `json:"tracks"`
 }
 
 var (
@@ -160,6 +163,9 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 		out.Backdrop = "/api/file/" + strconv.FormatInt(b.ID, 10)
 	} else if isItem && it.CoverVideo != 0 {
 		out.BackdropVideo = "/api/file/" + strconv.FormatInt(it.CoverVideo, 10)
+	}
+	if isItem && it.CoverVideo != 0 {
+		out.CoverVideo = "/api/file/" + strconv.FormatInt(it.CoverVideo, 10)
 	}
 	if out.Entry.Item != nil {
 		out.Poster = out.Entry.Item.Tile

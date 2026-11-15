@@ -22,7 +22,7 @@ function canHevc(): boolean {
   return hevcCache
 }
 
-export type QueueSource = { folder: string; title: string; poster?: string; backdrop?: string }
+export type QueueSource = { folder: string; title: string; poster?: string; backdrop?: string; coverVideo?: string }
 
 class Player {
   queue = $state<Entry[]>([])
@@ -47,8 +47,13 @@ class Player {
   subId = $state<string | null>(null)
   cues = $state.raw<Cue[]>([])
   subError = $state('')
+  // A song's choice is remembered apart from a video's (lyrics show unless turned off).
   get isLyrics() {
     return this.current?.kind === 'audio'
+  }
+  // The chosen track is a lyrics file: the stage lists its lines instead of captioning.
+  get lyricsMode(): boolean {
+    return this.isLyrics && this.subs.find((t) => t.id === this.subId)?.format === 'lrc'
   }
   // The subtitle lines showing now.
   get subLines(): string[] {
@@ -568,8 +573,9 @@ class Player {
   controlsShown = $state(true)
   hoverHold = $state(false)
   focusHold = $state(false)
+  menuOpen = $state(false) // a bar menu is open
   get controlsHidden() {
-    return this.fullscreen && !this.controlsShown && !this.paused && !this.loading && !this.error && !this.hoverHold && !this.focusHold
+    return this.fullscreen && !this.controlsShown && !this.paused && !this.loading && !this.error && !this.hoverHold && !this.focusHold && !this.menuOpen
   }
   private hideTimer: ReturnType<typeof setTimeout> | undefined
   poke() {

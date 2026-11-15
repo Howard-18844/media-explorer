@@ -142,7 +142,7 @@
       if (t?.offline) offlineToast(t.location || t.path.split('/')[0])
       return
     }
-    player.play(queue, i, { folder: folderOf(current), title: d.title || d.entry.name, poster: d.poster, backdrop: d.backdrop }, { startMs })
+    player.play(queue, i, { folder: folderOf(current), title: d.title || d.entry.name, poster: d.poster, backdrop: d.backdrop, coverVideo: d.coverVideo }, { startMs })
   }
   // playFile: play a file from a listing, with the playable files around it as the queue.
   function playFile(e: Entry, list: Entry[]) {
