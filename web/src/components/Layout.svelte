@@ -285,7 +285,7 @@
   }
   async function libDeleted(id: number) {
     await loadLibs()
-    if (libraryId(current) === id) await go(HOME)
+    if (libraryId(current) === id) await go(HOME, null, true) // not a click: no new history entry
   }
   function reorderLibs(ids: number[]) {
     const byId = new Map(libs.map((l) => [l.id, l]))
@@ -380,14 +380,16 @@
   }
   // Navigation commits to history, hash and tree only after a successful load. It reports whether
   // the location is now `path`; hl is a track for the folder page to point out.
-  async function go(path: string, hl: string | null = null): Promise<boolean> {
+  // replace: the browser already made the entry (a hash typed into the address bar).
+  async function go(path: string, hl: string | null = null, replace = false): Promise<boolean> {
     if (path === current) { highlight = hl; return true }
     const prev = current
     remember()
     if ((await navLoad(path)) !== 'ok') return false
+    settlePop()
     nav.go(path)
     highlight = hl
-    commit()
+    commit(replace ? 'replace' : 'push')
     arrive(prev)
     return true
   }
@@ -401,22 +403,67 @@
     const prev = current
     remember()
     if ((await navLoad(target)) !== 'ok') return
+    settlePop()
     apply()
     highlight = null
-    commit()
+    commit('push')
     arrive(prev)
   }
-  function commit() {
+  // Every app location is its own browser history entry, so the mouse's back/forward buttons,
+  // the browser's buttons and a phone's back gesture all step through folders, not out of the app.
+  type HistState = { me: number; loc: string }
+  const histState = (): HistState => ({ me: nav.index, loc: nav.current })
+  function commit(mode: 'push' | 'replace' | 'none') {
     // Going somewhere else leaves the player view (audio keeps playing in the bar).
     if (player.viewOpen) player.closeView()
     sync()
     const h = toHash(nav.current)
-    if (location.hash !== h) history.replaceState(null, '', h)
+    if (mode === 'push') history.pushState(histState(), '', h)
+    else if (mode === 'replace') history.replaceState(histState(), '', h)
     treeOpen = false
   }
-  const back = () => move(nav.peekBack(), () => nav.back())
-  const forward = () => move(nav.peekForward(), () => nav.forward())
+  const back = () => { if (nav.canBack) history.back() }
+  const forward = () => { if (nav.canForward) history.forward() }
   const up = () => move(nav.peekUp(), () => nav.up())
+
+  // The browser moved to one of our entries. Back first closes what covers the folder on a phone
+  // (player view, side panels); a location that fails to load puts the browser back where it was.
+  // A browser step whose load is still running. A folder opened meanwhile builds on the entry the
+  // browser is now at, so the app's list catches up with it first.
+  let pendingPop: HistState | null = null
+  function settlePop() {
+    if (pendingPop) nav.jump(pendingPop.me, pendingPop.loc)
+    pendingPop = null
+  }
+  let navReady = false
+  async function onPop(e: PopStateEvent) {
+    const s = e.state as HistState | null
+    if (!navReady) return // still starting up; the start location comes from the URL
+    if (!s || typeof s.me !== 'number' || typeof s.loc !== 'string') return // a typed hash: onHash
+    // Putting the browser back lands on the current entry again, which is ignored here.
+    const delta = s.me - nav.index
+    if (delta === 0) return
+    const undo = () => history.go(-delta)
+    const panel = narrow && (treeOpen || previewOpen)
+    if (delta < 0 && (player.fullscreen || player.viewOpen || panel)) {
+      if (player.fullscreen) player.exitFullscreen()
+      else if (player.viewOpen) player.closeView()
+      else { treeOpen = false; previewOpen = false }
+      undo()
+      return
+    }
+    const prev = current
+    remember()
+    pendingPop = s
+    const r = await navLoad(s.loc)
+    if (r === 'stale') return
+    if (pendingPop === s) pendingPop = null
+    if (r !== 'ok') { undo(); return }
+    nav.jump(s.me, s.loc)
+    highlight = null
+    commit('none')
+    arrive(prev)
+  }
   // From a library: go to the entry's real folder and select it there.
   async function openLocation(e: Entry) {
     const p = parentOf(e.path)
@@ -478,8 +525,13 @@
       }
       if (!alive) return
       nav = createNav(start)
+      // After a reload the browser still has the earlier entries; carry on from the same spot.
+      const hs = history.state as HistState | null
+      // (Even when the saved place failed to load and this is home instead: the earlier entries stay.)
+      if (hs && typeof hs.me === 'number' && hs.me >= 0) nav.jump(hs.me, start)
       sync()
-      history.replaceState(null, '', toHash(start))
+      history.replaceState(histState(), '', toHash(start))
+      navReady = true
       if (!alive) return
       closeEvents = api.events((type, data) => {
         if (type === 'dir') {
@@ -497,16 +549,21 @@
         } else if (type === 'thumb' && data && typeof data.id === 'number') tracker.ready(data.id, String(data.v))
       })
     })()
+    // Only a hash typed into the address bar (an entry without our state) is handled here;
+    // back/forward between our entries also fire hashchange but belong to onPop.
     const onHash = () => {
+      const s = history.state as HistState | null
+      if (s && typeof s.me === 'number') return
       const p = fromHash(location.hash)
-      if (p && p !== current) { clearSearch(); go(p) }
+      if (p && p !== current) { clearSearch(); go(p, null, true) }
     }
     window.addEventListener('hashchange', onHash)
+    window.addEventListener('popstate', onPop)
     const mq = window.matchMedia('(max-width: 767px)')
     const onMq = () => (narrow = mq.matches)
     onMq()
     mq.addEventListener('change', onMq)
-    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); clearTimeout(libsTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); mq.removeEventListener('change', onMq) }
+    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); clearTimeout(libsTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onPop); mq.removeEventListener('change', onMq) }
   })
 </script>
 
@@ -624,6 +681,7 @@
   .app.fs :global(.stage .top) { transition: opacity 0.25s var(--ease); }
   .app.hidectl > :global(footer.bar), .app.hidectl :global(.stage .top) { opacity: 0; pointer-events: none; }
   .app.hidectl { cursor: none; }
+  .app.fs:not(.hidectl) :global(.stage .cc) { bottom: calc(var(--bar-h) + 36px); }
   .app.fs :global(.toolbar), .app.fs .tree, .app.fs .split, .app.fs .preview { display: none; }
   .backdrop { display: none; }
   @media (min-width: 768px) and (max-width: 1100px) {
@@ -641,6 +699,7 @@
     .app:has(> :global(footer.bar.idle)) { padding-bottom: env(safe-area-inset-bottom); }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
     .tree.open, .preview.open { transform: none; }
+    .app.fs:not(.hidectl) :global(.stage .cc) { bottom: 168px; }
     .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.45); }
   }
 </style>

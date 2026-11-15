@@ -6,6 +6,7 @@ import { api, type Entry, type PlayInfo } from './api'
 import { nextIndex, prevIndex } from './playlist'
 import { resumeAt, shouldSave, type Progress } from './progress'
 import { clampSeek, displayTime, withStart } from './remux'
+import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
 import { endedEarly, readQuality, saveQuality, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
 
 let hevcCache: boolean | null = null
@@ -41,6 +42,18 @@ class Player {
   // Play in background: video keeps playing (as sound) when the view is closed, the phone is
   // locked or another app is opened; the lock screen and notification get play/pause/skip.
   background = $state(readFlag('me.bgPlay'))
+  // Subtitles (videos) or lyrics (songs) for the current file. cues is the chosen track's text.
+  subs = $state<SubTrack[]>([])
+  subId = $state<string | null>(null)
+  cues = $state.raw<Cue[]>([])
+  subError = $state('')
+  get isLyrics() {
+    return this.current?.kind === 'audio'
+  }
+  // The subtitle lines showing now.
+  get subLines(): string[] {
+    return this.subId ? activeCues(this.cues, this.time).map((c) => c.text) : []
+  }
   // Progress saved during this page session, by path (overrides what listings say).
   progress = $state<Record<string, Progress | null>>({})
 
@@ -283,6 +296,7 @@ class Player {
     this.time = 0
     this.duration = (e.durationMs ?? 0) / 1000
     this.setMetadata(e)
+    if (this.subsFor !== e.id) this.loadSubs(e)
     const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
     let info: PlayInfo
     try {
@@ -330,6 +344,61 @@ class Player {
     el.playbackRate = this.rate
     if (opts.keepPaused) this.loading = false
     else el.play().catch(() => (this.loading = false))
+  }
+
+  // ---- subtitles ----
+  private subsFor = -1
+  private subSeq = 0
+  private subAbort: AbortController | null = null
+  private async loadSubs(e: Entry) {
+    this.subsFor = e.id
+    const seq = ++this.subSeq
+    this.subAbort?.abort()
+    this.subs = []
+    this.subId = null
+    this.cues = []
+    this.subError = ''
+    let tracks: SubTrack[]
+    try {
+      tracks = await api.subtitles(e.id)
+    } catch {
+      if (seq === this.subSeq) this.subsFor = -1 // ask again next time this file loads
+      return // no subtitles is not worth an error
+    }
+    if (seq !== this.subSeq) return
+    this.subs = tracks
+    const lyrics = e.kind === 'audio'
+    const t = pickTrack(tracks, readPref(lyrics ? 'me.lyrics' : 'me.subLang'), lyrics)
+    if (t) this.fetchCues(t, seq)
+  }
+  private async fetchCues(t: SubTrack, seq: number) {
+    this.subAbort?.abort()
+    const ac = new AbortController()
+    this.subAbort = ac
+    this.subId = t.id
+    this.cues = []
+    this.subError = ''
+    try {
+      const text = await api.subtitleText(t.url, ac.signal)
+      if (seq !== this.subSeq || this.subId !== t.id) return
+      this.cues = parseVTT(text)
+    } catch (err) {
+      if (seq !== this.subSeq || this.subId !== t.id || ac.signal.aborted) return
+      this.subError = (err as Error).message
+    }
+  }
+  // setSub: the user picked a track (null: off). Remembered as a language for the next file.
+  setSub(id: string | null) {
+    const t = this.subs.find((x) => x.id === id) ?? null
+    writePref(this.isLyrics ? 'me.lyrics' : 'me.subLang', this.isLyrics ? (t ? 'on' : 'off') : prefFor(t))
+    if (!t) {
+      this.subAbort?.abort()
+      this.subId = null
+      this.cues = []
+      this.subError = ''
+      return
+    }
+    if (t.id !== this.subId) this.fetchCues(t, this.subSeq)
   }
 
   // setQuality: remember the choice and, for a playing video, reload it at the same spot.
@@ -531,6 +600,13 @@ class Player {
     this.viewOpen = false
     this.queue = []
     this.index = -1
+    this.subsFor = -1
+    this.subSeq++
+    this.subAbort?.abort()
+    this.subs = []
+    this.subId = null
+    this.cues = []
+    this.subError = ''
     this.info = null
     this.error = ''
     this.loading = false
@@ -571,3 +647,10 @@ function setPlaybackState(s: MediaSessionPlaybackState) {
 }
 
 export const player = new Player()
+
+function readPref(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+function writePref(key: string, v: string) {
+  try { localStorage.setItem(key, v) } catch { /* storage unavailable */ }
+}

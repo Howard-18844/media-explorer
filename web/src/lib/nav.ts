@@ -1,11 +1,24 @@
 // Explorer-style navigation history plus URL-hash encoding.
 
+// Entry i mirrors browser history entry i (its state holds { me: i, loc }), so the browser's own
+// back/forward (mouse buttons, phone back gesture) walk the same list. '' marks an entry from
+// before a reload whose location is only known to the browser.
 export function createNav(start: string) {
   let stack: string[] = [start]
   let i = 0
   return {
     get current() {
       return stack[i]
+    },
+    get index() {
+      return i
+    },
+    // jump makes entry idx the current one, at loc (a browser back/forward landed there).
+    jump(idx: number, loc: string) {
+      if (idx < 0) return
+      while (stack.length <= idx) stack.push('')
+      stack[idx] = loc
+      i = idx
     },
     get canBack() {
       return i > 0
@@ -14,10 +27,10 @@ export function createNav(start: string) {
       return i < stack.length - 1
     },
     peekBack(): string | null {
-      return i > 0 ? stack[i - 1] : null
+      return i > 0 ? stack[i - 1] || null : null
     },
     peekForward(): string | null {
-      return i < stack.length - 1 ? stack[i + 1] : null
+      return i < stack.length - 1 ? stack[i + 1] || null : null
     },
     peekUp(): string | null {
       return parentOf(stack[i])

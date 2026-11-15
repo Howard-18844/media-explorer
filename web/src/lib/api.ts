@@ -1,3 +1,4 @@
+import type { SubTrack } from './subtitles'
 export type Entry = {
   id: number
   name: string
@@ -149,6 +150,18 @@ export const api = {
   // force: the browser failed on the direct/remux stream, convert instead.
   play: (id: number, hevc: boolean, opts: { q?: string; force?: boolean } = {}) =>
     call<PlayInfo>('GET', `/api/play/${id}?hevc=${hevc ? 1 : 0}` + (opts.q && opts.q !== 'original' ? `&q=${opts.q}` : '') + (opts.force ? '&force=1' : '')),
+  // subtitles: a video's subtitle tracks (files next to it, streams inside it) or a song's lyrics.
+  subtitles: (id: number) => call<SubTrack[]>('GET', `/api/subtitles/${id}`),
+  // subtitleText: one track as WebVTT text.
+  async subtitleText(url: string, signal?: AbortSignal): Promise<string> {
+    const r = await fetch(url, { credentials: 'same-origin', signal })
+    if (!r.ok) {
+      let msg = 'Could not load the subtitles.'
+      try { msg = ((await r.json()) as { error?: string }).error || msg } catch { /* not JSON */ }
+      throw new Error(msg)
+    }
+    return r.text()
+  },
   health: () => call<Health>('GET', '/api/health'),
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (p: Partial<UserSettings>) => call<UserSettings>('PUT', '/api/settings', p),

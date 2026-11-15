@@ -87,6 +87,14 @@
         {#each quals as q (q)}<option value={q}>{qualityLabel(q)}</option>{/each}
       </select>
     {/if}
+    {#if player.subs.length}
+      <select class="rate subs" class:on={!!player.subId} aria-label={player.isLyrics ? 'Lyrics' : 'Subtitles'}
+        title={player.subError || (player.isLyrics ? 'Lyrics' : 'Subtitles')}
+        value={player.subId ?? ''} onchange={(e) => player.setSub(e.currentTarget.value || null)}>
+        <option value="">{player.isLyrics ? 'Lyrics off' : 'Subtitles off'}</option>
+        {#each player.subs as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+      </select>
+    {/if}
     <select class="rate" aria-label="Playback speed" title="Playback speed" disabled={idle}
       value={player.rate} onchange={(e) => player.setRate(Number(e.currentTarget.value))}>
       {#each RATES as r (r)}<option value={r}>{r}×</option>{/each}
@@ -117,7 +125,8 @@
 
 <style>
   .bar {
-    flex: none; height: var(--bar-h); display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 2fr) minmax(0, 1fr);
+    /* The right group takes the width it needs (auto), so it can never slide under the middle controls. */
+    flex: none; height: var(--bar-h); display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 2fr) auto;
     align-items: center; gap: 16px; padding: 0 16px; background: var(--surface); border-top: 1px solid var(--border);
     padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right));
     padding-bottom: env(safe-area-inset-bottom); box-sizing: content-box;
@@ -151,6 +160,8 @@
   }
   .badge.busy { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
   .bgplay.on { color: var(--accent); }
+  .subs { max-width: 120px; text-overflow: ellipsis; }
+  .subs.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
   .rate { height: 30px; padding: 0 4px; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted); font-size: 12px; }
   input[type='range'] {
     -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer;
@@ -164,8 +175,12 @@
   input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--text); border: 0; }
   input[type='range']:hover::-webkit-slider-thumb, input[type='range']:focus-visible::-webkit-slider-thumb { opacity: 1; }
   input[type='range']:disabled { cursor: default; opacity: 0.5; }
+  /* Landscape phones and small windows: drop the extras so the controls keep their room. */
+  @media (max-width: 1100px) {
+    .vol, .badge { display: none; }
+  }
   @media (max-width: 900px) {
-    .vol, .rate:not(.quality), .badge { display: none; }
+    .rate:not(.quality):not(.subs) { display: none; }
   }
   @media (max-width: 767px) {
     /* Small screens need the room for the files; the bar appears once something plays. */
@@ -174,6 +189,7 @@
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
     .buttons .iconbtn[aria-label$='seconds'] { display: none; }
+    .subs { max-width: 92px; }
     .right .iconbtn[aria-label='Stop and close'] { display: inline-grid; }
   }
 </style>

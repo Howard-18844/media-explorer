@@ -19,6 +19,25 @@ describe('affectsListing', () => {
 })
 
 describe('nav', () => {
+  it('jump follows the browser to a known entry', () => {
+    const n = createNav('a')
+    n.go('a/b')
+    n.go('a/b/c')
+    n.jump(0, 'a')
+    expect(n.index).toBe(0)
+    expect(n.current).toBe('a')
+    expect(n.peekForward()).toBe('a/b')
+  })
+  it('jump after a reload fills unknown entries', () => {
+    const n = createNav('x')
+    n.jump(3, 'x')
+    expect(n.index).toBe(3)
+    expect(n.canBack).toBe(true)
+    expect(n.peekBack()).toBeNull() // only the browser knows it
+    n.jump(2, 'w')
+    expect(n.current).toBe('w')
+    expect(n.canForward).toBe(true) // the browser still has entry 3
+  })
   it('back/forward/up', () => {
     const n = createNav('a')
     n.go('a/b')

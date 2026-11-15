@@ -4,6 +4,7 @@
   import { player } from '../lib/player.svelte'
   import { keysBlocked } from '../lib/overlay'
   import KindIcon from './KindIcon.svelte'
+  import { lyricIndex } from '../lib/subtitles'
 
   // Mounted while something is queued, so the element (and audio) survives closing the view.
   let { visible }: { visible: boolean } = $props()
@@ -34,6 +35,19 @@
   const isAudio = $derived(cur?.kind === 'audio')
   const art = $derived(player.source.poster || (cur?.thumb ? cur.thumb + '&v=512' : ''))
   const bg = $derived(player.source.backdrop || player.source.poster || '')
+
+  // Lyrics: the sung line stays in the middle unless the user scrolled the list a moment ago.
+  const hasLyrics = $derived(isAudio && !!player.subId && player.cues.length > 0)
+  const lyricI = $derived(hasLyrics ? lyricIndex(player.cues, player.time) : -1)
+  let lyricsEl: HTMLDivElement | undefined = $state()
+  let userScrolled = 0
+  $effect(() => {
+    const i = lyricI
+    if (!lyricsEl || !visible || Date.now() - userScrolled < 4000) return
+    const line = lyricsEl.children[Math.max(0, i)] as HTMLElement | undefined
+    if (!line) return
+    lyricsEl.scrollTo({ top: line.offsetTop - lyricsEl.clientHeight / 2 + line.clientHeight / 2, behavior: 'smooth' })
+  })
 
   // In fullscreen a finger tap shows or hides the controls (like Jellyfin); a mouse click still plays/pauses.
   let lastPointer = ''
@@ -88,9 +102,25 @@
   <video bind:this={video} playsinline preload="auto" class:hidden={isAudio}
     onpointerdown={(e) => (lastPointer = e.pointerType)} onclick={videoClick} ondblclick={() => player.toggleFullscreen()}></video>
 
+  {#if !isAudio && player.subLines.length}
+    <div class="cc" aria-hidden="true">
+      {#each player.subLines as l, i (i)}<div><span>{l}</span></div>{/each}
+    </div>
+  {/if}
+
   {#if isAudio}
-    <div class="art">
-      {#if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
+    <div class="audiobox" class:withlyrics={hasLyrics}>
+      <div class="art">
+        {#if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
+      </div>
+      {#if hasLyrics}
+        <div class="lyrics" bind:this={lyricsEl} role="group" aria-label="Lyrics"
+          onwheel={() => (userScrolled = Date.now())} ontouchmove={() => (userScrolled = Date.now())}>
+          {#each player.cues as c, i (i)}
+            <button class="line" class:now={i === lyricI} class:past={i < lyricI} onclick={() => { userScrolled = 0; player.seek(c.start) }}>{c.text}</button>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -120,7 +150,38 @@
   .bg { position: absolute; inset: 0; background-size: cover; background-position: center; filter: blur(40px) saturate(1.3) brightness(0.55); transform: scale(1.2); }
   video { width: 100%; height: 100%; object-fit: contain; background: #000; grid-area: 1 / 1; }
   video.hidden { display: none; }
-  .art { grid-area: 1 / 1; position: relative; width: min(420px, 70%); aspect-ratio: 1; border-radius: var(--radius-lg); overflow: hidden; display: grid; place-items: center; background: var(--surface-3); box-shadow: var(--shadow-lg); }
+  .audiobox { grid-area: 1 / 1; width: 100%; height: 100%; display: grid; place-items: center; padding: 72px 24px 24px; min-height: 0; }
+  .audiobox.withlyrics { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 32px; max-width: 1100px; }
+  .withlyrics .art { width: min(380px, 100%); }
+  .lyrics {
+    position: relative; width: 100%; height: 100%; max-height: 70vh; overflow-y: auto; padding: 30vh 0; scrollbar-width: none;
+    mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+  }
+  .lyrics::-webkit-scrollbar { display: none; }
+  .line {
+    display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 4px; border-radius: var(--radius-sm);
+    font-size: clamp(17px, 2.2vw, 26px); font-weight: 700; line-height: 1.35; color: var(--text); opacity: 0.38; white-space: pre-line;
+    transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); transform-origin: left center;
+  }
+  .line.past { opacity: 0.55; }
+  .line.now { opacity: 1; transform: scale(1.04); }
+  .line:hover { opacity: 0.85; background: var(--hover); }
+  @media (max-width: 767px) {
+    .audiobox.withlyrics { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 64px 16px 12px; }
+    .withlyrics .art { width: min(150px, 40vw); }
+    .lyrics { max-height: none; padding: 20vh 0; }
+    .line { text-align: center; transform-origin: center; }
+  }
+  /* Subtitles sit low on the picture; Layout lifts them above the controls in fullscreen. */
+  .cc {
+    position: absolute; left: 4%; right: 4%; bottom: 7%; z-index: 1; display: grid; gap: 4px; justify-items: center;
+    pointer-events: none; transition: bottom 0.25s var(--ease);
+  }
+  .cc span {
+    display: inline-block; padding: 2px 10px; border-radius: 4px; background: rgba(0, 0, 0, 0.62); color: #fff; text-align: center;
+    font-size: clamp(15px, 2.4vw, 34px); font-weight: 600; line-height: 1.3; white-space: pre-line; text-shadow: 0 1px 2px #000;
+  }
+  .art { position: relative; width: min(420px, 70%); aspect-ratio: 1; border-radius: var(--radius-lg); overflow: hidden; display: grid; place-items: center; background: var(--surface-3); box-shadow: var(--shadow-lg); }
   .art :global(img) { width: 100%; height: 100%; object-fit: cover; }
   .top {
     position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 14px 16px;
