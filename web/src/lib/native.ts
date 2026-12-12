@@ -15,6 +15,7 @@ type Bridge = {
   setBrightness(v: number): void
   getVolume(): number // 0..1
   setVolume(v: number): void
+  version(): string // of the app, e.g. 1.0.0
   hasMx(): boolean
   openMx(json: string): void
   nowPlaying(json: string): void

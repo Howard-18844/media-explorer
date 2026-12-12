@@ -92,16 +92,15 @@ ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSI
 
 The app in `android/` shows the server's page and adds what a browser can't: MX Player Pro, volume and brightness swipes, and playing with the screen off, with controls on the lock screen. It needs Android 8 or later.
 
-Build it with Android Studio's JDK and SDK (PowerShell, about a minute):
+Download `MediaExplorer-<version>.apk` from this repository's [releases](https://github.com/Howard-18844/media-explorer/releases) on the phone, open it, and enter the address you use in the browser. Settings shows the installed version at the bottom.
+
+To publish a new version, describe it in `android/CHANGELOG.md` under its number, then run this on Windows (it needs Android Studio and the GitHub CLI):
 
 ```powershell
-cd android
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-.\gradlew.bat assembleRelease
+powershell -ExecutionPolicy Bypass -File scripts/release-app.ps1 -Version 1.0.1
 ```
 
-Copy `android/app/build/outputs/apk/release/app-release.apk` to the phone, open it, and enter the address you use in the browser. It is signed with this PC's debug key, so updates must be built on the same PC (or uninstall first).
+It sets the version, tests, builds, pushes and makes the release; `-DryRun` only builds. The app is signed with the PC's debug key (`~/.android/debug.keystore`): release from the same PC, or Android asks to uninstall the old app first. To only build, open the `android` folder in Android Studio and run `.\gradlew.bat assembleRelease` in its terminal; the file lands in `android/app/build/outputs/apk/release`.
 
 Videos get an **MX** button in the player; Settings has "Open videos in MX Player Pro" to always use it. MX starts where you stopped, and the place comes back to the server when you leave it.
 

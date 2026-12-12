@@ -412,6 +412,14 @@ public class MainActivity extends Activity {
     // ---- what the page can call (on a thread of the web view, not the main one) ----
 
     private final class Bridge {
+        @JavascriptInterface public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
+        }
+
         @JavascriptInterface public boolean hasMx() {
             return mx() != null;
         }

@@ -131,7 +131,7 @@
       {/if}
     </section>
 
-    <p class="muted about">media-explorer{health ? ' ' + health.version : ''}</p>
+    <p class="muted about">media-explorer{health ? ' ' + health.version : ''}{native ? ' · Android app ' + native.version() : ''}</p>
 
     <div class="actions"><button class="signout" onclick={() => { dlg.close(); onLogout() }}>Sign out</button><button class="primary" onclick={() => dlg.close()}>Close</button></div>
   </div>

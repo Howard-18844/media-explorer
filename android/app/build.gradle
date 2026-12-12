@@ -1,5 +1,10 @@
 plugins { id 'com.android.application' }
 
+// The app's version, only set here (scripts/release-app.ps1 changes it). Android compares the
+// number made from it: 1.2.3 is 10203, so each part after the first stays below 100.
+def appVersion = '1.0.0'
+def parts = appVersion.tokenize('.')*.toInteger()
+
 android {
     namespace = 'com.davidho.mediaexplorer'
     compileSdk = 35
@@ -7,8 +12,8 @@ android {
         applicationId = 'com.davidho.mediaexplorer'
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = '1.0'
+        versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
+        versionName = appVersion
     }
     buildTypes {
         release {
@@ -21,6 +26,13 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// MediaExplorer-1.0.0.apk instead of app-release.apk.
+androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        variant.outputs.each { it.outputFileName.set("MediaExplorer-${appVersion}.apk") }
     }
 }
 
