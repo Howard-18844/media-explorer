@@ -37,17 +37,18 @@ func likeContains(term string) string {
 
 // searchFilters is everything a search can ask for besides its folder.
 type searchFilters struct {
-	q              string
-	kinds          []string
-	tags, notTags  []string // all of tags, none of notTags
-	actors, makers []string // all of them
-	favorite       bool
-	stars          int   // at least this many
-	uid            int64 // whose favourites and stars
+	q             string
+	kinds         []string
+	tags, notTags []string        // all of tags, none of notTags
+	terms         []metadata.Term // people, circles and series: all of them
+	released      string          // YYYY, YYYY-MM or YYYY-MM-DD
+	favorite      bool
+	stars         int   // at least this many
+	uid           int64 // whose favourites and stars
 }
 
 func (s searchFilters) empty() bool {
-	return s.q == "" && len(s.kinds) == 0 && len(s.tags) == 0 && len(s.notTags) == 0 && len(s.actors) == 0 && len(s.makers) == 0 && !s.favorite && s.stars == 0
+	return s.q == "" && len(s.kinds) == 0 && len(s.tags) == 0 && len(s.notTags) == 0 && len(s.terms) == 0 && s.released == "" && !s.favorite && s.stars == 0
 }
 
 // searchWhere builds the WHERE clause for a search: every word must match the
@@ -89,8 +90,13 @@ func searchWhere(sf searchFilters, root *config.Root, rel string) (string, []any
 	}
 	add(metadata.KindTag, sf.tags, false, inside)
 	add(metadata.KindTag, sf.notTags, true, true)
-	add(metadata.KindActor, sf.actors, false, inside)
-	add(metadata.KindMaker, sf.makers, false, inside)
+	for _, t := range sf.terms {
+		add(t.Kind, []string{t.Name}, false, inside)
+	}
+	if sf.released != "" {
+		c, a := releasedCond(sf.released, inside)
+		conds, args = append(conds, c), append(args, a...)
+	}
 	if sf.favorite {
 		conds = append(conds, `EXISTS(SELECT 1 FROM favorites v WHERE v.user_id=? AND v.root=f.root AND v.rel=f.rel)`)
 		args = append(args, sf.uid)
@@ -136,7 +142,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	in := qs.Get("in")
 	sf := searchFilters{q: strings.TrimSpace(qs.Get("q")), tags: trimAll(qs["tag"]), notTags: trimAll(qs["notag"]),
-		actors: trimAll(qs["actor"]), makers: trimAll(qs["maker"]), favorite: qs.Get("favorite") == "1", uid: userID(r)}
+		released: qs.Get("released"), favorite: qs.Get("favorite") == "1", uid: userID(r)}
 	if v := qs.Get("stars"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 5 {
@@ -144,6 +150,17 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sf.stars = n
+	}
+	for _, k := range metadata.Kinds {
+		if k != metadata.KindTag {
+			for _, n := range trimAll(qs[k]) {
+				sf.terms = append(sf.terms, metadata.Term{Kind: k, Name: n})
+			}
+		}
+	}
+	if sf.released != "" && !releasedRe.MatchString(sf.released) {
+		writeErr(w, http.StatusBadRequest, "released must be a year, a month (2025-08) or a day")
+		return
 	}
 	// kind is one kind or several with commas between them.
 	for _, k := range trimAll(strings.Split(qs.Get("kind"), ",")) {
@@ -162,7 +179,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "q or a filter is required")
 		return
 	}
-	if len(sf.tags)+len(sf.notTags)+len(sf.actors)+len(sf.makers) > maxTerms || len(strings.Fields(sf.q)) > maxTerms {
+	if len(sf.tags)+len(sf.notTags)+len(sf.terms) > maxTerms || len(strings.Fields(sf.q)) > maxTerms {
 		writeErr(w, http.StatusBadRequest, "too many filters")
 		return
 	}

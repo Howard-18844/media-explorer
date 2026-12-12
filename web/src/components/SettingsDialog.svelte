@@ -105,7 +105,7 @@
     </section>
 
     <section>
-      <h3>Titles, tags and cast</h3>
+      <h3>Titles, tags and credits</h3>
       {#if !meta}<p class="muted">Loading…</p>
       {:else if !meta.on}<p class="muted">Looking them up is turned off on this server.</p>
       {:else}
@@ -113,7 +113,7 @@
         <p class="row"><span>No sure match</span><b>{meta.none}</b></p>
         <p class="row"><span>Waiting</span><b>{meta.waiting}</b></p>
         {#if meta.error}<p class="bad">Paused, trying again later: {meta.error}</p>{/if}
-        <p class="muted">ASMR by title or RJ code on DLsite, JAV by code on r18.dev{meta.proxy ? ', with a proxy ready when a site refuses' : ''}.</p>
+        <p class="muted">ASMR by title or RJ code on DLsite ({meta.proxy ? 'always through your proxy' : 'directly, no proxy is set'}), JAV by code on r18.dev.</p>
       {/if}
     </section>
 

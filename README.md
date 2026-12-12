@@ -80,13 +80,13 @@ services:
     cpus: "1.5"
 ```
 
-## Titles, tags and cast
+## Titles, tags and credits
 
-ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSIS-001`) on r18.dev. Only the title or code is sent. A folder named just `RJ01394299` (or `R01394299`) shows its real title. A wrong match is corrected with **Add details by code** on the folder's page. Settings in `.env`, then `docker compose up -d`:
+ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSIS-001`) on r18.dev. Only the title or code is sent. A folder named just `RJ01394299` (or `R01394299`) shows its real title. A work's page shows its circle, release date, author, scenario, illustration, voice actors, music and tags; tapping one finds everything with it, and the search filters have the same lists. A wrong match is corrected with **Add details by code** on the folder's page. Settings in `.env`, then `docker compose up -d`:
 
 - `METADATA=true` — `false` turns the lookups off.
 - `ASMR_FOLDERS=asmr`, `JAV_FOLDERS=jav` — words (comma separated) in the names of the folders that hold them.
-- `METADATA_PROXY=host:port`, `METADATA_PROXY_USER`, `METADATA_PROXY_PASSWORD` — an HTTP proxy, used only when a site refuses the direct connection. Put the password in single quotes. `.env` is ignored by git; keep the password nowhere else.
+- `METADATA_PROXY=host:port`, `METADATA_PROXY_USER`, `METADATA_PROXY_PASSWORD` — an HTTP proxy. Once set, DLsite is always asked through it and never directly; r18.dev only when it refuses a direct connection. Run `bash scripts/set-proxy.sh` on the server to be asked for them, or write them in by hand with the password in single quotes. `.env` is ignored by git; keep the password nowhere else.
 
 ## Android app
 

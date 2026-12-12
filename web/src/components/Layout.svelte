@@ -187,7 +187,6 @@
   // showTerm: a tag, person or circle on a details card: everything with it.
   function showTerm(kind: TermKind, name: string) {
     const f = onlyTerm(filters, kind, name)
-    if (!f) return
     searchQ = ''
     previewOpen = false
     setFilters(f)

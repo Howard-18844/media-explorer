@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, type TermCount, type TermLists } from '../lib/api'
-  import { NO_FILTERS, cycleTerm, searchActive, termState, type Filters, type PickKind } from '../lib/search'
+  import { api, type TermCount, type TermKind, type TermLists } from '../lib/api'
+  import { NO_FILTERS, PICKS, cycleTerm, dropTerm, searchActive, termState, type Filters } from '../lib/search'
 
   let { q, filters, here, count, truncated, loading, error, onChange, onClose }: {
     q: string
@@ -19,15 +19,12 @@
     { v: 'dir', label: 'Folders' }, { v: 'video', label: 'Videos' }, { v: 'audio', label: 'Audio' },
     { v: 'image', label: 'Pictures' }, { v: 'subtitle', label: 'Subtitles' }, { v: 'other', label: 'Other files' },
   ]
-  const PICKS: { kind: PickKind; list: keyof TermLists; label: string }[] = [
-    { kind: 'tag', list: 'tags', label: 'Tags' },
-    { kind: 'actor', list: 'actors', label: 'Voice actors & actresses' },
-    { kind: 'maker', list: 'makers', label: 'Circles & studios' },
-  ]
   let terms = $state<TermLists | null>(null)
   onMount(() => { api.terms().then((t) => (terms = t), () => {}) })
 
-  let open = $state<PickKind | null>(null)
+  // Series, music and the like only show once some work has them.
+  const picks = $derived(PICKS.filter((p) => ['tag', 'actor', 'maker'].includes(p.kind) || terms?.[p.list]?.length))
+  let open = $state<TermKind | null>(null)
   let find = $state('')
   const SHOWN = 80 // the rest is a few typed letters away
   const pick = $derived(PICKS.find((p) => p.kind === open))
@@ -37,16 +34,12 @@
     return terms[pick.list].filter((t) => !f || t.name.toLowerCase().includes(f) || t.alt?.toLowerCase().includes(f))
   })
   const active = $derived([
-    ...filters.tags.map((name) => ({ kind: 'tag' as const, name, out: false })),
-    ...filters.notTags.map((name) => ({ kind: 'tag' as const, name, out: true })),
-    ...filters.actors.map((name) => ({ kind: 'actor' as const, name, out: false })),
-    ...filters.makers.map((name) => ({ kind: 'maker' as const, name, out: false })),
+    ...filters.tags.map((name) => ({ kind: 'tag' as TermKind, name, out: false })),
+    ...filters.notTags.map((name) => ({ kind: 'tag' as TermKind, name, out: true })),
+    ...filters.terms.map((t) => ({ kind: t.kind as TermKind, name: t.name, out: false })),
+    ...(filters.released ? [{ kind: 'month' as TermKind, name: filters.released, out: false }] : []),
   ])
-  function drop(a: (typeof active)[number]) {
-    const not = (l: string[]) => l.filter((x) => x !== a.name)
-    if (a.out) onChange({ ...filters, notTags: not(filters.notTags) })
-    else onChange(a.kind === 'tag' ? { ...filters, tags: not(filters.tags) } : a.kind === 'actor' ? { ...filters, actors: not(filters.actors) } : { ...filters, makers: not(filters.makers) })
-  }
+  const drop = (a: (typeof active)[number]) => onChange(dropTerm(filters, a.kind, a.name))
   const toggleKind = (k: string) => onChange({ ...filters, kinds: filters.kinds.includes(k) ? filters.kinds.filter((x) => x !== k) : [...filters.kinds, k] })
   const WATCHED = [{ v: '', label: 'All' }, { v: 'no', label: 'Not watched' }, { v: 'yes', label: 'Watched' }] as const
   const on = $derived(searchActive(q, filters))
@@ -70,7 +63,7 @@
   </div>
 
   <div class="line">
-    {#each PICKS as p (p.kind)}
+    {#each picks as p (p.kind)}
       <button class="pill drop" aria-expanded={open === p.kind} onclick={() => { open = open === p.kind ? null : p.kind; find = '' }}>{p.label} ▾</button>
     {/each}
     <select class="field" aria-label="Watched" value={filters.watched} onchange={(e) => onChange({ ...filters, watched: e.currentTarget.value as Filters['watched'] })}>

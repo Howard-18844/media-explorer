@@ -24,7 +24,7 @@ type Work struct {
 	Terms           []Term
 }
 
-// Term is one tag, actor, maker or series of a work.
+// Term is one tag or credit of a work.
 type Term struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
@@ -33,11 +33,23 @@ type Term struct {
 
 // Term kinds.
 const (
-	KindTag    = "tag"
-	KindActor  = "actor"
-	KindMaker  = "maker"
-	KindSeries = "series"
+	KindTag      = "tag"
+	KindActor    = "actor" // voice actor or actress
+	KindMaker    = "maker" // circle or studio
+	KindSeries   = "series"
+	KindAuthor   = "author"
+	KindScenario = "scenario"
+	KindIllust   = "illust"
+	KindMusic    = "music"
 )
+
+// Kinds is every kind of term.
+var Kinds = []string{KindTag, KindActor, KindMaker, KindSeries, KindAuthor, KindScenario, KindIllust, KindMusic}
+
+// credits are the kinds DLsite lists people under, in the order of its pages.
+var credits = []struct{ key, kind string }{
+	{"created_by", KindAuthor}, {"scenario_by", KindScenario}, {"illust_by", KindIllust}, {"voice_by", KindActor}, {"music_by", KindMusic},
+}
 
 var (
 	// ErrNotFound: the site has no such work, or none that surely is it.
@@ -53,8 +65,9 @@ const (
 )
 
 // Client asks the two sites, one request at a time with a pause in between.
-// Proxy, when set, is used for a site that cannot be reached or refuses a
-// direct request.
+// Proxy, when set, is always used for DLsite, which is then never asked
+// directly, and for r18.dev when that cannot be reached or refuses a direct
+// request.
 type Client struct {
 	Direct, Proxy *http.Client
 	Gap           time.Duration
@@ -89,6 +102,9 @@ func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
 	pu, err := url.Parse(u)
 	if err != nil {
 		return nil, err
+	}
+	if c.Proxy != nil && strings.HasPrefix(u, c.DLsite+"/") {
+		return c.try(ctx, c.Proxy, u)
 	}
 	first, second := c.Direct, c.Proxy
 	if c.Proxy != nil && time.Now().Before(c.viaProxy[pu.Host]) {
@@ -243,8 +259,10 @@ func (c *Client) ASMRByCode(ctx context.Context, code string) (Work, error) {
 	}
 	var people map[string][]dlName
 	if json.Unmarshal(ja.Creators, &people) == nil {
-		for _, p := range people["voice_by"] {
-			w.add(KindActor, p.Name, "")
+		for _, c := range credits {
+			for _, p := range people[c.key] {
+				w.add(c.kind, p.Name, "")
+			}
 		}
 	}
 	w.add(KindMaker, ja.Maker, ja.MakerEn)
@@ -279,7 +297,7 @@ func (c *Client) ASMRByTitle(ctx context.Context, name string) (Work, error) {
 		return Work{}, ErrNotFound
 	}
 	for _, site := range []string{"maniax", "home"} { // adult works, then all-ages ones
-		b, err := c.get(ctx, c.DLsite+"/"+site+"/fsr/ajax/=/language/jp/keyword/"+url.PathEscape(q)+"/per_page/30")
+		b, err := c.get(ctx, c.DLsite+"/"+site+"/fsr/ajax/=/language/jp/keyword/"+url.QueryEscape(q)+"/per_page/30") // "+" for a space: "%20" is answered with 403
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}

@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { NO_FILTERS, cycleTerm, onlyTerm, searchActive, searchParams, termState } from './search'
+import { NO_FILTERS, cycleTerm, dropTerm, onlyTerm, searchActive, searchParams, termState } from './search'
 
 describe('search', () => {
   it('is active with text or something to look for', () => {
     expect(searchActive('  ', NO_FILTERS)).toBe(false)
     expect(searchActive('cat', NO_FILTERS)).toBe(true)
     expect(searchActive('', { ...NO_FILTERS, tags: ['Comedy'] })).toBe(true)
-    expect(searchActive('', { ...NO_FILTERS, actors: ['A'] })).toBe(true)
+    expect(searchActive('', { ...NO_FILTERS, terms: [{ kind: 'actor', name: 'A' }] })).toBe(true)
     expect(searchActive('', { ...NO_FILTERS, favorite: true })).toBe(true)
     expect(searchActive('', { ...NO_FILTERS, kinds: ['video'], watched: 'no' })).toBe(false)
   })
@@ -28,11 +28,20 @@ describe('search', () => {
   })
   it('cycles a person through wanted and off', () => {
     const f = cycleTerm(NO_FILTERS, 'actor', 'a')
-    expect(f.actors).toEqual(['a'])
+    expect(f.terms).toEqual([{ kind: 'actor', name: 'a' }])
+    expect(termState(f, 'author', 'a')).toBe('') // the same name in another role is something else
     expect(cycleTerm(f, 'actor', 'a')).toEqual(NO_FILTERS)
   })
+  it('asks for one release date at a time, beside people', () => {
+    let f = cycleTerm(cycleTerm(NO_FILTERS, 'month', '2025'), 'month', '2025-08')
+    expect(f.released).toBe('2025-08')
+    f = cycleTerm(f, 'illust', 'x')
+    expect(searchActive('', f)).toBe(true)
+    expect(searchParams('', f, '')).toMatchObject({ released: '2025-08', terms: [{ kind: 'illust', name: 'x' }] })
+    expect(dropTerm(dropTerm(f, 'month', '2025-08'), 'illust', 'x')).toEqual(NO_FILTERS)
+  })
   it('a chip replaces the other filters', () => {
-    expect(onlyTerm({ ...NO_FILTERS, tags: ['x'], kinds: ['dir'] }, 'maker', 'm')).toEqual({ ...NO_FILTERS, kinds: ['dir'], makers: ['m'] })
-    expect(onlyTerm(NO_FILTERS, 'series', 's')).toBeNull()
+    expect(onlyTerm({ ...NO_FILTERS, tags: ['x'], kinds: ['dir'] }, 'maker', 'm')).toEqual({ ...NO_FILTERS, kinds: ['dir'], terms: [{ kind: 'maker', name: 'm' }] })
+    expect(onlyTerm(NO_FILTERS, 'month', '2025-08')).toEqual({ ...NO_FILTERS, released: '2025-08' })
   })
 })

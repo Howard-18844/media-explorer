@@ -150,7 +150,9 @@ func newSite(t *testing.T) *site {
 				g = `{"name":"Married Woman","id":219}`
 			}
 			w.Write([]byte(`[{"workno":"RJ01394299","work_name":"【贖罪×凌辱】刺青極妻、淫罪奉仕","maker_name":"ゆずゆず製作所","regist_date":"2025-05-23 00:00:00",
-				"rate_average_star":"45","genres":[` + g + `],"creaters":{"voice_by":[{"name":"佐々木サキ"}]}}]`))
+				"rate_average_star":"45","genres":[` + g + `],"creaters":{"voice_by":[{"name":"佐々木サキ"}],"created_by":[{"name":"甘海老"}],"scenario_by":[{"name":"甘海老"},{"name":"龍生"}],"illust_by":[{"name":"oekakizuki"}],"music_by":[{"name":"音の人"}]}}]`))
+		case strings.Contains(p, "/fsr/ajax/") && strings.Contains(r.RequestURI, "%20"): // as the real one does
+			w.WriteHeader(403)
 		case strings.Contains(p, "/fsr/ajax/"):
 			res := ""
 			if strings.Contains(p, "刺青極妻") && strings.Contains(p, "/maniax/") {
@@ -251,7 +253,8 @@ func TestPass_FindsWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w.Released != "2025-05-23" || w.Rating != 4.5 || !reflect.DeepEqual(w.Terms, []Term{
-		{KindTag, "Married Woman", "人妻"}, {KindActor, "佐々木サキ", ""}, {KindMaker, "ゆずゆず製作所", ""}}) {
+		{KindTag, "Married Woman", "人妻"}, {KindAuthor, "甘海老", ""}, {KindScenario, "甘海老", ""}, {KindScenario, "龍生", ""},
+		{KindIllust, "oekakizuki", ""}, {KindActor, "佐々木サキ", ""}, {KindMusic, "音の人", ""}, {KindMaker, "ゆずゆず製作所", ""}}) {
 		t.Fatalf("work %+v", w)
 	}
 	// Nothing is asked twice.
@@ -291,7 +294,7 @@ func TestSetCode_WinsOverAutomatic(t *testing.T) {
 	if got := s.state(t)["ASMR/unknown name"]; got != "ok RJ01394299" {
 		t.Fatalf("after an automatic save: %q", got)
 	}
-	if w, _ := s.known("RJ01394299"); len(w.Terms) != 3 {
+	if w, _ := s.known("RJ01394299"); len(w.Terms) != 8 {
 		t.Fatalf("terms lost: %+v", w)
 	}
 	if err := s.SetCode(ctx, "m", "ASMR/unknown name", "RJ999999"); !errors.Is(err, ErrNotFound) {
@@ -393,5 +396,110 @@ func TestPass_SharesMissesAndGoesOnWithTheOtherSite(t *testing.T) {
 	}
 	if asked != 1 || denied != maxFails {
 		t.Errorf("one missing code asked %d times, the refusing site %d times", asked, denied)
+	}
+}
+
+func TestClient_DLsiteAlwaysThroughTheProxy(t *testing.T) {
+	web := newSite(t)
+	proxied := []string{}
+	down := false
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxied = append(proxied, r.URL.Path)
+		if down {
+			w.WriteHeader(502)
+			return
+		}
+		w.Write([]byte(`[{"workno":"RJ01394299","work_name":"x"}]`))
+	}))
+	defer proxy.Close()
+	pu, _ := url.Parse(proxy.URL)
+	c := NewClient(pu)
+	c.Gap, c.DLsite, c.R18 = 0, web.URL+"/dl", web.URL
+	if _, err := c.ASMRByCode(context.Background(), "RJ01394299"); err != nil {
+		t.Fatal(err)
+	}
+	if len(web.calls) != 0 || len(proxied) != 2 {
+		t.Fatalf("direct %v, proxied %v", web.calls, proxied)
+	}
+	// Not even when the proxy is down.
+	down = true
+	if _, err := c.ASMRByCode(context.Background(), "RJ01394299"); !errors.Is(err, ErrRefused) || len(web.calls) != 0 {
+		t.Fatalf("err %v, direct %v", err, web.calls)
+	}
+	// The other site still goes directly first.
+	if _, err := c.JAVByCode(context.Background(), "SSIS-001"); err != nil || len(web.calls) == 0 {
+		t.Fatalf("r18: %v, direct %v", err, web.calls)
+	}
+}
+
+func TestPass_WorksFoundBeforeGetTheirCredits(t *testing.T) {
+	s, web := newService(t)
+	s.add(t, "dir", "ASMR", "ASMR/RJ01394299", "ASMR/mine", "ASMR/RJ00000404", "ASMR/gone")
+	s.add(t, "audio", "ASMR/RJ01394299/1.mp3", "ASMR/mine/1.mp3", "ASMR/RJ00000404/1.mp3")
+	if _, err := s.DB.Exec(`INSERT INTO works(root, rel, state, source, code, title, manual, checked_at) VALUES
+		('m','ASMR/RJ01394299','ok','dlsite','RJ01394299','old',0,1), ('m','ASMR/mine','ok','dlsite','RJ01394299','old',1,1),
+		('m','ASMR/RJ00000404','ok','dlsite','RJ00000404','no longer sold',0,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE works SET root=(SELECT root FROM files LIMIT 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var n, manual int
+	s.DB.QueryRow(`SELECT COUNT(*) FROM work_terms WHERE kind='illust' AND name='oekakizuki'`).Scan(&n)
+	s.DB.QueryRow(`SELECT COUNT(*) FROM works WHERE manual=1 AND rel='ASMR/mine' AND title<>'old'`).Scan(&manual)
+	if n != 2 || manual != 1 {
+		t.Errorf("credits on %d works, typed-in one kept: %d", n, manual)
+	}
+	var title string
+	s.DB.QueryRow(`SELECT title FROM works WHERE code='RJ00000404' AND state='ok'`).Scan(&title)
+	if title != "no longer sold" {
+		t.Errorf("a work no longer sold lost its details: %q", title)
+	}
+	asked := len(web.calls)
+	if _, err := s.pass(context.Background()); err != nil || len(web.calls) != asked {
+		t.Errorf("asked again: %v %v", err, web.calls[asked:])
+	}
+}
+
+func TestRefresh_LeavesACorrectionAlone(t *testing.T) {
+	for _, code := range []string{"", "SSIS-001"} {
+		s, _ := newService(t)
+		s.add(t, "dir", "ASMR", "ASMR/mine")
+		if err := s.SetCode(context.Background(), "m", "ASMR/mine", "RJ01394299"); err != nil {
+			t.Fatal(err)
+		}
+		s.DB.Exec(`UPDATE works SET details=0`)
+		// The user changes it after the list was made, before its turn comes.
+		if err := s.SetCode(context.Background(), "m", "ASMR/mine", code); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.lookup(context.Background(), target{root: "m", rel: "ASMR/mine", code: "RJ01394299", source: "dlsite", refresh: true, manual: true}); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		s.DB.QueryRow(`SELECT code FROM works WHERE rel='ASMR/mine'`).Scan(&got)
+		if got != code {
+			t.Errorf("changed to %q, the refresh made it %q", code, got)
+		}
+	}
+}
+
+func TestLookup_MovedWorkThatIsNoLongerSold(t *testing.T) {
+	s, _ := newService(t)
+	s.add(t, "dir", "ASMR", "ASMR/new", "ASMR/new/RJ00000404")
+	s.add(t, "audio", "ASMR/new/RJ00000404/1.mp3")
+	if _, err := s.DB.Exec(`INSERT INTO works(root, rel, state, source, code, title, checked_at) VALUES('m','ASMR/RJ00000404','ok','dlsite','RJ00000404','kept',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var title string
+	s.DB.QueryRow(`SELECT title FROM works WHERE rel='ASMR/new/RJ00000404' AND state='ok'`).Scan(&title)
+	if title != "kept" {
+		t.Errorf("the moved work lost its details: %q", title)
 	}
 }

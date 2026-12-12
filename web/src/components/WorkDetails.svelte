@@ -12,7 +12,9 @@
   } = $props()
 
   const ROWS: { kind: TermKind; label: string }[] = [
-    { kind: 'actor', label: 'Cast' }, { kind: 'maker', label: 'Circle' }, { kind: 'series', label: 'Series' }, { kind: 'tag', label: 'Tags' },
+    { kind: 'maker', label: 'Circle' }, { kind: 'month', label: 'Released' }, { kind: 'series', label: 'Series' },
+    { kind: 'author', label: 'Author' }, { kind: 'scenario', label: 'Scenario' }, { kind: 'illust', label: 'Illustration' },
+    { kind: 'actor', label: 'Cast' }, { kind: 'music', label: 'Music' }, { kind: 'tag', label: 'Tags' },
   ]
   const link = $derived(
     !work ? '' : work.source === 'dlsite' ? 'https://www.dlsite.com/maniax/work/=/product_id/' + work.code + '.html' : 'https://r18.dev/videos/vod/movies/list/?dvd_id=' + work.code,
@@ -49,18 +51,17 @@
     {#if work.altTitle}<p class="alt">{work.altTitle}</p>{/if}
     <p class="facts">
       <a href={link} target="_blank" rel="noopener noreferrer">{work.code}</a>
-      {#if work.released}<span>{work.released}</span>{/if}
       {#if work.rating}<span>★ {work.rating.toFixed(1)}</span>{/if}
     </p>
     {#each ROWS as r (r.kind)}
-      {@const list = (work.terms ?? []).filter((t) => t.kind === r.kind)}
+      {@const list = r.kind === 'month' ? (work.released ? [{ kind: r.kind, name: work.released, alt: '' }] : []) : (work.terms ?? []).filter((t) => t.kind === r.kind)}
       {#if list.length}
         <div class="row">
           <span class="lab">{rowLabel(r)}</span>
           <span class="terms">
             {#each list as t (t.name)}
-              {#if r.kind === 'series'}<span class="plain">{t.name}</span>
-              {:else}<button class="term" title={t.alt ? t.alt + ': show everything' : 'Show everything'} onclick={() => onTerm(t.kind, t.name)}>{t.name}</button>{/if}
+              <button class="term" title={t.alt ? t.alt + ': show everything' : r.kind === 'month' ? 'Show everything from this month' : 'Show everything'}
+                onclick={() => onTerm(t.kind, r.kind === 'month' ? t.name.slice(0, 7) : t.name)}>{t.name}</button>
             {/each}
           </span>
         </div>
@@ -89,7 +90,7 @@
   .alt { color: var(--muted); word-break: break-word; }
   .facts { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
   .facts a { color: var(--accent-strong); font-weight: 600; }
-  .row { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: baseline; }
+  .row { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: baseline; }
   .lab { color: var(--muted); font-size: 12px; }
   .terms { display: flex; flex-wrap: wrap; gap: 5px; }
   .term { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-weight: 600; text-align: left; }

@@ -28,7 +28,8 @@ export type Entry = {
   label?: string // the name to show when its own is only a code
   item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[]; mainKind?: 'audio' | 'video' }
 }
-export type TermKind = 'tag' | 'actor' | 'maker' | 'series'
+// month: when a work came out, '2025-08' (or just a year).
+export type TermKind = 'tag' | 'actor' | 'maker' | 'series' | 'author' | 'scenario' | 'illust' | 'music' | 'month'
 export type Term = { kind: TermKind; name: string; alt?: string }
 export type Work = {
   source: 'dlsite' | 'r18'
@@ -40,7 +41,8 @@ export type Work = {
   terms?: Term[]
 }
 export type TermCount = { name: string; alt?: string; count: number }
-export type TermLists = { tags: TermCount[]; actors: TermCount[]; makers: TermCount[]; series: TermCount[] }
+export type TermList = 'tags' | 'actors' | 'makers' | 'series' | 'authors' | 'scenarios' | 'illusts' | 'musics' | 'months'
+export type TermLists = Record<TermList, TermCount[]>
 export type MetadataStatus = { on: boolean; found: number; none: number; waiting: number; proxy: boolean; error?: string }
 export type UserSettings = {
   hoverSound: boolean
@@ -62,8 +64,8 @@ export type SearchParams = {
   kinds?: string[]
   tags?: string[]
   notTags?: string[]
-  actors?: string[]
-  makers?: string[]
+  terms?: { kind: Exclude<TermKind, 'tag' | 'month'>; name: string }[]
+  released?: string
   watched?: 'yes' | 'no'
   favorite?: boolean
   stars?: number
@@ -170,8 +172,8 @@ export const api = {
     if (p.kinds?.length) parts.push('kind=' + p.kinds.join(','))
     for (const t of p.tags ?? []) parts.push('tag=' + q(t))
     for (const t of p.notTags ?? []) parts.push('notag=' + q(t))
-    for (const t of p.actors ?? []) parts.push('actor=' + q(t))
-    for (const t of p.makers ?? []) parts.push('maker=' + q(t))
+    for (const t of p.terms ?? []) parts.push(t.kind + '=' + q(t.name))
+    if (p.released) parts.push('released=' + p.released)
     if (p.watched) parts.push('watched=' + p.watched)
     if (p.favorite) parts.push('favorite=1')
     if (p.stars) parts.push('stars=' + p.stars)

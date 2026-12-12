@@ -16,6 +16,7 @@ import (
 
 const (
 	retryNone = 30 * 24 * time.Hour // a name without a match is tried again after this
+	details   = 1                   // raised when more is kept of a DLsite work, so the ones saved before are looked up again
 	maxDepth  = 3                   // folders below an ASMR folder that may be named after a work
 	firstWait = time.Minute         // after the site refused; doubles up to maxWait
 	maxWait   = 6 * time.Hour
@@ -75,6 +76,7 @@ type target struct {
 	code            string // "" = look up by title
 	source          string // "dlsite" or "r18"
 	depth           int    // of a folder below its ASMR folder, from 1
+	refresh, manual bool   // found before with fewer details; by a typed-in code
 }
 
 type key struct{ root, rel string }
@@ -208,7 +210,7 @@ func (s *Service) lookup(ctx context.Context, t target) error {
 		// A file and its folder, or two copies, share one lookup.
 		if w, err = s.known(t.code); errors.Is(err, sql.ErrNoRows) {
 			var at int64
-			if at, err = s.missed(t.source, t.code); err == nil && at > 0 {
+			if at, err = s.missed(t.source, t.code); err == nil && at > 0 && !t.refresh {
 				checked, err = time.UnixMilli(at), ErrNotFound
 			} else if err == nil {
 				w, err = s.fetch(ctx, t.source, t.code)
@@ -218,7 +220,23 @@ func (s *Service) lookup(ctx context.Context, t target) error {
 		w, checked, err = s.byTitle(ctx, t.name)
 	}
 	switch {
+	case errors.Is(err, ErrNotFound) && t.refresh:
+		// No longer sold: what was found back then stays.
+		_, err := s.DB.Exec(`UPDATE works SET details=? WHERE root=? AND rel=? AND code=?`, details, t.root, t.rel, t.code)
+		return err
 	case errors.Is(err, ErrNotFound):
+		// No longer sold, but found once under another path (the folder was
+		// moved or copied since).
+		if t.code != "" {
+			if w, err := s.saved(t.code, 0); err == nil {
+				if err = s.save(t.root, t.rel, w, "ok", false); err == nil {
+					s.changed(t.root, t.rel)
+				}
+				return err
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
 		if err := s.save(t.root, t.rel, Work{Source: t.source, Code: t.code}, "none", false); err != nil {
 			return err
 		}
@@ -227,7 +245,12 @@ func (s *Service) lookup(ctx context.Context, t target) error {
 	case err != nil:
 		return err
 	}
-	if err := s.save(t.root, t.rel, w, "ok", false); err != nil {
+	if t.refresh {
+		err = s.replace(t, w)
+	} else {
+		err = s.save(t.root, t.rel, w, "ok", false)
+	}
+	if err != nil {
 		return err
 	}
 	s.changed(t.root, t.rel)
@@ -305,11 +328,14 @@ func (s *Service) SetCode(ctx context.Context, root, rel, code string) error {
 	return nil
 }
 
-func (s *Service) known(code string) (Work, error) {
+func (s *Service) known(code string) (Work, error) { return s.saved(code, details) }
+
+// saved is a work found before under its code, with at least these details.
+func (s *Service) saved(code string, atLeast int) (Work, error) {
 	var w Work
 	var root, rel string
 	err := s.DB.QueryRow(`SELECT root, rel, source, code, title, alt_title, released, rating FROM works
-		WHERE state='ok' AND code=? LIMIT 1`, code).Scan(&root, &rel, &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.Released, &w.Rating)
+		WHERE state='ok' AND code=? AND (source<>'dlsite' OR details>=?) ORDER BY details DESC LIMIT 1`, code, atLeast).Scan(&root, &rel, &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.Released, &w.Rating)
 	if err != nil {
 		return Work{}, err
 	}
@@ -329,6 +355,22 @@ func (s *Service) known(code string) (Work, error) {
 }
 
 func (s *Service) save(root, rel string, w Work, state string, manual bool) error {
+	return s.store(root, rel, w, state, manual, nil)
+}
+
+// replace saves a work looked up again, unless the user changed or removed it
+// since the list of targets was made.
+func (s *Service) replace(t target, w Work) error {
+	return s.store(t.root, t.rel, w, "ok", t.manual, func(tx *sql.Tx) (same bool, err error) {
+		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM works WHERE root=? AND rel=? AND state='ok' AND source='dlsite' AND code=? AND details<?)`,
+			t.root, t.rel, t.code, details).Scan(&same)
+		return same, err
+	})
+}
+
+// store writes a work and its terms; only, when set, decides inside the
+// transaction whether it still may.
+func (s *Service) store(root, rel string, w Work, state string, manual bool, only func(*sql.Tx) (bool, error)) error {
 	text := []string{w.Code, w.Title, w.AltTitle}
 	for _, t := range w.Terms {
 		text = append(text, t.Name, t.Alt)
@@ -338,17 +380,22 @@ func (s *Service) save(root, rel string, w Work, state string, manual bool) erro
 		return err
 	}
 	defer tx.Rollback()
+	if only != nil {
+		if ok, err := only(tx); err != nil || !ok {
+			return err
+		}
+	}
 	if _, err := tx.Exec(`DELETE FROM work_terms WHERE root=? AND rel=?`, root, rel); err != nil {
 		return err
 	}
-	res, err := tx.Exec(`INSERT INTO works(root, rel, state, source, code, title, alt_title, released, rating, manual, checked_at, search)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+	res, err := tx.Exec(`INSERT INTO works(root, rel, state, source, code, title, alt_title, released, rating, manual, checked_at, search, details)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(root, rel) DO UPDATE SET state=excluded.state, source=excluded.source, code=excluded.code,
 			title=excluded.title, alt_title=excluded.alt_title, released=excluded.released, rating=excluded.rating,
-			manual=excluded.manual, checked_at=excluded.checked_at, search=excluded.search
+			manual=excluded.manual, checked_at=excluded.checked_at, search=excluded.search, details=excluded.details
 		WHERE excluded.manual=1 OR works.manual=0`,
 		root, rel, state, w.Source, w.Code, w.Title, w.AltTitle, w.Released, w.Rating, manual, time.Now().UnixMilli(),
-		strings.ToLower(strings.Join(text, "\n")))
+		strings.ToLower(strings.Join(text, "\n")), details)
 	if err != nil {
 		return err
 	}
@@ -562,6 +609,23 @@ func (s *Service) targets(ctx context.Context) ([]target, error) {
 		if c := javDirs[k]; c != "" {
 			add(target{root: k.root, rel: k.rel, name: dirs[k].name, isDir: true, code: c, source: "r18"})
 		}
+	}
+
+	old, err := s.DB.QueryContext(ctx, `SELECT w.root, w.rel, w.code, w.manual FROM works w
+		JOIN files f ON f.root=w.root AND f.rel=w.rel WHERE w.state='ok' AND w.source='dlsite' AND w.details<? ORDER BY w.code`, details)
+	if err != nil {
+		return nil, err
+	}
+	defer old.Close()
+	for old.Next() {
+		t := target{source: "dlsite", refresh: true}
+		if err := old.Scan(&t.root, &t.rel, &t.code, &t.manual); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	if err := old.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

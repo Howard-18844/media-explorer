@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -128,18 +129,26 @@ type termCount struct {
 }
 
 // terms lists what the search can filter on: tags (the user's own and the
-// looked-up ones together), actors and makers, most used first.
+// looked-up ones together), people, circles and series, most used first, and
+// the years and months works were released in, latest first.
 func (s *server) terms(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.Store.DB.QueryContext(r.Context(), `SELECT kind, name, MAX(alt), COUNT(*) FROM work_terms wt
 			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=wt.root AND f.rel=wt.rel) GROUP BY kind, name
 		UNION ALL SELECT 'tag', t.name, '', COUNT(*) FROM tags t JOIN file_tags ft ON ft.tag_id=t.id
-			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=ft.root AND f.rel=ft.rel) GROUP BY t.id`)
+			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=ft.root AND f.rel=ft.rel) GROUP BY t.id
+		UNION ALL SELECT 'month', substr(w.released, 1, 4), '', COUNT(*) FROM works w WHERE w.state='ok' AND w.released<>''
+			AND EXISTS(SELECT 1 FROM files f WHERE f.root=w.root AND f.rel=w.rel) GROUP BY 2
+		UNION ALL SELECT 'month', substr(w.released, 1, 7), '', COUNT(*) FROM works w WHERE w.state='ok' AND w.released<>''
+			AND EXISTS(SELECT 1 FROM files f WHERE f.root=w.root AND f.rel=w.rel) GROUP BY 2`)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	defer rows.Close()
-	lists := map[string][]termCount{metadata.KindTag: {}, metadata.KindActor: {}, metadata.KindMaker: {}, metadata.KindSeries: {}}
+	lists := map[string][]termCount{"month": {}}
+	for _, k := range metadata.Kinds {
+		lists[k] = []termCount{}
+	}
 	at := map[string]int{}
 	for rows.Next() {
 		var kind string
@@ -160,8 +169,15 @@ func (s *server) terms(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	for _, l := range lists {
+	for kind, l := range lists {
 		sort.SliceStable(l, func(i, j int) bool {
+			if kind == "month" { // 2025, 2025-08, 2025-03, 2024, …
+				a, b := l[i].Name, l[j].Name
+				if a[:4] == b[:4] && len(a) != len(b) {
+					return len(a) < len(b)
+				}
+				return a > b
+			}
 			if l[i].Count != l[j].Count {
 				return l[i].Count > l[j].Count
 			}
@@ -169,7 +185,8 @@ func (s *server) terms(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tags": lists[metadata.KindTag], "actors": lists[metadata.KindActor],
-		"makers": lists[metadata.KindMaker], "series": lists[metadata.KindSeries]})
+		"makers": lists[metadata.KindMaker], "series": lists[metadata.KindSeries], "authors": lists[metadata.KindAuthor],
+		"scenarios": lists[metadata.KindScenario], "illusts": lists[metadata.KindIllust], "musics": lists[metadata.KindMusic], "months": lists["month"]})
 }
 
 func (s *server) metadataStatus(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +272,21 @@ func termCond(kind, name string, inside bool) (string, []any) {
 		}
 	}
 	return `f.id IN (` + strings.Join(parts, ` UNION ALL `) + `)`, args
+}
+
+var releasedRe = regexp.MustCompile(`^\d{4}(-\d{2}(-\d{2})?)?$`)
+
+// releasedCond matches rows (aliased f) of works released in a year, in a
+// month or on a day; with inside set, what is in their folders too.
+func releasedCond(when string, inside bool) (string, []any) {
+	const from = `SELECT x.id FROM works h CROSS JOIN files x ON `
+	const is = ` WHERE h.state='ok' AND h.released >= ? AND h.released < ?`
+	q, args := from+`x.root=h.root AND x.rel=h.rel`+is, []any{when, when + "~"} // "~" sorts after every digit and dash
+	if inside {
+		q += ` UNION ALL ` + from + `x.root=h.root AND x.rel > h.rel || '/' AND x.rel < h.rel || '0'` + is
+		args = append(args, args...)
+	}
+	return `f.id IN (` + q + `)`, args
 }
 
 // watchedFilter returns a check of a row against ?watched=yes|no. A folder is

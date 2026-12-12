@@ -30,7 +30,8 @@ type Config struct {
 	VolumeCheck    string // "mount" | "exists"
 	// Metadata turns looking up details of ASMR and JAV works on.
 	Metadata bool
-	// MetadataProxy is used for a site that refuses direct requests (nil: none).
+	// MetadataProxy is always used for DLsite, and for r18.dev when it refuses
+	// direct requests (nil: none).
 	MetadataProxy *url.URL
 	// ASMRFolders and JAVFolders are words (lower case) in the names of the
 	// folders that hold such works.
