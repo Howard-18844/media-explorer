@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { folderOf, isHome, isLibrary } from '../lib/nav'
+  import { tick } from 'svelte'
+  import { folderOf, HISTORY, isFavorites, isHome, isLibrary, isListPage } from '../lib/nav'
   let { path, error = $bindable(''), libName = '', onGo }: {
     path: string; error?: string; libName?: string; onGo: (p: string) => void
   } = $props()
@@ -30,6 +31,17 @@
       error = ''
     }
   }
+  // A long path scrolls sideways: start with the open folder in view, its parent peeking in before it.
+  let row = $state<HTMLDivElement>()
+  $effect(() => {
+    void segs
+    const el = row
+    if (!el) return
+    tick().then(() => {
+      const last = el.lastElementChild as HTMLElement | null
+      if (last) el.scrollLeft = Math.max(0, last.offsetLeft - el.offsetLeft - 56)
+    })
+  })
   // A successful navigation (path change) closes the editor.
   let last: string | undefined
   $effect(() => {
@@ -41,6 +53,10 @@
 <div class="wrap">
   {#if isHome(path)}
     <div class="crumbs lib"><span class="seg">Home</span></div>
+  {:else if isFavorites(path)}
+    <div class="crumbs lib"><span class="seg">Favourites</span></div>
+  {:else if isListPage(path)}
+    <div class="crumbs lib"><span class="seg">{path === HISTORY ? 'History' : 'Playlists'}</span></div>
   {:else if isLibrary(path)}
     <div class="crumbs lib"><span class="seg">Libraries</span><span class="sep">›</span><span class="seg">{libName}</span></div>
   {:else if editing}
@@ -48,7 +64,7 @@
       class="edit" aria-label="Path" aria-invalid={error ? 'true' : 'false'} />
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="crumbs" onclick={(e) => { if (e.target === e.currentTarget) edit() }}>
+    <div class="crumbs" bind:this={row} onclick={(e) => { if (e.target === e.currentTarget) edit() }}>
       {#each segs as s, i (s.path)}
         {#if i > 0}<span class="sep">›</span>{/if}
         <button class="seg" onclick={() => onGo(s.path)}>{s.name}</button>
@@ -63,20 +79,18 @@
   .crumbs, .edit { width: 100%; height: 34px; padding: 0 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .crumbs:hover { border-color: var(--border-strong); }
   .edit:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .crumbs { display: flex; align-items: center; gap: 2px; overflow: hidden; white-space: nowrap; cursor: text; }
+  .crumbs { display: flex; align-items: center; gap: 2px; overflow-x: auto; overflow-y: hidden; white-space: nowrap; cursor: text; scrollbar-width: none; position: relative; }
+  .crumbs::-webkit-scrollbar { display: none; }
   .edit[aria-invalid="true"] { border-color: var(--danger); }
   .crumbs.lib { cursor: default; }
-  .seg { background: transparent; border: 0; padding: 3px 7px; border-radius: var(--radius-sm); font-weight: 500; }
+  .seg { flex: none; background: transparent; border: 0; padding: 3px 7px; border-radius: var(--radius-sm); font-weight: 500; }
   .seg:last-child { color: var(--text); font-weight: 600; }
   .seg:hover { background: var(--hover); }
   .sep { color: var(--muted); }
   .crumbs.lib .seg:hover { background: transparent; }
-  /* A phone's toolbar has no room left for the path; it would only show as a sliver. */
-  /* The wrapper stays (zero width) so a path error can still show below it. */
-  @media (max-width: 479px) {
-    .wrap { flex: 0 0 0; }
-    .crumbs, .edit { display: none; }
-    .error { white-space: nowrap; }
+  /* On a phone the path has a row of its own under the buttons (the toolbar wraps). */
+  @media (max-width: 767px) {
+    .wrap { order: 10; flex: 1 0 100%; }
   }
   .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
 </style>

@@ -1,0 +1,110 @@
+package api
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+
+	"github.com/davidho/media-explorer/internal/media"
+)
+
+// ---- links for other players ----
+//
+// An outside player (MX Player on Android) can't sign in. It gets a link that
+// opens one file for a while, instead of the user's session.
+
+const (
+	ticketLife = 12 * time.Hour // long enough to pause a film overnight
+	ticketMax  = 1000           // live links; the oldest go first
+)
+
+type ticket struct {
+	file  int64
+	until time.Time
+}
+
+type tickets struct {
+	mu  sync.Mutex
+	m   map[string]ticket
+	now func() time.Time // tests replace it
+}
+
+func (t *tickets) clock() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+	return time.Now()
+}
+
+func (t *tickets) issue(file int64) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(b)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := t.clock()
+	if t.m == nil {
+		t.m = map[string]ticket{}
+	}
+	oldest, first := "", time.Time{}
+	for k, v := range t.m {
+		if now.After(v.until) {
+			delete(t.m, k)
+		} else if oldest == "" || v.until.Before(first) {
+			oldest, first = k, v.until
+		}
+	}
+	if len(t.m) >= ticketMax {
+		delete(t.m, oldest)
+	}
+	t.m[tok] = ticket{file, now.Add(ticketLife)}
+	return tok, nil
+}
+
+func (t *tickets) file(tok string) (int64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	v, ok := t.m[tok]
+	if !ok || t.clock().After(v.until) {
+		return 0, false
+	}
+	return v.file, true
+}
+
+// postTicket answers with a link that opens one media or subtitle file. The
+// file's own name ends the link, so the player knows its type.
+func (s *server) postTicket(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.rowByID(w, r)
+	if !ok {
+		return
+	}
+	if !isPlayable(row) && row.Kind != media.KindSubtitle {
+		writeErr(w, http.StatusBadRequest, "not a media or subtitle file")
+		return
+	}
+	if vol, off := s.offlineVolume(row.Root, row.Rel); off {
+		writeOffline(w, vol)
+		return
+	}
+	tok, err := s.links.issue(row.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": "/api/open/" + tok + "/" + url.PathEscape(row.Name)})
+}
+
+// open serves the file of a link. It is the one media route without a session.
+func (s *server) open(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.links.file(r.PathValue("token"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	s.serveFile(w, r, id)
+}

@@ -56,7 +56,7 @@
     if (open) player.menuOpen = false
   })
   $effect(() => {
-    if (disabled && open) setOpen(false)
+    if (open && (disabled || !player.menuOpen)) setOpen(false) // or closed by the phone's Back
   })
 
   // Keys stay in the menu: the player's own shortcuts (arrows seek, Esc closes) must not fire.

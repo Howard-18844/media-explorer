@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'com.davidho.mediaexplorer'
+    compileSdk = 35
+    defaultConfig {
+        applicationId = 'com.davidho.mediaexplorer'
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = '1.0'
+    }
+    buildTypes {
+        release {
+            // Signed with this PC's debug key: the app is installed by hand, not from a store.
+            // Build updates on the same PC, or Android asks to uninstall the old one first.
+            signingConfig = signingConfigs.debug
+            minifyEnabled = false
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies { testImplementation 'junit:junit:4.13.2' }

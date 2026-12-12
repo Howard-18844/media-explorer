@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Media Explorer</string>
+    <string name="server_title">Your server</string>
+    <string name="server_hint">192.168.1.10:8750</string>
+    <string name="server_help">The address you open Media Explorer at in a browser.</string>
+    <string name="server_bad">That does not look like an address.</string>
+    <string name="connect">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="unreachable">Could not reach %1$s</string>
+    <string name="retry">Try again</string>
+    <string name="change_server">Change address</string>
+    <string name="channel">Playback</string>
+    <string name="prev">Previous</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="mx_missing">MX Player is not installed on this phone.</string>
+    <string name="download_failed">The download could not start.</string>
+    <string name="download_allow">Allow storage access, then tap download again.</string>
+    <string name="mx_failed">MX Player could not play this file.</string>
+</resources>

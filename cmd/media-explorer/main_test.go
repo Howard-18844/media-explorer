@@ -107,7 +107,7 @@ func TestRun_Smoke(t *testing.T) {
 // A video requested while still unprobed gets a visible-priority probe; the
 // probe then queues the thumbnails at that priority and the first frame grab
 // seeks to 10% of the probed duration (not frame 0).
-func TestRegisterJobs_VisibleProbeThenThumbSeeksTenPercent(t *testing.T) {
+func TestRegisterJobs_VisibleProbeThenThumbSeeksByDuration(t *testing.T) {
 	media := t.TempDir()
 	if err := os.WriteFile(filepath.Join(media, "v.mp4"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -180,8 +180,8 @@ func TestRegisterJobs_VisibleProbeThenThumbSeeksTenPercent(t *testing.T) {
 			break
 		}
 	}
-	if ssAt < 0 || first[ssAt] != "6.000" {
-		t.Fatalf("first frame grab %v, want -ss 6.000", first)
+	if ssAt < 0 || first[ssAt] != "9.000" {
+		t.Fatalf("first frame grab %v, want -ss 9.000", first)
 	}
 	if !gen.Exists(row, thumbs.V256) {
 		// row is pre-probe; size/mtime (the key) are unchanged by the probe

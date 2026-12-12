@@ -62,3 +62,10 @@ func BrowserImage(name string) bool {
 	_, ext := splitExt(name)
 	return browserImg[ext]
 }
+
+// IsCover reports whether a file is its folder's cover art by name: "cover"
+// and an extension, nothing more ("Cover.Girl.mkv" is a film).
+func IsCover(name string) bool {
+	base, _ := splitExt(name)
+	return base == "cover"
+}

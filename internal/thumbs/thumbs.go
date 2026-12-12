@@ -101,7 +101,26 @@ func (g *Gen) base(f index.FileRow, v Variant, ext string) string {
 }
 
 // Path is where variant v of f lives: <cache>/<key[:2]>/<key>_<v>.webp.
-func (g *Gen) Path(f index.FileRow, v Variant) string { return g.base(f, v, ".webp") }
+// A video's thumbnails also carry the frame revision (see frameRev).
+func (g *Gen) Path(f index.FileRow, v Variant) string {
+	if r := FrameRev(f); r != "" && (v == V256 || v == V512) {
+		return g.base(f, v, "r"+r+".webp")
+	}
+	return g.base(f, v, ".webp")
+}
+
+// Earlier is a thumbnail made with an earlier frame revision, to show until
+// the new one is made ("" when there is none).
+func (g *Gen) Earlier(f index.FileRow, v Variant) string {
+	old := g.base(f, v, ".webp")
+	if old == g.Path(f, v) {
+		return ""
+	}
+	if _, err := os.Stat(old); err != nil {
+		return ""
+	}
+	return old
+}
 
 func (g *Gen) failPath(f index.FileRow, v Variant) string { return g.base(f, v, ".fail") }
 
@@ -209,6 +228,9 @@ func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs stri
 		return err // cache-side: retry, never mark
 	}
 	_ = os.Remove(g.failPath(f, v))
+	if old := g.base(f, v, ".webp"); old != final {
+		_ = os.Remove(old) // the picture of an earlier frame revision
+	}
 	return nil
 }
 
@@ -246,7 +268,7 @@ func (g *Gen) produce(ctx context.Context, f index.FileRow, v Variant, abs, dir,
 		_, err = g.R.Run(ctx, "ffmpeg", "-v", "error", "-i", abs, "-map", "0:v:0", "-frames:v", "1",
 			"-vf", scaleExpr(size(v)), "-c:v", "libwebp", "-quality", "80", "-y", tmp)
 	case f.Kind == media.KindVideo:
-		err = g.ffmpeg(ctx, seekFor(f, 0.10), abs, scaleExpr(size(v)), webpOut, tmp)
+		err = g.videoFrame(ctx, f, abs, size(v), dir, tmp)
 	default:
 		err = g.image(ctx, f, abs, size(v), tmp)
 	}

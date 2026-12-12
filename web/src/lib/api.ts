@@ -10,7 +10,8 @@ export type Entry = {
   height?: number
   durationMs?: number
   broken?: string
-  thumb?: string
+  thumb?: string // a picture, a video's frame, or a song's art
+  cover?: string // a plain folder's cover picture
   mosaic?: number[]
   location?: string
   offline?: boolean
@@ -18,8 +19,29 @@ export type Entry = {
   count?: number // direct children of a folder
   tags?: string[]
   progress?: { positionMs: number; durationMs: number }
+  watched?: boolean // a finished file, or a folder with every file finished
+  watchedCount?: number // folders with at least one finished file below
+  mediaCount?: number
+  favorite?: boolean
+  stars?: number // the user's rating, 1 to 5
+  work?: Work // details looked up for this file or folder
+  label?: string // the name to show when its own is only a code
   item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[]; mainKind?: 'audio' | 'video' }
 }
+export type TermKind = 'tag' | 'actor' | 'maker' | 'series'
+export type Term = { kind: TermKind; name: string; alt?: string }
+export type Work = {
+  source: 'dlsite' | 'r18'
+  code: string
+  title: string
+  altTitle?: string
+  released?: string
+  rating?: number
+  terms?: Term[]
+}
+export type TermCount = { name: string; alt?: string; count: number }
+export type TermLists = { tags: TermCount[]; actors: TermCount[]; makers: TermCount[]; series: TermCount[] }
+export type MetadataStatus = { on: boolean; found: number; none: number; waiting: number; proxy: boolean; error?: string }
 export type UserSettings = {
   hoverSound: boolean
   hoverDelayMs: number
@@ -35,7 +57,20 @@ export type Library = { id: number; name: string; type: LibraryType; icon: strin
 export type LibraryInput = { name: string; type: LibraryType; icon: string; folders: string[] }
 export type Volume = { root: string; name: string; rel: string; online: boolean; reason?: string; free?: number; total?: number }
 export type LibraryView = 'items' | 'folders' | 'files'
-export type SearchParams = { q: string; kind?: string; tag?: string; in?: string; limit?: number }
+export type SearchParams = {
+  q: string
+  kinds?: string[]
+  tags?: string[]
+  notTags?: string[]
+  actors?: string[]
+  makers?: string[]
+  watched?: 'yes' | 'no'
+  favorite?: boolean
+  stars?: number
+  in?: string
+  limit?: number
+}
+export type PlaylistInfo = { id: number; name: string; count: number }
 export type SearchResult = { entries: Entry[]; truncated: boolean }
 export type TagCount = { name: string; count: number }
 export type ContinueItem = {
@@ -46,7 +81,7 @@ export type ContinueItem = {
   folder: string
   folderName: string
 }
-export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[] }
+export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work }
 export type PlayInfo = {
   mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
   url: string
@@ -132,16 +167,39 @@ export const api = {
   volumes: () => call<Volume[]>('GET', '/api/volumes'),
   search(p: SearchParams) {
     const parts = ['q=' + q(p.q)]
-    if (p.kind) parts.push('kind=' + q(p.kind))
-    if (p.tag) parts.push('tag=' + q(p.tag))
+    if (p.kinds?.length) parts.push('kind=' + p.kinds.join(','))
+    for (const t of p.tags ?? []) parts.push('tag=' + q(t))
+    for (const t of p.notTags ?? []) parts.push('notag=' + q(t))
+    for (const t of p.actors ?? []) parts.push('actor=' + q(t))
+    for (const t of p.makers ?? []) parts.push('maker=' + q(t))
+    if (p.watched) parts.push('watched=' + p.watched)
+    if (p.favorite) parts.push('favorite=1')
+    if (p.stars) parts.push('stars=' + p.stars)
     if (p.in) parts.push('in=' + q(p.in))
     if (p.limit) parts.push('limit=' + p.limit)
     return call<SearchResult>('GET', '/api/search?' + parts.join('&'))
   },
   tags: () => call<TagCount[]>('GET', '/api/tags'),
+  terms: () => call<TermLists>('GET', '/api/terms'),
+  setWork: (path: string, code: string) => call<{ work: Work | null; label?: string }>('PUT', '/api/work', { path, code }),
+  metadata: () => call<MetadataStatus>('GET', '/api/metadata'),
   setTags: (path: string, tags: string[]) => call<void>('PUT', '/api/tags', { path, tags }),
-  saveProgress: (path: string, positionMs: number, durationMs: number) =>
-    call<void>('PUT', '/api/progress', { path, positionMs: Math.round(positionMs), durationMs: Math.round(durationMs) }),
+  // at: when the place was reached (ms), for one sent late.
+  saveProgress: (path: string, positionMs: number, durationMs: number, at?: number) =>
+    call<void>('PUT', '/api/progress', { path, positionMs: Math.round(positionMs), durationMs: Math.round(durationMs), at }),
+  setWatched: (paths: string[], watched: boolean) => call<void>('PUT', '/api/watched', { paths, watched }),
+  setFavorite: (paths: string[], favorite: boolean) => call<void>('PUT', '/api/favorite', { paths, favorite }),
+  favorites: () => call<{ entries: Entry[] }>('GET', '/api/favorites'),
+  setRating: (path: string, stars: number) => call<void>('PUT', '/api/rating', { path, stars }),
+  history: () => call<{ entries: Entry[] }>('GET', '/api/history'),
+  clearHistory: () => call<void>('DELETE', '/api/history'),
+  playlists: () => call<PlaylistInfo[]>('GET', '/api/playlists'),
+  playlist: (id: number) => call<PlaylistInfo & { entries: Entry[] }>('GET', `/api/playlists/${id}`),
+  createPlaylist: (name: string) => call<PlaylistInfo>('POST', '/api/playlists', { name }),
+  // move puts a file right behind `after` ('' is the front).
+  setPlaylist: (id: number, p: { name?: string; remove?: string[]; move?: string; after?: string }) => call<void>('PUT', `/api/playlists/${id}`, p),
+  deletePlaylist: (id: number) => call<void>('DELETE', `/api/playlists/${id}`),
+  addToPlaylist: (id: number, paths: string[]) => call<void>('POST', `/api/playlists/${id}/items`, { paths }),
   continueWatching: (limit = 20) => call<ContinueItem[]>('GET', `/api/continue?limit=${limit}`),
   folder: (path: string) => call<FolderData>('GET', `/api/folder?path=${q(path)}`),
   // keyframe: the time a remux asked to start at t really starts at (stream copy starts on a keyframe).
@@ -162,6 +220,8 @@ export const api = {
     }
     return r.text()
   },
+  // ticket: a link that opens this one file for a while, for a player that can't sign in.
+  ticket: (id: number) => call<{ url: string }>('POST', `/api/ticket/${id}`),
   health: () => call<Health>('GET', '/api/health'),
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (p: Partial<UserSettings>) => call<UserSettings>('PUT', '/api/settings', p),

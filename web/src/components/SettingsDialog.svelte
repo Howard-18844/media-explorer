@@ -1,17 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, type Health, type UserSettings } from '../lib/api'
+  import { api, type Health, type MetadataStatus, type UserSettings } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
+  import { native } from '../lib/native'
+  import { player } from '../lib/player.svelte'
 
-  let { settings, hideOffline, onChange, onHideOffline, onClose }: {
+  let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
     hideOffline: boolean
     onChange: (p: Partial<UserSettings>) => void
     onHideOffline: (v: boolean) => void
     onClose: () => void
+    onLogout: () => void
   } = $props()
 
   let dlg: HTMLDialogElement
+  let meta = $state<MetadataStatus | null>(null)
   let health = $state<Health | null>(null)
   let healthErr = $state(false)
   const opener = document.activeElement as HTMLElement | null
@@ -20,6 +24,7 @@
     setOverlay(true)
     dlg.showModal()
     dlg.querySelector<HTMLElement>('input')?.focus()
+    api.metadata().then((m) => (meta = m), () => {})
     api.health().then((h) => (health = h)).catch(() => (healthErr = true))
     return () => { setOverlay(false); if (dlg.open) dlg.close() }
   })
@@ -68,12 +73,48 @@
       </div>
     </section>
 
+    {#if native}
+      <section>
+        <h3>MX Player</h3>
+        <label class="row">
+          <input type="checkbox" checked={player.useMx} disabled={!player.canMx} onchange={(e) => player.setUseMx(e.currentTarget.checked)} />
+          <span>Open videos in MX Player Pro</span>
+        </label>
+        <p class="muted">{player.canMx ? 'Starts where you stopped, and your place comes back here when you leave it.' : 'MX Player Pro is not installed on this phone.'}</p>
+      </section>
+      <section>
+        <h3>Server</h3>
+        <p class="row"><span>{location.host}</span><button class="signout" onclick={() => { dlg.close(); native?.changeServer() }}>Change address</button></p>
+      </section>
+    {/if}
+
+    <section>
+      <h3>Privacy</h3>
+      <label class="row">
+        <input type="checkbox" checked={player.privacy} onchange={(e) => player.setPrivacy(e.currentTarget.checked)} />
+        <span>Blur covers, and hide what plays in the notification</span>
+      </label>
+    </section>
+
     <section>
       <h3>Libraries</h3>
       <label class="row">
         <input type="checkbox" checked={hideOffline} onchange={(e) => onHideOffline(e.currentTarget.checked)} />
         <span>Hide offline items</span>
       </label>
+    </section>
+
+    <section>
+      <h3>Titles, tags and cast</h3>
+      {#if !meta}<p class="muted">Loading…</p>
+      {:else if !meta.on}<p class="muted">Looking them up is turned off on this server.</p>
+      {:else}
+        <p class="row"><span>Found</span><b>{meta.found}</b></p>
+        <p class="row"><span>No sure match</span><b>{meta.none}</b></p>
+        <p class="row"><span>Waiting</span><b>{meta.waiting}</b></p>
+        {#if meta.error}<p class="bad">Paused, trying again later: {meta.error}</p>{/if}
+        <p class="muted">ASMR by title or RJ code on DLsite, JAV by code on r18.dev{meta.proxy ? ', with a proxy ready when a site refuses' : ''}.</p>
+      {/if}
     </section>
 
     <section>
@@ -92,7 +133,7 @@
 
     <p class="muted about">media-explorer{health ? ' ' + health.version : ''}</p>
 
-    <div class="actions"><button class="primary" onclick={() => dlg.close()}>Close</button></div>
+    <div class="actions"><button class="signout" onclick={() => { dlg.close(); onLogout() }}>Sign out</button><button class="primary" onclick={() => dlg.close()}>Close</button></div>
   </div>
 </dialog>
 
@@ -115,6 +156,7 @@
   .bad { color: var(--danger); font-weight: 600; }
   .muted { color: var(--muted); margin: 6px 0; font-size: 13px; }
   .about { margin-top: 16px; }
-  .actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+  .signout { padding: 6px 14px; background: transparent; color: var(--muted); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+  .actions { display: flex; justify-content: space-between; margin-top: 8px; }
   .primary { padding: 6px 16px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: var(--radius-sm); font-weight: 600; }
 </style>

@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -27,6 +28,13 @@ type Config struct {
 	RescanInterval time.Duration
 	ShowHidden     bool
 	VolumeCheck    string // "mount" | "exists"
+	// Metadata turns looking up details of ASMR and JAV works on.
+	Metadata bool
+	// MetadataProxy is used for a site that refuses direct requests (nil: none).
+	MetadataProxy *url.URL
+	// ASMRFolders and JAVFolders are words (lower case) in the names of the
+	// folders that hold such works.
+	ASMRFolders, JAVFolders []string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -89,7 +97,45 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.VolumeCheck != "mount" && c.VolumeCheck != "exists" {
 		return Config{}, fmt.Errorf("ME_VOLUME_CHECK: must be \"mount\" or \"exists\", got %q", c.VolumeCheck)
 	}
+	if c.Metadata, err = strconv.ParseBool(get("ME_METADATA", "true")); err != nil {
+		return Config{}, fmt.Errorf("ME_METADATA: %w", err)
+	}
+	if c.MetadataProxy, err = parseProxy(get("ME_METADATA_PROXY", ""), get("ME_METADATA_PROXY_USER", ""), getenv("ME_METADATA_PROXY_PASSWORD")); err != nil {
+		return Config{}, err
+	}
+	c.ASMRFolders = words(get("ME_ASMR_FOLDERS", "asmr"))
+	c.JAVFolders = words(get("ME_JAV_FOLDERS", "jav"))
 	return c, nil
+}
+
+// parseProxy reads "host:port" (or a URL with scheme http, https or socks5).
+// The name and password are separate so that they need no escaping.
+func parseProxy(addr, user, password string) (*url.URL, error) {
+	if addr == "" {
+		return nil, nil
+	}
+	if !strings.Contains(addr, "://") {
+		addr = "http://" + addr
+	}
+	u, err := url.Parse(addr)
+	// The error is not passed on: it would repeat a password put in the address.
+	if err != nil || u.Host == "" || u.Port() == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") {
+		return nil, fmt.Errorf("ME_METADATA_PROXY: must look like host:port")
+	}
+	if user != "" {
+		u.User = url.UserPassword(user, password)
+	}
+	return u, nil
+}
+
+func words(s string) []string {
+	var out []string
+	for _, w := range strings.Split(strings.ToLower(s), ",") {
+		if w = strings.TrimSpace(w); w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 func parseRoots(s string) ([]Root, error) {

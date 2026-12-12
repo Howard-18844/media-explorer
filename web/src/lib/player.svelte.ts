@@ -3,11 +3,14 @@
 // playlist drive it through this store.
 import { tick } from 'svelte'
 import { api, type Entry, type PlayInfo } from './api'
-import { nextIndex, prevIndex } from './playlist'
-import { resumeAt, shouldSave, type Progress } from './progress'
+import { nextIndex, prevIndex, shuffled, type Repeat } from './playlist'
+import { countsAsWatched, resumeAt, shouldSave, type Progress } from './progress'
+import { native, onNative } from './native'
 import { clampSeek, displayTime, withStart } from './remux'
 import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
 import { endedEarly, readQuality, saveQuality, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
+
+const SLEEP_FADE_MS = 15_000 // the sleep timer turns the sound down over its last seconds
 
 let hevcCache: boolean | null = null
 function canHevc(): boolean {
@@ -57,7 +60,7 @@ class Player {
   }
   // The subtitle lines showing now.
   get subLines(): string[] {
-    return this.subId ? activeCues(this.cues, this.time).map((c) => c.text) : []
+    return this.subId ? activeCues(this.cues, this.time - this.subDelay).map((c) => c.text) : []
   }
   // Progress saved during this page session, by path (overrides what listings say).
   progress = $state<Record<string, Progress | null>>({})
@@ -88,6 +91,7 @@ class Player {
     }
   }
   private lastSaved = 0
+  private loadedPath = ''
   private loadSeq = 0
   // ready: the element is playing the current track at the right spot. Until then its events
   // belong to the previous track or to position 0 before the resume seek, so nothing is saved.
@@ -162,7 +166,13 @@ class Player {
         }
         this.time = this.duration
         this.save()
-        const n = nextIndex(this.index, this.queue.length)
+        if (this.sleepTrack) return this.setSleep(0)
+        if (this.repeat === 'one') {
+          this.seek(0, true)
+          el.play().catch(() => {})
+          return
+        }
+        const n = this.nextOne
         if (n >= 0) this.jump(n)
       }),
       on('error', () => {
@@ -186,6 +196,7 @@ class Player {
         if (el.getAttribute('src')) this.ready = true
         this.loading = false
         this.error = ''
+        this.applyBoost()
       }),
       on('waiting', () => (this.loading = true)),
     ]
@@ -242,15 +253,16 @@ class Player {
   }
   private setMetadata(e: Entry) {
     if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
-    const art = this.source.poster || (e.thumb ? e.thumb + '&v=512' : '')
+    const art = this.privacy ? '' : this.source.poster || (e.thumb ? e.thumb + '&v=512' : '')
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: e.name, artist: this.source.title,
+        title: this.privacy ? 'Media Explorer' : e.label ?? e.name, artist: this.privacy ? '' : this.source.title,
         artwork: art ? [{ src: new URL(art, location.href).href, sizes: '512x512' }] : [],
       })
     } catch { /* unsupported */ }
   }
   private syncPosition() {
+    this.tellNative()
     if (!('mediaSession' in navigator) || !(this.duration > 0)) return
     try {
       navigator.mediaSession.setPositionState({
@@ -271,6 +283,7 @@ class Player {
     if (!queue[index]) return
     this.save()
     this.queue = queue
+    this.order = this.shuffle ? shuffled(queue.length, index) : null
     this.source = source
     if (opts.openView !== false) this.viewOpen = true
     await this.load(index, opts.startMs)
@@ -282,10 +295,12 @@ class Player {
     await this.load(index, startMs)
   }
 
-  private async load(index: number, startMs?: number, opts: { force?: boolean; keepPaused?: boolean } = {}) {
+  private async load(index: number, startMs?: number, opts: { force?: boolean; keepPaused?: boolean; here?: boolean } = {}) {
     const seq = ++this.loadSeq
     this.forced = !!opts.force
     const e = this.queue[index]
+    if (this.loadedPath !== e.path) this.byHand = null
+    this.loadedPath = e.path
     // Stop the previous track first, so its events can't be saved as this one's position.
     this.ready = false
     this.clearMeta()
@@ -294,13 +309,21 @@ class Player {
       this.el.removeAttribute('src')
       this.el.load()
     }
+    this.paused = true // load() above drops the element's own pause event
     this.index = index
     this.info = null
-    this.error = ''
+    this.error = this.mxError = ''
     this.loading = true
     this.time = 0
     this.duration = (e.durationMs ?? 0) / 1000
     this.setMetadata(e)
+    if (this.useMx && e.kind === 'video' && !opts.force && !opts.here) {
+      this.loading = false
+      if (this.subsFor !== e.id) this.clearSubs() // the last file's; openMx asks for this one's
+      this.tellNative()
+      void this.openMx(startMs)
+      return
+    }
     if (this.subsFor !== e.id) this.loadSubs(e)
     const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
     let info: PlayInfo
@@ -310,6 +333,7 @@ class Player {
       if (seq !== this.loadSeq) return
       this.loading = false
       this.error = (err as Error).message || 'Could not start playback.'
+      this.tellNative()
       return
     }
     if (seq !== this.loadSeq) return
@@ -319,6 +343,7 @@ class Player {
     if (info.mode === 'unsupported') {
       this.loading = false
       this.error = info.reason || "This file can't be played in the browser."
+      this.tellNative()
       this.pauseEl()
       this.el?.removeAttribute('src')
       return
@@ -347,7 +372,7 @@ class Player {
       el.src = info.url
     }
     el.playbackRate = this.rate
-    if (opts.keepPaused) this.loading = false
+    if (opts.keepPaused || this.sleptAt === seq) this.loading = false
     else el.play().catch(() => (this.loading = false))
   }
 
@@ -355,8 +380,18 @@ class Player {
   private subsFor = -1
   private subSeq = 0
   private subAbort: AbortController | null = null
+  private clearSubs() {
+    this.subsFor = -1
+    this.subSeq++
+    this.subAbort?.abort()
+    this.subs = []
+    this.subId = null
+    this.cues = []
+    this.subError = ''
+  }
   private async loadSubs(e: Entry) {
     this.subsFor = e.id
+    this.subDelay = subDelays()[e.path] ?? 0
     const seq = ++this.subSeq
     this.subAbort?.abort()
     this.subs = []
@@ -476,17 +511,110 @@ class Player {
   }
 
   next() {
-    const n = nextIndex(this.index, this.queue.length)
+    const n = this.nextOne
     if (n >= 0) this.jump(n, 0)
   }
   prev() {
-    const p = prevIndex(this.index, this.queue.length, this.time)
+    const p = prevIndex(this.index, this.queue.length, this.time, this.order)
     if (p.index < 0) return
     if (p.restart) this.seek(0)
     else this.jump(p.index, 0)
   }
   get hasNext() {
-    return nextIndex(this.index, this.queue.length) >= 0
+    return this.nextOne >= 0
+  }
+  private get nextOne() {
+    return nextIndex(this.index, this.queue.length, this.order, this.repeat === 'all')
+  }
+
+  // ---- shuffle and repeat ----
+  shuffle = $state(readFlag('me.shuffle'))
+  repeat = $state<Repeat>(readRepeat())
+  private order = $state.raw<number[] | null>(null) // the shuffled order of the queue, null: as listed
+  setShuffle(on: boolean) {
+    this.shuffle = on
+    this.order = on && this.active ? shuffled(this.queue.length, this.index) : null
+    writePref('me.shuffle', on ? '1' : '0')
+  }
+  setRepeat(r: Repeat) {
+    this.repeat = r
+    writePref('me.repeat', r)
+  }
+
+  // ---- sleep timer ----
+  sleepLeft = $state(0) // ms until playback stops, 0: no timer
+  sleepTrack = $state(false) // stop after the current file
+  private sleepAt = 0
+  private sleptAt = -1
+  private sleepTimer: ReturnType<typeof setInterval> | undefined
+  // setSleep: stop after so many minutes, or after this file; 0 turns it off.
+  setSleep(what: number | 'track') {
+    clearInterval(this.sleepTimer)
+    if (this.el) this.el.volume = this.volume // a fade may have begun
+    this.sleepTrack = what === 'track'
+    this.sleepLeft = typeof what === 'number' ? what * 60_000 : 0
+    if (!this.sleepLeft) return
+    this.sleepAt = Date.now() + this.sleepLeft
+    this.sleepTimer = setInterval(() => {
+      this.sleepLeft = Math.max(0, this.sleepAt - Date.now())
+      if (!this.sleepLeft) {
+        this.pauseEl()
+        this.sleptAt = this.loadSeq // a file still loading stays quiet too
+        this.setSleep(0)
+      } else if (this.el && this.sleepLeft < SLEEP_FADE_MS) this.el.volume = this.volume * (this.sleepLeft / SLEEP_FADE_MS)
+    }, 1000)
+  }
+
+  // ---- subtitle timing ----
+  subDelay = $state(0) // seconds the subtitles or lyrics come later (negative: sooner); kept per file
+  setSubDelay(s: number) {
+    this.subDelay = Math.max(-60, Math.min(60, Math.round(s * 10) / 10))
+    const e = this.current
+    if (!e) return
+    const all = subDelays()
+    delete all[e.path]
+    if (this.subDelay) all[e.path] = this.subDelay
+    writePref('me.subDelays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-300))))
+  }
+
+  // ---- volume boost ----
+  boost = $state(1) // 1..3; not remembered, so nothing starts too loud
+  private audio: { ctx: AudioContext; gain: GainNode; el: HTMLVideoElement } | null = null
+  setBoost(v: number) {
+    this.boost = Math.max(1, Math.min(3, v))
+    this.applyBoost()
+  }
+  // The sound goes through Web Audio only once a boost was asked for: an element can't be taken back out.
+  private applyBoost() {
+    const el = this.el
+    if (!el || (this.boost === 1 && !this.audio)) return
+    try {
+      if (this.audio?.el !== el) {
+        if (this.boost === 1) return
+        void this.audio?.ctx.close()
+        const ctx = new AudioContext()
+        const gain = ctx.createGain()
+        const limit = ctx.createDynamicsCompressor() // keeps loud parts from crackling
+        limit.threshold.value = -6
+        limit.ratio.value = 12
+        ctx.createMediaElementSource(el).connect(gain).connect(limit).connect(ctx.destination)
+        this.audio = { ctx, gain, el }
+      }
+      this.audio.gain.gain.value = this.boost
+      if (this.audio.ctx.state === 'suspended') void this.audio.ctx.resume()
+    } catch {
+      this.boost = 1
+    }
+  }
+
+  // ---- privacy ----
+  // Covers are blurred (a class on the page) and the notification doesn't say what plays.
+  privacy = $state(readFlag('me.privacy'))
+  setPrivacy(on: boolean) {
+    this.privacy = on
+    writePref('me.privacy', on ? '1' : '0')
+    if (this.current) this.setMetadata(this.current)
+    this.tellNative()
   }
 
   setVolume(v: number) {
@@ -534,6 +662,7 @@ class Player {
     }
   }
   exitFullscreen() {
+    native?.fullscreen(false, false)
     this.fsSeq++
     this.hoverHold = false
     this.poke()
@@ -554,6 +683,7 @@ class Player {
   private lockLandscape() {
     const v = this.el
     if (!v || !matchMedia('(pointer: coarse)').matches || v.videoWidth <= v.videoHeight) return
+    if (native) { native.fullscreen(true, true); return }
     const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
     o?.lock?.('landscape').catch(() => {})
   }
@@ -563,6 +693,7 @@ class Player {
     if (real) this.pseudoFs = false
     const fs = real || this.pseudoFs
     if (fs !== this.fullscreen) this.hoverHold = false
+    if (!fs && this.fullscreen) native?.fullscreen(false, false) // left with Back: undo the turn and the dimming
     this.fullscreen = fs
     this.poke()
   }
@@ -574,7 +705,10 @@ class Player {
   hoverHold = $state(false)
   focusHold = $state(false)
   menuOpen = $state(false) // a bar menu is open
+  locked = $state(false) // touches do nothing but offer to unlock
+  lockAsked = $state(0) // counts presses of Back while locked
   get controlsHidden() {
+    if (this.fullscreen && this.locked) return true
     return this.fullscreen && !this.controlsShown && !this.paused && !this.loading && !this.error && !this.hoverHold && !this.focusHold && !this.menuOpen
   }
   private hideTimer: ReturnType<typeof setTimeout> | undefined
@@ -600,30 +734,144 @@ class Player {
   }
   stop() {
     this.exitFullscreen()
+    this.setSleep(0)
     this.save()
     this.loadSeq++
     this.pauseEl()
     this.viewOpen = false
     this.queue = []
     this.index = -1
-    this.subsFor = -1
-    this.subSeq++
-    this.subAbort?.abort()
-    this.subs = []
-    this.subId = null
-    this.cues = []
-    this.subError = ''
+    this.loadedPath = ''
+    this.clearSubs()
     this.info = null
-    this.error = ''
+    this.error = this.mxError = ''
     this.loading = false
     this.time = 0
     this.duration = 0
     this.paused = true
+    this.mxNote = ''
+    this.tellNative()
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = null
       setPlaybackState('none')
       try { navigator.mediaSession.setPositionState() } catch { /* unsupported */ }
     }
+  }
+
+  // ---- MX Player (only in the Android app) ----
+  canMx = !!native && safeHasMx()
+  // useMx: videos open in MX Player Pro at once instead of here.
+  useMx = $state(!!native && readFlag('me.useMx'))
+  mxNote = $state('') // shown on the stage while MX Player has the file
+  mxError = $state('') // why MX Player gave it back unplayed
+  setUseMx(on: boolean) {
+    this.useMx = on
+    try { localStorage.setItem('me.useMx', on ? '1' : '0') } catch { /* storage unavailable */ }
+  }
+  // openMx: hand the current file to MX Player at the spot we are at.
+  async openMx(startMs?: number) {
+    const e = this.current
+    if (!native || !e) return
+    this.mxError = ''
+    const pos = startMs ?? (this.ready ? this.time * 1000 : resumeAt(this.progressFor(e)))
+    this.pauseEl()
+    this.save()
+    try {
+      const tracks = this.subsFor === e.id ? this.subs : await api.subtitles(e.id).catch(() => [])
+      // Files next to the video go along in their own format; MX reads the ones inside it itself.
+      const files = tracks.filter((t) => /^f\d+$/.test(t.id))
+      const [video, ...subs] = await Promise.all([api.ticket(e.id), ...files.map((t) => api.ticket(Number(t.id.slice(1))))])
+      if (this.current?.path !== e.path) return
+      const wanted = this.subId ?? pickTrack(tracks, readPref('me.subLang'), false)?.id
+      this.mxNote = 'Playing in MX Player. Your place is saved here when you leave it.'
+      native.openMx(JSON.stringify({
+        path: e.path, url: video.url, title: e.label ?? e.name, positionMs: Math.round(pos), durationMs: Math.round(this.duration * 1000), kind: e.kind,
+        subs: files.map((t, i) => ({ url: subs[i].url, name: t.label, on: t.id === wanted })),
+      }))
+    } catch (err) {
+      this.mxNote = ''
+      this.mxError = (err as Error).message || 'Could not open MX Player.'
+    }
+  }
+  // playHere: after MX Player failed, play the file in the app's own player.
+  playHere() {
+    this.mxError = ''
+    if (this.info && this.info.mode !== 'unsupported') { if (this.paused) this.toggle() } else void this.load(this.index, undefined, { here: true })
+  }
+  // mxReturned: MX Player was closed. Its place is this file's place now.
+  private async mxReturned(r: { path: string; positionMs: number; durationMs: number; finished: boolean; error?: string }) {
+    this.mxNote = this.mxError = ''
+    if (r.error) {
+      if (this.current?.path === r.path) this.mxError = r.error
+      return
+    }
+    const known = this.current?.path === r.path ? this.duration * 1000 : 0
+    const dur = r.durationMs || known
+    if (!(dur > 0)) return
+    const p = { positionMs: r.finished ? dur : r.positionMs, durationMs: dur }
+    this.progress = { ...this.progress, [r.path]: p }
+    if (this.current?.path === r.path) {
+      this.time = p.positionMs / 1000
+      if (this.info && this.info.mode !== 'unsupported' && !r.finished) this.seek(this.time)
+      else if (this.useMx) this.viewOpen = false // it was never open here
+    }
+    if (countsAsWatched(p.positionMs, p.durationMs)) {
+      this.patchAll((x) => (x.path === r.path ? { ...x, watched: true } : x))
+      this.onWatched?.(r.path)
+    }
+    await sendProgress(r.path, p)
+  }
+  // Notification buttons and MX results. Called once the user is signed in.
+  startNative(): () => void {
+    void flushProgress()
+    return onNative((e) => {
+      if (e.type === 'mx') void this.mxReturned(e)
+      else if (e.action === 'play' ? this.paused : e.action === 'pause' && !this.paused) this.toggle()
+      else if (e.action === 'next') this.next()
+      else if (e.action === 'prev') this.prev()
+      else if (e.action === 'stop') this.stop()
+      else if (e.action === 'seek' && e.positionMs !== undefined) this.seek(e.positionMs / 1000)
+    })
+  }
+  // tellNative: the app shows this in the notification and on the lock screen.
+  private tellNative() {
+    if (!native) return
+    const e = this.current
+    const art = this.privacy ? '' : this.source.poster || e?.thumb || ''
+    // null ends the app's playback service, so it is only sent when nothing is open any more.
+    native.nowPlaying(JSON.stringify(e ? {
+      title: this.privacy ? 'Media Explorer' : e.label ?? e.name, artist: this.privacy ? '' : this.source.title, art: art && !/[?&]v=/.test(art) ? art + '&v=512' : art, playing: !this.paused,
+      positionMs: Math.round(this.time * 1000), durationMs: Math.round(this.duration * 1000), rate: this.rate, video: this.isVideo,
+    } : null))
+  }
+
+  // onWatched: a file was just played to its end (the server marks it from the saved position).
+  onWatched: ((path: string) => void) | null = null
+  // What the user decided by hand about the file now loaded; it wins over what playing would do.
+  // 'on': no position is kept for it any more. 'off': its last stretch doesn't mark it again.
+  private byHand: 'on' | 'off' | null = null
+  // patchAll: keep the queue's copies in step with a change made elsewhere.
+  patchAll(change: (e: Entry) => Entry) {
+    this.queue = this.queue.map(change)
+  }
+  // markedByHand: the user marked these files or folders as watched or not. Returns an undo, for when
+  // the server did not take it.
+  markedByHand(paths: string[], on: boolean): () => void {
+    const before = { progress: this.progress, byHand: this.byHand, path: this.loadedPath }
+    const undo = () => {
+      this.progress = { ...before.progress, ...Object.fromEntries(Object.entries(this.progress).filter(([, v]) => v !== null)) }
+      if (this.loadedPath === before.path) this.byHand = before.byHand
+    }
+    const hit = (p: string) => paths.some((x) => p === x || p.startsWith(x + '/'))
+    const cur = this.current
+    if (cur && hit(cur.path)) this.byHand = on ? 'on' : 'off'
+    if (!on) return undo
+    // Marking as watched drops the saved positions.
+    const next: Record<string, Progress | null> = {}
+    for (const [k, v] of Object.entries(this.progress)) next[k] = hit(k) ? null : v
+    for (const p of paths) next[p] = null
+    this.progress = next
+    return undo
   }
 
   // save: store the position of the current track (the server clears it when finished).
@@ -632,7 +880,13 @@ class Player {
     if (!e || !this.ready || !this.info || this.info.mode === 'unsupported' || !(this.duration > 0)) return
     this.lastSaved = Date.now()
     const p = { positionMs: this.time * 1000, durationMs: this.duration * 1000 }
+    if (this.byHand === 'on' || (this.byHand === 'off' && countsAsWatched(p.positionMs, p.durationMs))) return
     this.progress = { ...this.progress, [e.path]: p }
+    if (!e.watched && countsAsWatched(p.positionMs, p.durationMs)) {
+      this.patchAll((x) => (x.path === e.path ? { ...x, watched: true } : x))
+      this.onWatched?.(e.path)
+    }
+    dropPending(e.path) // this is newer
     api.saveProgress(e.path, p.positionMs, p.durationMs).catch(() => {})
   }
 }
@@ -645,11 +899,65 @@ function readNum(key: string, def: number): number {
   return def
 }
 
+function readRepeat(): Repeat {
+  const v = readPref('me.repeat')
+  return v === 'all' || v === 'one' ? v : 'off'
+}
+function subDelays(): Record<string, number> {
+  try { return JSON.parse(readPref('me.subDelays') ?? '{}') as Record<string, number> } catch { return {} }
+}
 function readFlag(key: string): boolean {
   try { return localStorage.getItem(key) === '1' } catch { return false }
 }
 function setPlaybackState(s: MediaSessionPlaybackState) {
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = s
+}
+
+function safeHasMx(): boolean {
+  try { return !!native?.hasMx() } catch { return false }
+}
+
+// Places MX Player reported are kept until the server has them: the phone may just have come back
+// from a spot without network.
+const PENDING = 'me.pendingProgress'
+type Pending = Progress & { at: number }
+function pending(): Record<string, Pending> {
+  try { return JSON.parse(localStorage.getItem(PENDING) ?? '{}') as Record<string, Pending> } catch { return {} }
+}
+function setPending(p: Record<string, Pending>) {
+  try { localStorage.setItem(PENDING, JSON.stringify(p)) } catch { /* storage unavailable */ }
+}
+function dropPending(path: string) {
+  const p = pending()
+  if (!(path in p)) return
+  delete p[path]
+  setPending(p)
+}
+async function sendProgress(path: string, p: Progress) {
+  setPending({ ...pending(), [path]: { ...p, at: Date.now() } })
+  await flushProgress()
+}
+let retry: ReturnType<typeof setTimeout> | undefined
+async function flushProgress() {
+  clearTimeout(retry)
+  for (const [path, p] of Object.entries(pending())) {
+    try {
+      // The server keeps what it has when that is newer (watched on elsewhere meanwhile).
+      await api.saveProgress(path, p.positionMs, p.durationMs, p.at)
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      // 4xx: the file has gone (or the sign-in has; then it waits for the next start).
+      if (status === undefined || status >= 500 || status === 401) {
+        if (status !== 401) retry = setTimeout(() => void flushProgress(), 15_000)
+        return
+      }
+    }
+    const left = pending()
+    if (left[path]?.positionMs === p.positionMs) {
+      delete left[path]
+      setPending(left)
+    }
+  }
 }
 
 export const player = new Player()

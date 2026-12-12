@@ -51,6 +51,7 @@ func contentType(name string) string {
 // behind the auth middleware.
 func (s *server) registerMedia(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/file/{id}", s.file)
+	mux.HandleFunc("POST /api/ticket/{id}", s.postTicket)
 	mux.HandleFunc("GET /api/thumb/{id}", s.thumb)
 	mux.HandleFunc("GET /api/art/{id}", s.art)
 	mux.HandleFunc("GET /api/sprite/{id}", s.sprite)
@@ -65,6 +66,11 @@ func (s *server) rowByID(w http.ResponseWriter, r *http.Request) (index.FileRow,
 		writeErr(w, http.StatusBadRequest, "invalid id")
 		return index.FileRow{}, false
 	}
+	return s.rowOf(w, id)
+}
+
+// rowOf loads row id, writing the error response itself on failure.
+func (s *server) rowOf(w http.ResponseWriter, id int64) (index.FileRow, bool) {
 	row, err := s.Store.Get(id)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeErr(w, http.StatusNotFound, "not found")
@@ -78,7 +84,17 @@ func (s *server) rowByID(w http.ResponseWriter, r *http.Request) (index.FileRow,
 }
 
 func (s *server) file(w http.ResponseWriter, r *http.Request) {
-	row, ok := s.rowByID(w, r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	s.serveFile(w, r, id)
+}
+
+// serveFile sends the original file id, in full or the range asked for.
+func (s *server) serveFile(w http.ResponseWriter, r *http.Request, id int64) {
+	row, ok := s.rowOf(w, id)
 	if !ok {
 		return
 	}
@@ -176,7 +192,7 @@ func (s *server) serveVariant(w http.ResponseWriter, r *http.Request, f index.Fi
 				key := thumbs.Key(f.Root, f.Rel, f.Size, f.MTime)
 				h := w.Header()
 				h.Set("Content-Type", "image/webp")
-				h.Set("ETag", `"`+key+"_"+string(v)+`"`)
+				h.Set("ETag", `"`+strings.TrimSuffix(filepath.Base(s.Gen.Path(f, v)), ".webp")+`"`)
 				if k := r.URL.Query().Get("k"); k != "" && k == key[:8] {
 					h.Set("Cache-Control", immutableCache)
 				} else {
@@ -203,6 +219,20 @@ func (s *server) serveVariant(w http.ResponseWriter, r *http.Request, f index.Fi
 		if err := s.enqueueVariant(f, v); err != nil {
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
+		}
+	}
+	// Until it is made, a video keeps the picture it had. Never cached for
+	// good: the URL is already the new picture's.
+	if old := s.Gen.Earlier(f, v); old != "" {
+		if file, err := os.Open(old); err == nil {
+			defer file.Close()
+			if st, err := file.Stat(); err == nil {
+				w.Header().Set("Content-Type", "image/webp")
+				w.Header().Set("ETag", `"`+strings.TrimSuffix(filepath.Base(old), ".webp")+`"`)
+				w.Header().Set("Cache-Control", "no-cache")
+				http.ServeContent(w, r, "", st.ModTime(), file)
+				return
+			}
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")

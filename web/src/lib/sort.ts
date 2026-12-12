@@ -42,7 +42,7 @@ export function sortEntries(e: Entry[], by: SortBy, order: 'asc' | 'desc', dirsF
       if (ta === undefined && tb !== undefined) return 1
       if (ta !== undefined && tb === undefined) return -1
       if (ta !== undefined && tb !== undefined) r = collator.compare(ta, tb)
-      if (r === 0) r = collator.compare(a.name, b.name)
+      if (r === 0) r = collator.compare(a.label ?? a.name, b.label ?? b.name)
       return r * dir
     }
     if (by === 'count' || by === 'added' || by === 'duration' || by === 'resolution') {
@@ -51,13 +51,13 @@ export function sortEntries(e: Entry[], by: SortBy, order: 'asc' | 'desc', dirsF
       if (ka === undefined && kb !== undefined) return 1
       if (ka !== undefined && kb === undefined) return -1
       if (ka !== undefined && kb !== undefined) r = ka - kb
-      if (r === 0) r = collator.compare(a.name, b.name)
+      if (r === 0) r = collator.compare(a.label ?? a.name, b.label ?? b.name)
       return r * dir
     }
     if (by === 'size') r = a.size - b.size
     else if (by === 'mtime') r = a.mtime - b.mtime
     else if (by === 'kind') r = collator.compare(a.kind, b.kind)
-    if (r === 0) r = collator.compare(a.name, b.name)
+    if (r === 0) r = collator.compare(a.label ?? a.name, b.label ?? b.name)
     return r * dir
   }
   if (!dirsFirst) return [...e].sort(cmp)

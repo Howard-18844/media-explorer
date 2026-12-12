@@ -4,12 +4,13 @@
   import Tree from './Tree.svelte'
   // volume: the latest "volume" event (seq bumps per event); a list whose parent is that
   // volume's root refetches, so drives coming and going show at once.
-  let { parent = '', current, onGo, onOffline, volume = null }: {
+  let { parent = '', current, onGo, onOffline, volume = null, hideOffline = false }: {
     parent?: string
     current: string
     onGo: (p: string) => void
     onOffline: (label: string) => void
     volume?: { root: string; seq: number } | null
+    hideOffline?: boolean // leave out drives that are not connected
   } = $props()
   let nodes = $state<TreeNode[]>([])
   let open = $state<Record<string, boolean>>({})
@@ -45,7 +46,7 @@
 </script>
 
 <ul role={parent ? 'group' : 'tree'}>
-  {#each nodes as n (n.path)}
+  {#each nodes.filter((n) => !(hideOffline && offline(n))) as n (n.path)}
     <li role="treeitem" aria-selected={current === n.path} aria-expanded={n.hasChildren ? !!open[n.path] : undefined}>
       <div class="row" class:sel={current === n.path}>
         {#if n.hasChildren}
@@ -56,7 +57,7 @@
         <button class="name" class:offline={offline(n)} title={offline(n) ? 'Drive offline' : undefined}
           onclick={() => (offline(n) ? onOffline(n.name) : onGo(n.path))}>{n.drive ? '💾 ' : ''}{n.name}</button>
       </div>
-      {#if open[n.path]}<Tree parent={n.path} {current} {onGo} {onOffline} {volume} />{/if}
+      {#if open[n.path]}<Tree parent={n.path} {current} {onGo} {onOffline} {volume} {hideOffline} />{/if}
     </li>
   {/each}
   {#if failed}<li class="err">{failed}</li>{/if}

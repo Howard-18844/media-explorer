@@ -14,8 +14,8 @@ export function defaultSort(t: LibraryType): { sort: 'name' | 'mtime'; order: 'a
   return t === 'photos' ? { sort: 'mtime', order: 'desc' } : { sort: 'name', order: 'asc' }
 }
 
-export function visibleEntries(entries: Entry[], hideOffline: boolean): Entry[] {
-  return hideOffline ? entries.filter((e) => !e.offline) : entries
+export function visibleEntries(entries: Entry[], hideOffline: boolean, hideWatched = false): Entry[] {
+  return hideOffline || hideWatched ? entries.filter((e) => !(hideOffline && e.offline) && !(hideWatched && e.watched)) : entries
 }
 
 // affectsLibrary: eventPath ("<root>/<rel>") lies in the subtree of any folder of lib.

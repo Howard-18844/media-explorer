@@ -64,6 +64,9 @@ type folderResponse struct {
 	CoverVideo string  `json:"coverVideo,omitempty"`
 	Poster     string  `json:"poster,omitempty"`
 	Tracks     []Entry `json:"tracks"`
+	Folders    []Entry `json:"folders"` // subfolders
+	// Work is the details of this folder or of the work it is part of.
+	Work *WorkInfo `json:"work,omitempty"`
 }
 
 var (
@@ -130,7 +133,12 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	var tracks []index.FileRow
+	var tracks, folders []index.FileRow
+	for _, c := range children {
+		if c.IsDir && !strings.HasPrefix(c.Name, ".") {
+			folders = append(folders, c)
+		}
+	}
 	if isItem {
 		main := map[int64]bool{}
 		for _, id := range it.Main {
@@ -143,32 +151,65 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		for _, c := range children {
-			if isPlayable(c) && !strings.HasPrefix(c.Name, ".") {
+			// cover.mp4 is the folder's art, not something to play.
+			if isPlayable(c) && !strings.HasPrefix(c.Name, ".") && !media.IsCover(c.Name) {
 				tracks = append(tracks, c)
 			}
 		}
 	}
-	self, err := buildEntries(s.Deps, uid, []index.FileRow{row}, sortSpec{Key: "name"})
+	// One call for the folder, its tracks and its subfolders: they share the
+	// tags, marks and progress it loads.
+	rows := append(append([]index.FileRow{row}, tracks...), folders...)
+	all, err := buildEntries(s.Deps, uid, rows, sortSpec{Key: "name"})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	trackEntries, err := buildEntries(s.Deps, uid, tracks, sortSpec{Key: "name"})
-	if err != nil {
+	var self Entry
+	trackEntries, folderEntries := []Entry{}, []Entry{}
+	for _, e := range all {
+		switch {
+		case e.ID == row.ID:
+			self = e
+		case e.Kind == string(media.KindDir):
+			folderEntries = append(folderEntries, e)
+		default:
+			trackEntries = append(trackEntries, e)
+		}
+	}
+	coverVid := it.CoverVideo
+	if coverVid == 0 {
+		// A subfolder of audio uses the clip of the folder above, like its picture.
+		if coverVid, err = s.coverVideoNear(root.Name, row.Rel); err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
+	out := folderResponse{Entry: self, Title: row.Name, Tracks: trackEntries, Folders: folderEntries}
+	if out.Entry.Label != "" {
+		out.Title = out.Entry.Label
+	}
+	if out.Work, err = s.workNear(root.Name, row.Rel); err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	out := folderResponse{Entry: self[0], Title: row.Name, Tracks: trackEntries}
 	if b, ok := backdropOf(children); ok {
 		out.Backdrop = "/api/file/" + strconv.FormatInt(b.ID, 10)
-	} else if isItem && it.CoverVideo != 0 {
-		out.BackdropVideo = "/api/file/" + strconv.FormatInt(it.CoverVideo, 10)
+	} else if coverVid != 0 {
+		out.BackdropVideo = "/api/file/" + strconv.FormatInt(coverVid, 10)
 	}
-	if isItem && it.CoverVideo != 0 {
-		out.CoverVideo = "/api/file/" + strconv.FormatInt(it.CoverVideo, 10)
+	if coverVid != 0 {
+		out.CoverVideo = "/api/file/" + strconv.FormatInt(coverVid, 10)
 	}
 	if out.Entry.Item != nil {
 		out.Poster = out.Entry.Item.Tile
+	}
+	if out.Poster == "" {
+		out.Poster = out.Entry.Cover
+	}
+	// No cover anywhere: the first track's own picture (a frame or embedded art).
+	for i := 0; i < len(trackEntries) && out.Poster == ""; i++ {
+		out.Poster = trackEntries[i].Thumb
 	}
 	writeJSON(w, http.StatusOK, out)
 }

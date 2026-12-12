@@ -4,6 +4,7 @@
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import BarMenu from './BarMenu.svelte'
+  import PlayerMore from './PlayerMore.svelte'
   import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
 
   // A finger, mouse or keyboard focus on the bar keeps it up in fullscreen.
@@ -44,7 +45,7 @@
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
       </button>
       <span class="txt">
-        <span class="name" title={cur!.name}>{cur!.name}</span>
+        <span class="name" title={cur!.name}>{cur!.label ?? cur!.name}</span>
         <span class="sub" title={player.source.folder}>{player.source.title}</span>
       </span>
     {/if}
@@ -109,6 +110,7 @@
       onclick={() => player.setBackground(!player.background)}>
       <svg viewBox="0 0 16 16"><path d="M3 10V8a5 5 0 0110 0v2M3 10h2v4H4a1 1 0 01-1-1zM13 10h-2v4h1a1 1 0 001-1z" /></svg>
     </button>
+    <PlayerMore rates={RATES} />
     <button class="iconbtn" aria-label={player.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen (F)" disabled={idle}
       onclick={() => player.toggleFullscreen()}>
       <svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
@@ -124,8 +126,8 @@
     /* The right group takes the width it needs (auto), so it can never slide under the middle controls. */
     flex: none; height: var(--bar-h); display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 2fr) auto;
     align-items: center; gap: 16px; padding: 0 16px; background: var(--surface); border-top: 1px solid var(--border);
-    padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right));
-    padding-bottom: env(safe-area-inset-bottom); box-sizing: content-box;
+    padding-left: max(16px, var(--safe-left)); padding-right: max(16px, var(--safe-right));
+    padding-bottom: var(--safe-bottom); box-sizing: content-box;
   }
   .now { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .th { flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--surface-3); display: grid; place-items: center; color: var(--muted); }
@@ -181,7 +183,7 @@
     .bar.idle { display: none; }
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
     .mid { grid-column: 1 / -1; grid-row: 2; }
-    .bar { height: auto; padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+    .bar { height: auto; padding: 6px max(10px, var(--safe-right)) max(6px, var(--safe-bottom)) max(10px, var(--safe-left)); }
     .buttons .iconbtn[aria-label$='seconds'] { display: none; }
     .right :global(.subs) { max-width: 92px; }
     .right .iconbtn[aria-label='Stop and close'] { display: inline-grid; }

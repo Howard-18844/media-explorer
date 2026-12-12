@@ -13,6 +13,7 @@ import (
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
 )
@@ -43,6 +44,20 @@ type Entry struct {
 	Count      *int      `json:"count,omitempty"` // folders only: direct children
 	Tags       []string  `json:"tags,omitempty"`
 	Progress   *Progress `json:"progress,omitempty"` // audio/video the user has started
+	// Cover is the picture of a plain folder: its own cover, or the nearest one
+	// above a folder of audio. Like Thumb it needs a size.
+	Cover string `json:"cover,omitempty"`
+	// Watched: the user finished this file, or every media file in this folder.
+	// The counts are set on folders with at least one watched file.
+	Watched      bool `json:"watched,omitempty"`
+	WatchedCount int  `json:"watchedCount,omitempty"`
+	MediaCount   int  `json:"mediaCount,omitempty"`
+	Favorite     bool `json:"favorite,omitempty"`
+	Stars        int  `json:"stars,omitempty"` // the user's rating, 1 to 5
+	// Work is what was looked up about this file or folder; Label is the name
+	// to show when its own is only a code.
+	Work  *WorkInfo `json:"work,omitempty"`
+	Label string    `json:"label,omitempty"`
 }
 
 // Progress is where the user stopped in an audio or video file.
@@ -111,6 +126,10 @@ type listing struct {
 	count map[int64]int       // folder id -> direct children
 	tags  map[string][]string // pathKey -> tag names, A to Z
 	prog  map[string]Progress // pathKey -> this user's progress
+	marks markSet
+	works map[string]*WorkInfo    // pathKey -> looked-up details
+	total map[int64]int           // folder id -> media files below (only where some are watched)
+	cover map[int64]index.FileRow // row id -> cover picture (see coversFor)
 }
 
 // pathKey keys tags and progress, which are stored by (root, rel).
@@ -269,7 +288,7 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 	}
 	res := make([]part, len(parts))
 	l := &listing{}
-	var tagErr, progErr error
+	var tagErr, progErr, markErr, workErr error
 	var wg sync.WaitGroup
 	for i, p := range parts {
 		wg.Go(func() {
@@ -281,7 +300,15 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 	}
 	wg.Go(func() { l.tags, tagErr = d.allTags() })
 	wg.Go(func() { l.prog, progErr = d.userProgress(uid) })
+	wg.Go(func() { l.marks, markErr = d.userMarks(uid) })
+	wg.Go(func() { l.works, workErr = d.works(pairsOf(rows), len(rows) <= termsMax) })
 	wg.Wait()
+	if workErr != nil {
+		return nil, workErr
+	}
+	if markErr != nil {
+		return nil, markErr
+	}
 	if tagErr != nil {
 		return nil, tagErr
 	}
@@ -299,11 +326,14 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 			maps.Copy(l.count, p.count)
 		}
 	}
-	var plain []int64
+	var plain, started []int64
 	for i := range rows {
 		f := &rows[i]
 		if !f.IsDir {
 			continue
+		}
+		if l.marks.below[pathKey(f.Root, f.Rel)] > 0 {
+			started = append(started, f.ID)
 		}
 		it, ok := l.items[f.ID]
 		if !ok {
@@ -317,7 +347,13 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 		}
 	}
 	var err error
-	l.mos, err = d.mosaics(plain)
+	if l.mos, err = d.mosaics(plain); err != nil {
+		return nil, err
+	}
+	if l.total, err = d.mediaTotals(started); err != nil {
+		return nil, err
+	}
+	l.cover, err = d.coversFor(rows, l)
 	return l, err
 }
 
@@ -459,6 +495,10 @@ func thumbURL(f index.FileRow, art bool, v string) string {
 		b = append(b, "&v="...)
 		b = append(b, v...)
 	}
+	if r := thumbs.FrameRev(f); r != "" {
+		b = append(b, "&r="...)
+		b = append(b, r...)
+	}
 	return string(b)
 }
 
@@ -525,6 +565,10 @@ func buildEntries(d Deps, uid int64, rows []index.FileRow, ord sortSpec) ([]Entr
 			}
 		} else if !f.IsDir && (f.Kind == media.KindImage || f.Kind == media.KindVideo) && f.Broken == "" {
 			cands = append(cands, failCand{f, thumbs.V256})
+		} else if c, ok := l.cover[f.ID]; ok {
+			cands = append(cands, failCand{c, thumbs.V256})
+		} else if f.Kind == media.KindAudio && f.HasEmbeddedArt && f.Broken == "" {
+			cands = append(cands, failCand{f, thumbs.Art256})
 		}
 	}
 	failed := d.failedSet(cands)
@@ -552,9 +596,19 @@ func buildEntries(d Deps, uid int64, rows []index.FileRow, ord sortSpec) ([]Entr
 		}
 		k := pathKey(f.Root, f.Rel)
 		e.Tags = l.tags[k]
+		e.Favorite = l.marks.fav[k]
+		e.Stars = l.marks.stars[k]
+		e.Watched = l.marks.watched[k]
+		if w := l.works[k]; w != nil {
+			e.Work, e.Label = w, metadata.Display(f.Name, f.IsDir, w.Code, w.Title)
+		}
 		if f.IsDir {
 			n := l.count[f.ID]
 			e.Count = &n
+			if t := l.total[f.ID]; t > 0 {
+				e.WatchedCount, e.MediaCount = l.marks.below[k], t
+				e.Watched = e.WatchedCount >= t
+			}
 		} else if p, ok := l.prog[k]; ok && (f.Kind == media.KindAudio || f.Kind == media.KindVideo) {
 			e.Progress = &p
 		}
@@ -569,11 +623,29 @@ func buildEntries(d Deps, uid int64, rows []index.FileRow, ord sortSpec) ([]Entr
 			} else if ids := l.mos[f.ID]; len(ids) > 0 {
 				e.Mosaic = ids
 			}
+			if c, ok := l.cover[f.ID]; ok && usable(c, false, failed) {
+				e.Cover = thumbURL(c, false, "")
+				if q != nil {
+					q(c, thumbs.V256)
+				}
+			}
 		case f.Kind == media.KindImage || f.Kind == media.KindVideo:
 			if usable(f, false, failed) {
 				e.Thumb = thumbURL(f, false, "")
 				if q != nil {
 					q(f, thumbs.V256)
+				}
+			}
+		case f.Kind == media.KindAudio && f.Broken == "":
+			if f.HasEmbeddedArt && usable(f, true, failed) {
+				e.Thumb = thumbURL(f, true, "")
+				if q != nil {
+					q(f, thumbs.Art256)
+				}
+			} else if c, ok := l.cover[f.ID]; ok && usable(c, false, failed) {
+				e.Thumb = thumbURL(c, false, "")
+				if q != nil {
+					q(c, thumbs.V256)
 				}
 			}
 		}

@@ -69,15 +69,23 @@ export function childToward(cur: string, from: string): string | null {
   return cur + '/' + from.slice(cur.length + 1).split('/')[0]
 }
 
-// Locations: a folder path, 'lib:<id>' (a library), 'home', or 'item:<folder path>' (a folder page).
+// Locations: a folder path, 'lib:<id>' (a library), home, favourites, or 'item:<folder path>' (a folder page).
 export const HOME = ':home' // a colon never starts a root name
 export const isHome = (loc: string) => loc === HOME
+export const FAVORITES = ':fav'
+export const isFavorites = (loc: string) => loc === FAVORITES
+// Lists in their own order: every playlist, the play history, or ':pl/<id>', one playlist.
+export const PLAYLISTS = ':pls'
+export const HISTORY = ':hist'
+export const playlistLoc = (id: number) => ':pl/' + id
+export const playlistId = (loc: string): number | null => (/^:pl\/\d+$/.test(loc) ? Number(loc.slice(4)) : null)
+export const isListPage = (loc: string) => loc === PLAYLISTS || loc === HISTORY || playlistId(loc) !== null
 export const isItemPage = (loc: string) => loc.startsWith('item:')
 export const itemLoc = (path: string) => 'item:' + path
 // folderOf: the folder path a location shows ('' for home and libraries).
 export function folderOf(loc: string): string {
   if (isItemPage(loc)) return loc.slice(5)
-  if (isHome(loc) || isLibrary(loc)) return ''
+  if (isHome(loc) || isFavorites(loc) || isListPage(loc) || isLibrary(loc)) return ''
   return loc
 }
 
@@ -90,7 +98,8 @@ export function libraryId(loc: string): number | null {
 }
 
 export function parentOf(path: string): string | null {
-  if (isLibrary(path) || isHome(path)) return null
+  if (playlistId(path) !== null) return PLAYLISTS
+  if (isLibrary(path) || isHome(path) || isFavorites(path) || isListPage(path)) return null
   if (isItemPage(path)) path = path.slice(5)
   const k = path.lastIndexOf('/')
   return k < 0 ? null : path.slice(0, k)
@@ -101,7 +110,7 @@ export function parentOf(path: string): string | null {
 // alters that subfolder's item tile, or a scan of the child rewrote its own entry).
 export function affectsListing(eventPath: unknown, current: string): boolean {
   if (isItemPage(current)) current = current.slice(5)
-  if (typeof eventPath !== 'string' || !current || isHome(current)) return false
+  if (typeof eventPath !== 'string' || !current || isHome(current) || isListPage(current)) return false
   return eventPath === current || parentOf(eventPath) === current
 }
 
@@ -109,6 +118,10 @@ export function toHash(path: string): string {
   const id = libraryId(path)
   if (id !== null) return '#/l/' + id
   if (isHome(path)) return '#/home'
+  if (isFavorites(path)) return '#/favorites'
+  if (path === PLAYLISTS) return '#/playlists'
+  if (path === HISTORY) return '#/history'
+  if (playlistId(path) !== null) return '#/playlist/' + playlistId(path)
   if (isItemPage(path)) return '#/i/' + enc(path.slice(5))
   return '#/b/' + enc(path)
 }
@@ -118,6 +131,11 @@ export function fromHash(hash: string): string {
   const m = /^#\/l\/(\d+)$/.exec(hash)
   if (m) return 'lib:' + m[1]
   if (hash === '#/home') return HOME
+  if (hash === '#/favorites') return FAVORITES
+  if (hash === '#/playlists') return PLAYLISTS
+  if (hash === '#/history') return HISTORY
+  const pl = /^#\/playlist\/(\d+)$/.exec(hash)
+  if (pl) return playlistLoc(Number(pl[1]))
   const item = hash.startsWith('#/i/')
   const pre = item ? '#/i/' : '#/b/'
   if (!hash.startsWith(pre)) return ''

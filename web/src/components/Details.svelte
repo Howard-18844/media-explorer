@@ -67,7 +67,9 @@
   {/snippet}
   {#snippet cell({ entry: e })}
     <div class="row" class:offline={e.offline} style="grid-template-columns:{COLS}">
-      <span class="name" title={e.name}><KindIcon kind={e.kind} size={16} /><span class="t">{e.name}</span></span>
+      <span class="name" title={e.name}><KindIcon kind={e.kind} size={16} /><span class="t">{e.label ?? e.name}</span>
+        {#if e.favorite}<span class="fav" role="img" aria-label="Favourite">♥</span>{/if}
+        {#if e.watched}<span class="seen" role="img" aria-label="Watched">✓</span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}</span>
       <span class="t">{type(e)}</span>
       <span class="t right">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>
       <span class="t">{new Date(e.mtime).toLocaleString()}</span>
@@ -87,5 +89,8 @@
   .right { text-align: right; justify-self: end; }
   .arrow { margin-left: 4px; font-size: 9px; }
   .name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .fav { color: var(--danger); }
+  .seen { color: var(--ok); font-weight: 700; }
+  .part { color: var(--muted); font-size: 11px; }
   .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 </style>

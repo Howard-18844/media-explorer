@@ -11,16 +11,20 @@
   import { createHover } from '../lib/hover'
   import { clear, click, remap, selectAll, type Sel } from '../lib/selection'
   import { isLibrary } from '../lib/nav'
+  import { actions, canQueue } from '../lib/actions.svelte'
   import { SORT_LABELS, sortEntries, type SortBy } from '../lib/sort'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import Tile from './Tile.svelte'
+  import ViewSwitch from './ViewSwitch.svelte'
+  import type { OnMark } from './MarkButtons.svelte'
   import { keysBlocked } from '../lib/overlay'
 
   let {
     path, entries, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = 'This folder is empty',
     onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags,
+    onMark, toggles = [], onTracks = null,
   }: {
     path: string
     entries: Entry[]
@@ -45,6 +49,9 @@
     onOffline: (e: Entry) => void
     onOpenLocation: (e: Entry) => void
     onTags: (e: Entry) => void
+    onMark: OnMark
+    toggles?: { label: string; on: boolean; title: string; onToggle: () => void }[] // filters beside the sort box
+    onTracks?: (() => void) | null // set when this folder also has a tracks page
   } = $props()
 
   const inLibrary = $derived(isLibrary(path) || flat)
@@ -185,6 +192,13 @@
     else onPreview(e)
   }
 
+  // The menu acts on the whole selection when it was opened on a selected entry.
+  function marked(): Entry[] {
+    const picked = [...sel.selected].map((i) => sorted[i]).filter(Boolean)
+    return picked.some((e) => e.path === menu!.entry.path) ? picked : [menu!.entry]
+  }
+  const watchable = (e: Entry) => e.kind === 'dir' || e.kind === 'video' || e.kind === 'audio'
+
   let menu = $state<{ x: number; y: number; entry: Entry } | null>(null)
   const menuItems = $derived(
     menu
@@ -200,6 +214,15 @@
             action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
           },
           { label: 'Open file location', hidden: !inLibrary, action: () => onOpenLocation(menu!.entry) },
+          {
+            label: menu.entry.watched ? 'Mark as not watched' : 'Mark as watched', hidden: !watchable(menu.entry),
+            action: () => onMark('watched', marked().filter(watchable), !menu!.entry.watched),
+          },
+          {
+            label: menu.entry.favorite ? 'Remove from favourites' : 'Add to favourites',
+            action: () => onMark('favorite', marked(), !menu!.entry.favorite),
+          },
+          { label: 'Add to playlist…', hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
           { label: 'Tags…', disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
           { label: 'Properties', action: () => onPreview(menu!.entry) },
         ]
@@ -215,6 +238,10 @@
 
 <div class="browser" bind:this={root}>
   <div class="sortbar">
+    {#if onTracks}<ViewSwitch mode="files" onPick={onTracks} />{/if}
+    {#each toggles as t (t.label)}
+      <button class="toggle" aria-pressed={t.on} title={t.title} onclick={t.onToggle}>{t.label}</button>
+    {/each}
     <span class="count"></span>
     <label class="sortby">
       <span>Sort by</span>
@@ -257,9 +284,14 @@
   .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); background: var(--surface); }
   .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); }
+  .sortbar { flex-wrap: wrap; }
+  .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .toggle:hover { background: var(--hover); }
+  .toggle[aria-pressed='true'] { background: var(--selected); color: var(--text); border-color: transparent; }
   .count { flex: 1; color: var(--muted); font-size: 12px; font-weight: 600; }
   .sortby { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .sortby select { height: 30px; font-size: 13px; font-weight: 500; }
+  @media (max-width: 479px) { .sortby span { display: none; } }
   .empty { position: absolute; top: 120px; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; }
   .browser { position: relative; }
 </style>

@@ -10,6 +10,12 @@ export function isFinished(posMs: number, durMs: number): boolean {
   return durMs - posMs <= Math.max(durMs * 0.05, 30_000)
 }
 
+// countsAsWatched: playing this far marks the file as watched (the server applies the same rule).
+// At most the last quarter counts, so a short clip has to be played.
+export function countsAsWatched(posMs: number, durMs: number): boolean {
+  return durMs > 0 && durMs - posMs <= Math.min(Math.max(durMs * 0.05, 30_000), durMs / 4)
+}
+
 // resumeAt: where to start playing, in ms (0 = from the beginning).
 export function resumeAt(p: Progress | null | undefined): number {
   if (!p || !(p.positionMs >= MIN_START_MS)) return 0

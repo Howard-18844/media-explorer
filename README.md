@@ -80,6 +80,31 @@ services:
     cpus: "1.5"
 ```
 
+## Titles, tags and cast
+
+ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSIS-001`) on r18.dev. Only the title or code is sent. A folder named just `RJ01394299` (or `R01394299`) shows its real title. A wrong match is corrected with **Add details by code** on the folder's page. Settings in `.env`, then `docker compose up -d`:
+
+- `METADATA=true` — `false` turns the lookups off.
+- `ASMR_FOLDERS=asmr`, `JAV_FOLDERS=jav` — words (comma separated) in the names of the folders that hold them.
+- `METADATA_PROXY=host:port`, `METADATA_PROXY_USER`, `METADATA_PROXY_PASSWORD` — an HTTP proxy, used only when a site refuses the direct connection. Put the password in single quotes. `.env` is ignored by git; keep the password nowhere else.
+
+## Android app
+
+The app in `android/` shows the server's page and adds what a browser can't: MX Player Pro, volume and brightness swipes, and playing with the screen off, with controls on the lock screen. It needs Android 8 or later.
+
+Build it with Android Studio's JDK and SDK (PowerShell, about a minute):
+
+```powershell
+cd android
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+.\gradlew.bat assembleRelease
+```
+
+Copy `android/app/build/outputs/apk/release/app-release.apk` to the phone, open it, and enter the address you use in the browser. It is signed with this PC's debug key, so updates must be built on the same PC (or uninstall first).
+
+Videos get an **MX** button in the player; Settings has "Open videos in MX Player Pro" to always use it. MX starts where you stopped, and the place comes back to the server when you leave it.
+
 ## Ports
 
 Only 8750 (TCP) is used. It never uses 8096, 8920, 7359 or 1900.

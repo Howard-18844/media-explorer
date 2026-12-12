@@ -70,6 +70,11 @@
     if (touching && (hovering || pressTimer)) { e.preventDefault(); e.stopPropagation() }
   }
 
+  // Fingers have no right-click (a long press plays the preview), so a button opens the same menu.
+  function more(e: MouseEvent) {
+    e.currentTarget!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY }))
+  }
+
   onDestroy(() => {
     clearTimeout(pressTimer)
     onLeave(entry.id)
@@ -88,16 +93,18 @@
         <KindIcon kind={itemKind} size={iconSize} />
       {/if}
     {:else if entry.kind === 'dir'}
-      {#if entry.mosaic?.length}
-        <div class="mosaic">
-          {#each entry.mosaic.slice(0, 4) as id (id)}
+      {#if entry.cover}
+        <ThumbImg url={entry.cover + '&v=' + v} kind="dir" {iconSize} />
+      {:else if entry.mosaic?.length}
+        <div class="mosaic" class:one={entry.mosaic.length < 4}>
+          {#each entry.mosaic.slice(0, entry.mosaic.length < 4 ? 1 : 4) as id (id)}
             <div class="mcell"><ThumbImg url={'/api/thumb/' + id + '?v=256'} quiet={false} /></div>
           {/each}
         </div>
       {:else}
         <KindIcon kind="dir" size={iconSize} />
       {/if}
-    {:else if entry.thumb && (entry.kind === 'image' || entry.kind === 'video')}
+    {:else if entry.thumb}
       <ThumbImg url={entry.thumb + '&v=' + v} kind={entry.kind} {iconSize} />
     {:else}
       <KindIcon kind={entry.kind} size={iconSize} />
@@ -108,6 +115,20 @@
     {#if tags.length}
       <div class="tags">{#each tags as t (t)}<span class="tag">{t}</span>{/each}</div>
     {/if}
+    {#if entry.watched || entry.watchedCount || entry.favorite}
+      <div class="marks">
+        {#if entry.favorite}
+          <span class="mk fav" role="img" aria-label="Favourite"><svg viewBox="0 0 16 16"><path d="M8 13.5S2.5 10.2 2.5 6.3A2.8 2.8 0 018 5a2.8 2.8 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z" /></svg></span>
+        {/if}
+        {#if entry.watched}
+          <span class="mk seen" role="img" aria-label="Watched"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg></span>
+        {:else if entry.watchedCount}
+          <span class="mk part" title="Watched {entry.watchedCount} of {entry.mediaCount}">{entry.watchedCount}/{entry.mediaCount}</span>
+        {/if}
+      </div>
+    {/if}
+    <button class="more" aria-label="More for {entry.name}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
+      ondblclick={(e) => e.stopPropagation()} onclick={more}>⋮</button>
     {#if showProg}<div class="prog" aria-hidden="true"><span style="width:{fraction(prog) * 100}%"></span></div>{/if}
     {#if isItem || badges.location || badges.offline}
       <div class="badges">
@@ -117,13 +138,14 @@
       </div>
     {/if}
   </div>
-  <div class="label" title={entry.name}>{entry.name}</div>
+  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{entry.label ?? entry.name}</div>
 </div>
 
 <style>
   .tile { height: 100%; display: flex; flex-direction: column; -webkit-touch-callout: none; }
   .thumb { flex: none; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; width: 100%; border-radius: var(--radius-sm); }
   .mosaic { width: 100%; height: 100%; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 2px; background: var(--border); }
+  .mosaic.one { grid-template: 1fr / 1fr; }
   .mcell { overflow: hidden; min-width: 0; min-height: 0; background: var(--surface); display: grid; }
   .broken { display: grid; place-items: center; width: 100%; height: 100%; font-size: 32px; color: var(--danger); }
   .tile.offline { opacity: 0.45; }
@@ -131,9 +153,22 @@
   .tile:hover .thumb { box-shadow: var(--shadow); }
   .tags { position: absolute; top: 5px; left: 5px; right: 5px; display: flex; gap: 4px; pointer-events: none; }
   .tag { min-width: 0; max-width: 100%; padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; backdrop-filter: blur(4px); }
+  .marks { position: absolute; top: 5px; right: 5px; display: flex; gap: 4px; pointer-events: none; }
+  .tags + .marks { top: 28px; }
+  .mk { display: grid; place-items: center; height: 22px; min-width: 22px; border-radius: 999px; background: rgba(0, 0, 0, 0.7); color: #fff; }
+  .mk svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .mk.fav { color: #ff6b81; }
+  .mk.fav svg { fill: currentColor; }
+  .mk.seen { background: #1f9d63; }
+  .mk.part { padding: 0 8px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .more { display: none; position: absolute; right: 2px; bottom: 6px; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 18px; line-height: 1; }
+  @media (pointer: coarse) {
+    .more { display: grid; place-items: center; }
+  }
   .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.25); pointer-events: none; }
   .prog span { display: block; height: 100%; background: var(--accent); }
   .badges { position: absolute; left: 5px; bottom: 8px; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: none; }
+  @media (pointer: coarse) { .badges { right: 40px; } }
   .badge { display: grid; flex: none; background: rgba(0, 0, 0, 0.6); border-radius: 6px; padding: 2px; color: #fff; }
   .badge.text { flex: 0 1 auto; min-width: 0; padding: 1px 5px; color: #fff; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .label {

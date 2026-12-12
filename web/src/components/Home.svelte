@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { api, type ContinueItem, type Library } from '../lib/api'
   import { TYPE_ICONS } from '../lib/library'
+  import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
   import { fraction } from '../lib/progress'
   import { player } from '../lib/player.svelte'
   import { fmtPair, fmtTime } from '../lib/time'
@@ -33,6 +34,11 @@
   <header>
     <h1>Welcome back</h1>
     <p class="sub">Pick up where you left off.</p>
+    <div class="quick">
+      <button class="btn" onclick={() => onGo(FAVORITES)}>♥ Favourites</button>
+      <button class="btn" onclick={() => onGo(PLAYLISTS)}>Playlists</button>
+      <button class="btn" onclick={() => onGo(HISTORY)}>History</button>
+    </div>
   </header>
 
   <section aria-labelledby="cw-title">
@@ -64,7 +70,7 @@
                 <span class="bar"><span style="width:{fraction(c) * 100}%"></span></span>
               </div>
               <div class="meta">
-                <span class="title" title={c.entry.name}>{c.entry.name}</span>
+                <span class="title" title={c.entry.name}>{c.entry.label ?? c.entry.name}</span>
                 <span class="where" title={c.folder}>{c.folderName}{c.entry.offline ? ' · offline' : ` · ${left(c)} left`}</span>
               </div>
             </button>
@@ -95,6 +101,7 @@
 <style>
   .home { height: 100%; overflow: auto; padding: 32px clamp(16px, 4vw, 40px) 40px; }
   header { margin-bottom: 28px; }
+  .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   h1 { margin: 0; font: 700 28px/1.15 var(--font-display); letter-spacing: -0.02em; }
   .sub { margin: 6px 0 0; color: var(--muted); }
   section { margin-bottom: 36px; }

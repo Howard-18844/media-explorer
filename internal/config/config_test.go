@@ -112,3 +112,26 @@ func TestLoad_VolumeCheck(t *testing.T) {
 		t.Fatal("want error for foo")
 	}
 }
+
+func TestLoad_Metadata(t *testing.T) {
+	env := map[string]string{"ME_METADATA_PROXY": "1.2.3.4:8888", "ME_METADATA_PROXY_USER": "me", "ME_METADATA_PROXY_PASSWORD": "!@a:b/@!", "ME_ASMR_FOLDERS": "ASMR, Voice"}
+	get := func(k string) string { return env[k] }
+	c, err := Load(get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := c.MetadataProxy.User.Password(); c.MetadataProxy.Host != "1.2.3.4:8888" || p != "!@a:b/@!" || !c.Metadata {
+		t.Fatalf("proxy %v", c.MetadataProxy.Host)
+	}
+	if len(c.ASMRFolders) != 2 || c.ASMRFolders[1] != "voice" || len(c.JAVFolders) != 1 {
+		t.Fatalf("folders %v %v", c.ASMRFolders, c.JAVFolders)
+	}
+	for _, bad := range []string{"host-without-port", "ftp://h:1", "http://me:secret@h"} {
+		env["ME_METADATA_PROXY"] = bad
+		if _, err := Load(get); err == nil {
+			t.Errorf("%q accepted", bad)
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Errorf("error repeats the password: %v", err)
+		}
+	}
+}

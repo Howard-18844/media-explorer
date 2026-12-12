@@ -18,11 +18,20 @@ var schemaV3 string
 //go:embed schema_v4.sql
 var schemaV4 string
 
+//go:embed schema_v5.sql
+var schemaV5 string
+
+//go:embed schema_v6.sql
+var schemaV6 string
+
+//go:embed schema_v7.sql
+var schemaV7 string
+
 // steps[i] upgrades user_version i -> i+1; schema.sql is step 0, schema_v2.sql
 // is step 1, and so on.
-var steps = []string{schemaV1, schemaV2, schemaV3, schemaV4}
+var steps = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
 
-const schemaVersion = 4
+const schemaVersion = 7
 
 // migrate applies each pending step in its own transaction, bumping
 // user_version inside that transaction so a failure leaves the DB at the

@@ -32,6 +32,9 @@ describe('visibleEntries', () => {
   it('drops offline only when asked', () => {
     expect(visibleEntries(es, false)).toHaveLength(2)
     expect(visibleEntries(es, true).map((e) => e.name)).toEqual(['b'])
+    const seen = es.map((e, i) => ({ ...e, watched: i === 1 }))
+    expect(visibleEntries(seen, false, true).map((e) => e.name)).toEqual(['a'])
+    expect(visibleEntries(seen, true, true)).toEqual([])
   })
 })
 

@@ -516,8 +516,10 @@ type folderResp struct {
 	Title         string
 	Backdrop      string
 	BackdropVideo string
+	CoverVideo    string
 	Poster        string
 	Tracks        []Entry
+	Folders       []Entry
 }
 
 func TestFolder_ItemWithBackdrop(t *testing.T) {
@@ -590,11 +592,14 @@ func TestFolder_PlainAndErrors(t *testing.T) {
 	if code := c.decode("GET", "/api/folder?path=media/Clips", "", &out); code != 200 {
 		t.Fatalf("plain %d", code)
 	}
-	if got := names(out.Tracks); !reflect.DeepEqual(got, []string{"a.mkv", "b.mp4"}) || out.Backdrop != "" || out.Poster != "" {
+	if got := names(out.Tracks); !reflect.DeepEqual(got, []string{"a.mkv", "b.mp4"}) || out.Backdrop != "" || out.Poster != out.Tracks[0].Thumb {
 		t.Fatalf("plain %+v", out)
 	}
 	_, body := c.body("GET", "/api/folder?path=media/Clips", "")
-	if strings.Contains(body, `"backdrop"`) || strings.Contains(body, `"poster"`) {
+	if got := names(out.Folders); !reflect.DeepEqual(got, []string{"sub"}) {
+		t.Fatalf("folders %v", got)
+	}
+	if strings.Contains(body, `"backdrop"`) {
 		t.Fatalf("absent fields should be omitted: %s", body)
 	}
 	for p, want := range map[string]int{"media/Clips/a.mkv": 400, "media": 400, "media/none": 404, "": 400} {

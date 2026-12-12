@@ -8,6 +8,7 @@
     path, error = $bindable(''), libName = '', libView = null, onLibView = () => {}, canBack, canForward, canUp,
     onBack, onForward, onUp, onGo, onToggleTree, onTogglePreview, onLogout, username,
     view, tileSize, onView, onSize, hoverSound, onToggleSound, onSettings, search = '', onSearch = () => {}, onSearchClear = () => {},
+    filtersOpen = false, onFilters = () => {},
   }: {
     path: string; error?: string; libName?: string; libView?: LibraryView | null; onLibView?: (v: LibraryView) => void
     canBack: boolean; canForward: boolean; canUp: boolean
@@ -16,6 +17,7 @@
     view: 'grid' | 'details'; tileSize: number; onView: (v: 'grid' | 'details') => void; onSize: (n: number) => void
     hoverSound: boolean; onToggleSound: () => void; onSettings: () => void
     search?: string; onSearch?: (q: string) => void; onSearchClear?: () => void
+    filtersOpen?: boolean; onFilters?: () => void
   } = $props()
   let searchEl: HTMLInputElement | undefined = $state()
   // Ctrl+F or "/" focuses search (outside text fields).
@@ -61,6 +63,9 @@
       oninput={(e) => onSearch(e.currentTarget.value)} onkeydown={searchKey} spellcheck="false" autocomplete="off" />
     {#if search}<button class="clear" aria-label="Clear search" onclick={() => { onSearchClear(); searchEl?.focus() }}>×</button>{/if}
   </div>
+  <button class="iconbtn" aria-label="Search filters" title="Search by tag, voice actor, circle…" aria-pressed={filtersOpen} onclick={onFilters}>
+    <svg viewBox="0 0 16 16"><path d="M2 3.5h12L9.5 9v4l-3-1.5V9z" /></svg>
+  </button>
   {#if libView}
     <div class="libview" role="group" aria-label="Library view">
       {#each LIB_VIEWS as o (o.v)}
@@ -92,7 +97,7 @@
   <button class="iconbtn narrow" aria-label="Toggle preview" onclick={onTogglePreview}>
     <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" /><path d="M10 3v10" /></svg>
   </button>
-  <button class="iconbtn" aria-label="Sign out {username}" title="Sign out" onclick={onLogout}>
+  <button class="iconbtn signout" aria-label="Sign out {username}" title="Sign out" onclick={onLogout}>
     <svg viewBox="0 0 16 16"><path d="M6 2H3v12h3M10 5l3 3-3 3M13 8H6" /></svg>
   </button>
 </div>
@@ -117,11 +122,13 @@
   .libview button:hover { background: var(--hover); }
   .libview button[aria-pressed='true'] { background: var(--selected); color: var(--text); }
   .narrow { display: none; }
+  /* Phones sign out from the settings; the row has no space for it. */
+  @media (max-width: 479px) { .signout { display: none; } }
   @media (max-width: 767px) {
     .narrow { display: inline-grid; }
     .size { display: none; }
     .search { flex: 1 1 120px; min-width: 90px; margin: 0 2px; }
     .toolbar > [aria-label='Forward'], .toolbar > [aria-label='Up'], .toolbar > [aria-label^='Hover sound'] { display: none; }
-    .toolbar { gap: 2px; padding: 0 6px; }
+    .toolbar { gap: 2px 2px; padding: 8px 6px 6px; flex-wrap: wrap; height: auto; row-gap: 6px; }
   }
 </style>

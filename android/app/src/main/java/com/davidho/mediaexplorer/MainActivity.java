@@ -1,0 +1,576 @@
+package com.davidho.mediaexplorer;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Insets;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Parcelable;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.URLUtil;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Shows the server's web page and gives it what a page can't have: MX Player, the phone's volume and
+ * brightness, and playing with the screen off.
+ */
+public class MainActivity extends Activity {
+    private static final int REQ_MX = 1, REQ_NOTIFY = 2, REQ_STORAGE = 3;
+    private static final String MX_PRO = "com.mxtech.videoplayer.pro", MX_FREE = "com.mxtech.videoplayer.ad";
+
+    private SharedPreferences prefs;
+    private String server;
+    private FrameLayout root;
+    private WebView web;
+    private View custom; // the page's own fullscreen view
+    private WebChromeClient.CustomViewCallback customDone;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private String artUrl = "";
+    private Bitmap art;
+    private volatile float brightness = -1; // -1: follows the phone
+    private boolean askedNotify;
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        prefs = getSharedPreferences("app", MODE_PRIVATE);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(getColor(R.color.bg));
+        setContentView(root);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            // Android 15 draws apps under the bars; the page keeps clear of them except in fullscreen.
+            if (custom != null) v.setPadding(0, 0, 0, 0);
+            else if (Build.VERSION.SDK_INT >= 30) {
+                Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                // Not CONSUMED: that would not reach the page, which would keep the margins it had when turned sideways.
+                return new WindowInsets.Builder().build();
+            }
+            return in;
+        });
+        PlaybackService.buttons = (action, pos) -> {
+            try {
+                JSONObject e = new JSONObject().put("type", "media").put("action", action);
+                if (pos >= 0) e.put("positionMs", pos);
+                runOnUiThread(() -> post(e));
+            } catch (JSONException ignored) { }
+        };
+        server = prefs.getString("server", null);
+        if (server == null) askServer();
+        else openServer();
+    }
+
+    // ---- the page ----
+
+    private void openServer() {
+        // Nothing of the page before may linger: its fullscreen view, the turned screen, what it played.
+        custom = null;
+        customDone = null;
+        brightness = -1;
+        light(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        bars(true);
+        PlaybackService.update(this, null);
+        root.removeAllViews();
+        if (web != null) web.destroy();
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.bg));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        web.addJavascriptInterface(new Bridge(), "MEApp");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                // Links to other sites open in the browser, away from the bridge.
+                String url = r.getUrl().toString();
+                if (Server.owns(server, url)) return false;
+                String moved = r.isForMainFrame() && r.isRedirect() ? Server.movedTo(server, url) : null;
+                if (moved != null) {
+                    server = moved;
+                    prefs.edit().putString("server", moved).apply();
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                } catch (ActivityNotFoundException ignored) { }
+                return true;
+            }
+
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r.isForMainFrame()) unreachable();
+            }
+
+            @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+                // Something else answers there, or a proxy in front of a server that is down.
+                if (r.isForMainFrame() && (e.getStatusCode() == 404 || e.getStatusCode() >= 500)) unreachable();
+            }
+
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                openServer(); // Android took the page's process for its memory: load it again
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View v, CustomViewCallback done) {
+                if (custom != null) {
+                    done.onCustomViewHidden();
+                    return;
+                }
+                custom = v;
+                customDone = done;
+                root.addView(v, full());
+                web.setVisibility(View.INVISIBLE);
+                bars(false);
+            }
+
+            @Override public void onHideCustomView() {
+                if (custom == null) return;
+                root.removeView(custom);
+                custom = null;
+                web.setVisibility(View.VISIBLE);
+                bars(true);
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                customDone.onCustomViewHidden();
+            }
+        });
+        web.setDownloadListener((url, agent, disposition, mime, length) -> download(url, disposition, mime));
+        root.addView(web, full());
+        web.loadUrl(server);
+    }
+
+    private static ViewGroup.LayoutParams full() {
+        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    private void download(String url, String disposition, String mime) {
+        if (!Server.owns(server, url)) return;
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, R.string.download_allow, Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+            return;
+        }
+        DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+        String cookie = CookieManager.getInstance().getCookie(url);
+        if (cookie != null) r.addRequestHeader("Cookie", cookie);
+        r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+        try {
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, disposition, mime));
+            getSystemService(DownloadManager.class).enqueue(r);
+        } catch (RuntimeException e) { // no storage, or downloads turned off on this phone
+            Toast.makeText(this, R.string.download_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void bars(boolean show) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if (show) c.show(WindowInsets.Type.systemBars());
+                else c.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(show ? 0 : View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams p = getWindow().getAttributes();
+            p.layoutInDisplayCutoutMode = show ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(p);
+        }
+        root.requestApplyInsets();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        // The web view would leave fullscreen by itself, even with the screen locked.
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && custom != null) {
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) onBackPressed();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        // The page handles its own steps back (leave fullscreen, close the player, up a folder).
+        if (web == null || web.getVisibility() == View.GONE) { // INVISIBLE is fullscreen
+            moveTaskToBack(true);
+            return;
+        }
+        WebView asked = web;
+        asked.evaluateJavascript("!!(window.meBack && window.meBack())", done -> {
+            if ("true".equals(done) || asked != web) return;
+            if (asked.canGoBack()) asked.goBack();
+            else moveTaskToBack(true);
+        });
+    }
+
+    // ---- the server's address ----
+
+    private void askServer() {
+        EditText in = new EditText(this);
+        in.setHint(R.string.server_hint);
+        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        in.setSingleLine();
+        if (server != null) in.setText(server);
+        FrameLayout box = new FrameLayout(this);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, 0, pad, 0);
+        box.addView(in);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(R.string.server_title).setMessage(R.string.server_help)
+            .setView(box).setCancelable(server != null).setPositiveButton(R.string.connect, null);
+        if (server != null) b.setNegativeButton(R.string.cancel, null);
+        AlertDialog d = b.create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String s = Server.normalize(in.getText().toString());
+            if (s == null) {
+                in.setError(getString(R.string.server_bad));
+                return;
+            }
+            server = s;
+            prefs.edit().putString("server", s).apply();
+            d.dismiss();
+            openServer();
+        }));
+        d.show();
+    }
+
+    private void unreachable() {
+        if (web != null) web.setVisibility(View.GONE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        TextView t = new TextView(this);
+        t.setText(getString(R.string.unreachable, server));
+        t.setTextSize(17);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(40, 0, 40, 40);
+        Button retry = new Button(this), change = new Button(this);
+        retry.setText(R.string.retry);
+        retry.setOnClickListener(v -> openServer());
+        change.setText(R.string.change_server);
+        change.setOnClickListener(v -> askServer());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        box.addView(t);
+        box.addView(retry, p);
+        box.addView(change, p);
+        root.addView(box, full());
+    }
+
+    // ---- events for the page ----
+
+    /** Queues an event; the page takes it now, or when it has loaded again. */
+    private void post(JSONObject e) {
+        synchronized (this) {
+            JSONArray q = queue();
+            q.put(e);
+            prefs.edit().putString("events", q.toString()).commit(); // must survive the app being closed right after
+        }
+        if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('me-native'))", null);
+    }
+
+    private JSONArray queue() {
+        try {
+            return new JSONArray(prefs.getString("events", "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    // ---- MX Player ----
+
+    private String mx() {
+        for (String p : new String[]{MX_PRO, MX_FREE}) {
+            try {
+                getPackageManager().getPackageInfo(p, 0);
+                return p;
+            } catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        return null;
+    }
+
+    private void startMx(JSONObject r) throws JSONException {
+        String pkg = mx();
+        if (pkg == null) {
+            mxError(r.optString("path"), R.string.mx_missing);
+            return;
+        }
+        Uri uri = Uri.parse(server + r.getString("url"));
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        // MX only gives a result for a web address when its screen is named outright.
+        i.setClassName(pkg, pkg.equals(MX_PRO) ? "com.mxtech.videoplayer.ActivityScreen" : "com.mxtech.videoplayer.ad.ActivityScreen");
+        i.setDataAndType(uri, "audio".equals(r.optString("kind")) ? "audio/*" : "video/*");
+        i.putExtra("title", r.optString("title"));
+        i.putExtra("position", Math.max(1, r.optInt("positionMs"))); // given, so MX neither asks nor uses its own memory
+        i.putExtra("return_result", true);
+        i.putExtra("video_list", new Parcelable[]{uri}); // just this one: a result only names the last file
+        i.putExtra("video_list_is_explicit", true);
+        JSONArray subs = r.optJSONArray("subs");
+        if (subs != null && subs.length() > 0) {
+            List<Uri> uris = new ArrayList<>(), on = new ArrayList<>();
+            List<String> names = new ArrayList<>();
+            for (int k = 0; k < subs.length(); k++) {
+                JSONObject t = subs.getJSONObject(k);
+                Uri u = Uri.parse(server + t.getString("url"));
+                uris.add(u);
+                names.add(t.optString("name"));
+                if (t.optBoolean("on")) on.add(u);
+            }
+            i.putExtra("subs", uris.toArray(new Parcelable[0]));
+            i.putExtra("subs.name", names.toArray(new String[0]));
+            i.putExtra("subs.enable", on.toArray(new Parcelable[0]));
+        }
+        // Kept outside the activity, which Android may throw away while MX is open.
+        prefs.edit().putString("mxPath", r.getString("path")).putInt("mxDuration", r.optInt("durationMs")).commit();
+        try {
+            startActivityForResult(i, REQ_MX);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            mxError(r.getString("path"), R.string.mx_missing);
+        }
+    }
+
+    private void mxError(String path, int text) {
+        try {
+            post(new JSONObject().put("type", "mx").put("path", path).put("positionMs", 0).put("durationMs", 0)
+                .put("finished", false).put("error", getString(text)));
+        } catch (JSONException ignored) { }
+    }
+
+    @Override protected void onActivityResult(int req, int code, Intent data) {
+        super.onActivityResult(req, code, data);
+        if (req != REQ_MX) return;
+        String path = prefs.getString("mxPath", null);
+        if (path == null) return;
+        int known = prefs.getInt("mxDuration", 0);
+        prefs.edit().remove("mxPath").remove("mxDuration").apply();
+        int pos = data == null ? -1 : data.getIntExtra("position", -1);
+        String endBy = data == null ? null : data.getStringExtra("end_by");
+        MxResult r = new MxResult(code, endBy, pos, data == null ? 0 : data.getIntExtra("duration", 0), known);
+        if (r.failed) {
+            mxError(path, R.string.mx_failed);
+            return;
+        }
+        try {
+            // Closed without a word about the place: zeros, and the page leaves what is saved alone.
+            boolean told = data != null && r.hasPlace(code, pos);
+            post(new JSONObject().put("type", "mx").put("path", path).put("positionMs", told ? r.positionMs : 0)
+                .put("durationMs", told ? r.durationMs : 0).put("finished", told && r.finished));
+        } catch (JSONException ignored) { }
+    }
+
+    // ---- what the page can call (on a thread of the web view, not the main one) ----
+
+    private final class Bridge {
+        @JavascriptInterface public boolean hasMx() {
+            return mx() != null;
+        }
+
+        @JavascriptInterface public void openMx(String json) {
+            runOnUiThread(() -> {
+                try {
+                    startMx(new JSONObject(json));
+                } catch (JSONException ignored) { }
+            });
+        }
+
+        @JavascriptInterface public String takeEvents() {
+            synchronized (MainActivity.this) {
+                String q = queue().toString();
+                prefs.edit().remove("events").commit();
+                return q;
+            }
+        }
+
+        private AudioManager audio() {
+            return getSystemService(AudioManager.class);
+        }
+
+        @JavascriptInterface public float getVolume() {
+            AudioManager a = audio();
+            return a.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) Math.max(1, a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        }
+
+        @JavascriptInterface public void setVolume(float v) {
+            AudioManager a = audio();
+            try {
+                a.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(clamp(v) * a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0);
+            } catch (SecurityException ignored) { } // Do Not Disturb
+        }
+
+        @JavascriptInterface public float getBrightness() {
+            if (brightness >= 0) return brightness;
+            return clamp(Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128) / 255f);
+        }
+
+        /** Only this app's window, and only while it is open; the phone's own setting stays. */
+        @JavascriptInterface public void setBrightness(float v) {
+            brightness = clamp(v);
+            runOnUiThread(() -> light(Math.max(0.01f, brightness)));
+        }
+
+        @JavascriptInterface public void fullscreen(boolean on, boolean landscape) {
+            runOnUiThread(() -> {
+                setRequestedOrientation(on && landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                if (!on) {
+                    brightness = -1;
+                    light(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+                }
+            });
+        }
+
+        @JavascriptInterface public void changeServer() {
+            runOnUiThread(MainActivity.this::askServer);
+        }
+
+        @JavascriptInterface public void nowPlaying(String json) {
+            runOnUiThread(() -> showPlaying(json));
+        }
+    }
+
+    private void light(float v) {
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        p.screenBrightness = v;
+        getWindow().setAttributes(p);
+    }
+
+    private static float clamp(float v) {
+        return Math.max(0, Math.min(1, v));
+    }
+
+    private void showPlaying(String json) {
+        if (isDestroyed()) return;
+        PlaybackService.Now n = null;
+        boolean video = false;
+        try {
+            if (!"null".equals(json)) {
+                JSONObject o = new JSONObject(json);
+                n = new PlaybackService.Now();
+                n.title = o.optString("title");
+                n.artist = o.optString("artist");
+                n.playing = o.optBoolean("playing");
+                n.positionMs = o.optLong("positionMs");
+                n.durationMs = o.optLong("durationMs");
+                n.rate = (float) o.optDouble("rate", 1);
+                video = o.optBoolean("video");
+                loadArt(o.optString("art"));
+                n.art = art;
+            }
+        } catch (JSONException e) {
+            return;
+        }
+        if (n != null && n.playing && video) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Paused before anything played: nothing to show yet.
+        if (n != null && !n.playing && PlaybackService.now == null) return;
+        if (n != null && n.playing && !askedNotify && Build.VERSION.SDK_INT >= 33
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askedNotify = true;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
+        }
+        PlaybackService.update(this, n);
+    }
+
+    private void loadArt(String path) {
+        if (path.equals(artUrl)) return;
+        artUrl = path;
+        art = null;
+        if (!path.startsWith("/")) return;
+        String url = server + path, cookie = CookieManager.getInstance().getCookie(server);
+        io.execute(() -> {
+            Bitmap b = null;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setInstanceFollowRedirects(false);
+                if (cookie != null) c.setRequestProperty("Cookie", cookie);
+                if (c.getResponseCode() == 200) {
+                    try (InputStream in = c.getInputStream()) {
+                        b = BitmapFactory.decodeStream(in);
+                    }
+                }
+                c.disconnect();
+            } catch (Exception ignored) { } // no picture then
+            Bitmap got = b;
+            runOnUiThread(() -> {
+                if (!path.equals(artUrl)) return;
+                if (got == null) {
+                    artUrl = ""; // not made yet: asked again with the next update
+                    return;
+                }
+                art = got;
+                PlaybackService.Now n = PlaybackService.now;
+                if (n != null) {
+                    n.art = got;
+                    PlaybackService.update(this, n);
+                }
+            });
+        });
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        // The page is left running, so sound goes on with the screen off.
+        CookieManager.getInstance().flush();
+    }
+
+    @Override protected void onDestroy() {
+        PlaybackService.buttons = null;
+        PlaybackService.update(this, null);
+        io.shutdownNow();
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+}

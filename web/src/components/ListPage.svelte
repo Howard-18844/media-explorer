@@ -1,0 +1,196 @@
+<script lang="ts">
+  import { api, type Entry, type PlaylistInfo } from '../lib/api'
+  import { HISTORY, PLAYLISTS, playlistId, playlistLoc } from '../lib/nav'
+  import { player } from '../lib/player.svelte'
+  import { playable } from '../lib/playlist'
+  import { fmtTime } from '../lib/time'
+  import ThumbImg from './ThumbImg.svelte'
+  import KindIcon from './KindIcon.svelte'
+
+  // All playlists, one playlist, or the play history: lists kept in their own order.
+  let { loc, onGo, onOffline, onToast }: {
+    loc: string
+    onGo: (loc: string) => void
+    onOffline: (location: string) => void
+    onToast: (message: string) => void
+  } = $props()
+
+  let lists = $state<PlaylistInfo[]>([])
+  let entries = $state<Entry[]>([])
+  let title = $state('')
+  let gone = $state(0) // files of the playlist that can't be found right now
+  let ready = $state(false)
+  let error = $state('')
+  let newName = $state('')
+  const id = $derived(playlistId(loc))
+  let seq = 0
+  async function load(at: string) {
+    const s = ++seq
+    const pl = playlistId(at)
+    try {
+      if (at === PLAYLISTS) {
+        const l = await api.playlists()
+        if (s === seq) lists = l
+      } else {
+        const r = pl !== null ? await api.playlist(pl) : { name: 'History', count: 0, ...(await api.history()) }
+        if (s !== seq) return
+        entries = r.entries
+        title = r.name
+        gone = Math.max(0, r.count - r.entries.length)
+      }
+      if (s === seq) error = ''
+    } catch (e) {
+      if (s === seq) error = (e as Error).message || 'Could not load this list.'
+    }
+    if (s === seq) ready = true
+  }
+  $effect(() => {
+    const at = loc
+    ready = false
+    entries = []
+    title = ''
+    error = ''
+    void load(at)
+  })
+
+  // For Layout: a file was added somewhere, or an entry changed.
+  export function reload() { void queue.then(() => load(loc)) }
+  export function patch(change: (e: Entry) => Entry) { entries = entries.map(change) }
+
+  const tracks = $derived(playable(entries))
+  const total = $derived(entries.reduce((n, e) => n + (e.durationMs ?? 0), 0))
+  function play(list: Entry[], i: number, shuffle = false) {
+    if (shuffle) player.setShuffle(true)
+    void player.play(list, i, { folder: '', title })
+  }
+  function open(e: Entry) {
+    const i = tracks.findIndex((t) => t.path === e.path)
+    if (i >= 0) play(tracks, i)
+    else if (e.offline) onOffline(e.location || e.path.split('/')[0])
+  }
+  // Changes show at once and are sent one after the other; a refused one loads the list again.
+  let queue: Promise<unknown> = Promise.resolve()
+  function arrange(next: Entry[], change: { remove?: string[]; move?: string; after?: string }) {
+    if (id === null) return
+    const to = id
+    entries = next
+    queue = queue.then(() => api.setPlaylist(to, change)).catch(() => {
+      onToast('Could not save that. Try again.')
+      if (id === to) void load(playlistLoc(to))
+    })
+  }
+  function move(i: number, by: number) {
+    const next = [...entries]
+    const [e] = next.splice(i, 1)
+    next.splice(i + by, 0, e)
+    arrange(next, { move: e.path, after: next[i + by - 1]?.path ?? '' })
+  }
+  async function attempt(f: () => Promise<unknown>) {
+    try { await f() } catch (e) { onToast((e as Error).message || 'That did not work. Try again.') }
+  }
+  const create = () => attempt(async () => {
+    const p = await api.createPlaylist(newName)
+    newName = ''
+    onGo(playlistLoc(p.id))
+  })
+  // Renaming and the two "are you sure" steps happen in the page: the Android app shows no browser pop-ups.
+  let renaming = $state<string | null>(null)
+  let sure = $state(false)
+  $effect(() => { void loc; renaming = null; sure = false })
+  const rename = () => {
+    const name = renaming?.trim()
+    if (!name || id === null) return
+    const to = id
+    void attempt(async () => { await api.setPlaylist(to, { name }); title = name; renaming = null })
+  }
+  const remove = () => {
+    if (!sure) { sure = true; return }
+    const to = id
+    void attempt(async () => {
+      if (to !== null) { await api.deletePlaylist(to); onGo(PLAYLISTS) } else { await api.clearHistory(); entries = []; sure = false }
+    })
+  }
+</script>
+
+<div class="page">
+  {#if loc === PLAYLISTS}
+    <h1>Playlists</h1>
+    <form onsubmit={(e) => { e.preventDefault(); if (newName.trim()) void create() }}>
+      <input class="field" placeholder="New playlist" aria-label="New playlist name" maxlength="100" bind:value={newName} />
+      <button class="btn primary" disabled={!newName.trim()}>Create</button>
+    </form>
+    {#if error}<p class="none" role="alert">{error}</p>
+    {:else if ready && !lists.length}<p class="none">No playlists yet. Create one here, or use “Add to playlist” on a file or folder.</p>{/if}
+    <ul>
+      {#each lists as l (l.id)}
+        <li><button class="row" onclick={() => onGo(playlistLoc(l.id))}>
+          <span class="th"><KindIcon kind="audio" size={20} /></span>
+          <span class="txt"><span class="name">{l.name}</span><span class="sub">{l.count} {l.count === 1 ? 'file' : 'files'}</span></span>
+        </button></li>
+      {/each}
+    </ul>
+  {:else}
+    {#if renaming !== null}
+      <form onsubmit={(e) => { e.preventDefault(); rename() }}>
+        <input class="field" aria-label="Playlist name" maxlength="100" bind:value={renaming} />
+        <button class="btn primary" disabled={!renaming.trim()}>Save</button>
+        <button class="btn" type="button" onclick={() => (renaming = null)}>Cancel</button>
+      </form>
+    {:else}<h1>{title || (loc === HISTORY ? 'History' : 'Playlist')}</h1>{/if}
+    {#if ready && !error}<p class="sub">{entries.length} {entries.length === 1 ? 'file' : 'files'}{total ? ' · ' + fmtTime(total) : ''}{gone ? ` · ${gone} can't be found right now` : ''}</p>{/if}
+    <div class="acts">
+      <button class="btn primary" disabled={!tracks.length} onclick={() => play(tracks, 0)}>Play</button>
+      <button class="btn" disabled={tracks.length < 2} onclick={() => play(tracks, Math.floor(Math.random() * tracks.length), true)}>Shuffle</button>
+      {#if id !== null}<button class="btn" onclick={() => (renaming = title)}>Rename</button>{/if}
+      <button class="btn" class:danger={sure} disabled={id === null && !entries.length} onclick={remove}>
+        {sure ? (id !== null ? 'Delete this playlist?' : 'Clear it all?') : id !== null ? 'Delete' : 'Clear'}
+      </button>
+      {#if sure}<button class="btn" onclick={() => (sure = false)}>Keep</button>{/if}
+    </div>
+    {#if error}<p class="none" role="alert">{error}</p>
+    {:else if ready && !entries.length}<p class="none">{id !== null ? 'Nothing in here yet. Use “Add to playlist” on a file or folder.' : 'Nothing played yet.'}</p>{/if}
+    <ol>
+      {#each entries as e, i (e.path)}
+        <li class:off={e.offline}>
+          <button class="row" aria-current={player.current?.path === e.path ? 'true' : undefined} onclick={() => open(e)}>
+            <span class="th">{#if e.thumb}<ThumbImg url={e.thumb + '&v=256'} kind={e.kind} iconSize={20} />{:else}<KindIcon kind={e.kind} size={20} />{/if}</span>
+            <span class="txt">
+              <span class="name" title={e.name}>{e.label ?? e.name}</span>
+              <span class="sub" title={e.location}>{e.location?.split('/').pop()}{e.offline ? ' · offline' : ''}</span>
+            </span>
+            <span class="dur">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>
+          </button>
+          {#if id !== null}
+            <button class="iconbtn" aria-label="Move up" title="Move up" disabled={i === 0} onclick={() => move(i, -1)}><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" /></svg></button>
+            <button class="iconbtn" aria-label="Move down" title="Move down" disabled={i === entries.length - 1} onclick={() => move(i, 1)}><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" /></svg></button>
+            <button class="iconbtn" aria-label="Remove from playlist" title="Remove from playlist" onclick={() => arrange(entries.filter((x) => x.path !== e.path), { remove: [e.path] })}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+  {/if}
+</div>
+
+<style>
+  .page { height: 100%; overflow: hidden auto; padding: 28px clamp(16px, 4vw, 40px) 40px; }
+  h1 { margin: 0 0 8px; font: 700 28px/1.15 var(--font-display); letter-spacing: -0.02em; word-break: break-word; }
+  .sub { margin: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  form, .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; max-width: 480px; }
+  form .field { flex: 1; min-width: 160px; }
+  .danger { color: var(--danger); border-color: var(--danger); }
+  ul, ol { list-style: none; margin: 0; padding: 0; max-width: 900px; }
+  li { display: flex; align-items: center; }
+  li.off { opacity: 0.55; }
+  .row {
+    flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 6px 8px;
+    border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; text-align: left;
+  }
+  .row:hover { background: var(--hover); }
+  .row[aria-current] { background: var(--selected); }
+  .th { flex: none; width: 56px; aspect-ratio: 4 / 3; border-radius: 5px; overflow: hidden; background: var(--surface-3); display: grid; place-items: center; }
+  .th :global(img) { object-fit: cover; }
+  .txt { flex: 1; min-width: 0; display: grid; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dur { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .none { color: var(--muted); }
+</style>

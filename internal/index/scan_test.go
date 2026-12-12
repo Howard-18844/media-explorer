@@ -1004,3 +1004,19 @@ func TestProbeHandler_MissingSourceNotPersisted(t *testing.T) {
 		t.Fatalf("ffprobe calls %d (want 1: none for the missing file), callback %v", calls, called)
 	}
 }
+
+func TestScan_IgnoresTrickplay(t *testing.T) {
+	e := setup(t)
+	e.sc.ShowHidden = true // even then
+	e.write(t, "Movie/Movie.mkv", "x")
+	e.write(t, "Movie/Movie.trickplay/320 - 10x10/0.jpg", "x")
+	e.write(t, "Movie/.Trickplay/0.jpg", "x")
+	e.scan(t)
+	var n int
+	if err := e.d.QueryRow(`SELECT COUNT(*) FROM files WHERE lower(rel) LIKE '%trickplay%'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d trickplay rows, err %v", n, err)
+	}
+	if _, err := e.sc.Store.Lookup("media", "Movie/Movie.mkv"); err != nil {
+		t.Fatal(err)
+	}
+}

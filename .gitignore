@@ -14,3 +14,6 @@ media-explorer.tar.gz
 docker-compose.override.yml
 testdata/demo/
 .dev/
+
+# Server settings, may hold a proxy password
+.env

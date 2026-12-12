@@ -40,16 +40,24 @@
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import TagEditor from './TagEditor.svelte'
+  import WorkDetails from './WorkDetails.svelte'
+  import type { TermKind } from '../lib/api'
+  import MarkButtons, { type OnMark } from './MarkButtons.svelte'
+  import Stars from './Stars.svelte'
+  import { actions, canQueue } from '../lib/actions.svelte'
   import { offlineMessage } from '../lib/library'
   import { player } from '../lib/player.svelte'
   import { resumeAt } from '../lib/progress'
   import { fmtTime } from '../lib/time'
 
-  let { entry, selection, onPlay, onTagsChanged }: {
+  let { entry, selection, onPlay, onTagsChanged, onMark, onTerm, onWork }: {
     entry: Entry | null // the single entry to show
     selection: Entry[] // used for the multi-select summary
     onPlay: (e: Entry) => void // play a file, or open an item folder's page
     onTagsChanged: (path: string, tags: string[]) => void
+    onMark: OnMark
+    onTerm: (kind: TermKind, name: string) => void
+    onWork: () => void
   } = $props()
 
   const isItem = $derived(!!entry && entry.kind === 'dir' && !!entry.item)
@@ -76,7 +84,8 @@
   const thumbUrl = $derived.by(() => {
     if (!entry) return ''
     if (isItem) return entry.item!.tile ? entry.item!.tile + '&v=512' : ''
-    if (entry.thumb && (entry.kind === 'image' || entry.kind === 'video')) return entry.thumb + '&v=512'
+    const pic = entry.thumb || entry.cover
+    if (pic) return pic + '&v=512'
     return ''
   })
   // An audio item's hover image is its best art; if it fails, the tile, then the icon.
@@ -118,7 +127,14 @@
         </button>
       {/if}
     </div>
-    <h2 class="title" title={entry.name}>{entry.name}</h2>
+    <h2 class="title" title={entry.name}>{entry.label ?? entry.name}</h2>
+    <MarkButtons {entry} {onMark} />
+    <div class="own"><Stars {entry} />{#if canQueue(entry)}<button class="btn" onclick={() => (actions.addTo = [entry])}>Add to playlist</button>{/if}</div>
+    {#if entry.work || entry.kind === 'dir' || entry.kind === 'video' || entry.kind === 'audio'}
+      <h3>Details</h3>
+      <WorkDetails work={entry.work} path={entry.path} {onTerm} onChanged={onWork} />
+    {/if}
+    <h3>File</h3>
     <dl>
       <dt>Type</dt><dd>{typeLabel}</dd>
       {#if entry.kind !== 'dir'}<dt>Size</dt><dd>{fmtSize(entry.size)}</dd>{/if}
@@ -156,6 +172,7 @@
 </div>
 
 <style>
+  .own { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
   .pane { width: 100%; min-width: 0; padding: 16px; overflow: auto; height: 100%; user-select: text; -webkit-user-select: text; }
   .visual { display: grid; gap: 10px; margin-bottom: 14px; }
   .art { position: relative; width: 100%; aspect-ratio: 1; max-height: 268px; border-radius: var(--radius); overflow: hidden; background: var(--surface-3); display: grid; place-items: center; }

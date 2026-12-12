@@ -75,6 +75,12 @@ func (s *Scanner) markOffline(root config.Root, name, reason string) {
 	}
 }
 
+// isTrickplay reports whether a folder holds Jellyfin's seek-preview images
+// ("Movie.trickplay"). They are never indexed, whatever ShowHidden says.
+func isTrickplay(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".trickplay")
+}
+
 // isVolumeTop reports whether rel is the top folder of a volume.
 func isVolumeTop(root config.Root, rel string) bool {
 	if !root.Removable {
@@ -252,7 +258,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 
 	for _, ent := range entries {
 		name := ent.Name()
-		if !s.ShowHidden && strings.HasPrefix(name, ".") {
+		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) {
 			continue
 		}
 		info, err := s.info(ent) // lstat-based

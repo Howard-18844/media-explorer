@@ -1,0 +1,50 @@
+// The Android app shows this same web page and adds what a page can't do by itself. In a browser
+// `native` is null and everything here falls back to what the page can do.
+export type MxRequest = {
+  path: string // the file, given back with the result
+  url: string // where MX Player reads it, relative to the server
+  title: string
+  positionMs: number
+  kind: 'video' | 'audio'
+  subs: { url: string; name: string; on: boolean }[]
+}
+export type NowPlaying = { title: string; artist: string; art: string; playing: boolean; positionMs: number; durationMs: number; rate: number } | null
+
+type Bridge = {
+  getBrightness(): number // 0..1
+  setBrightness(v: number): void
+  getVolume(): number // 0..1
+  setVolume(v: number): void
+  hasMx(): boolean
+  openMx(json: string): void
+  nowPlaying(json: string): void
+  takeEvents(): string // JSON list of what happened since the last call
+  fullscreen(on: boolean, landscape: boolean): void
+  changeServer(): void // asks for another server address
+}
+declare global {
+  interface Window {
+    MEApp?: Bridge
+    meBack?: () => boolean // the phone's Back: closes what is on top, false when there is nothing
+  }
+}
+export const native: Bridge | null = typeof window !== 'undefined' && window.MEApp ? window.MEApp : null
+
+// What the app sends back: where MX Player stopped, or a button on the notification.
+export type NativeEvent =
+  | { type: 'mx'; path: string; positionMs: number; durationMs: number; finished: boolean; error?: string }
+  | { type: 'media'; action: 'play' | 'pause' | 'next' | 'prev' | 'stop' | 'seek'; positionMs?: number }
+// The app keeps events until they are taken, so a result still arrives when Android threw this page
+// away while MX Player was open.
+export function onNative(f: (e: NativeEvent) => void): () => void {
+  if (!native) return () => {}
+  const n = native
+  const take = () => {
+    let list: NativeEvent[] = []
+    try { list = JSON.parse(n.takeEvents()) } catch { /* nothing readable */ }
+    for (const e of list) f(e)
+  }
+  take()
+  window.addEventListener('me-native', take)
+  return () => window.removeEventListener('me-native', take)
+}

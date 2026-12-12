@@ -19,6 +19,7 @@ import (
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/libraries"
+	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
@@ -48,11 +49,14 @@ type Deps struct {
 	// TranscodeLimit is how many video re-encodes may run at once; 0 turns
 	// video transcoding off (audio-only conversion still works).
 	TranscodeLimit int
+	// Meta looks up details of ASMR and JAV works; nil: turned off.
+	Meta *metadata.Service
 }
 
 type server struct {
 	Deps
-	hb time.Duration // SSE heartbeat interval
+	hb    time.Duration // SSE heartbeat interval
+	links tickets       // files opened to outside players
 
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
@@ -82,6 +86,7 @@ func (s *server) handler() http.Handler {
 	top.HandleFunc("GET /api/setup", s.getSetup)
 	top.HandleFunc("POST /api/setup", s.postSetup)
 	top.HandleFunc("POST /api/login", s.postLogin)
+	top.HandleFunc("GET /api/open/{token}/{name}", s.open) // the token is the permission
 	if d.Health != nil {
 		top.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, d.Health())
@@ -99,6 +104,9 @@ func (s *server) handler() http.Handler {
 	s.registerLibraries(in)
 	s.registerMedia(in)
 	s.registerWatch(in)
+	s.registerMarks(in)
+	s.registerLists(in)
+	s.registerWorks(in)
 	s.registerSubtitles(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")

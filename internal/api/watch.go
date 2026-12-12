@@ -90,12 +90,20 @@ func progressCleared(pos, dur int64) bool {
 	return dur-pos <= tail
 }
 
+// progressFinished reports whether a position counts as having watched the
+// file: the same last stretch as progressCleared, but at most a quarter of
+// the file so a short clip has to be played.
+func progressFinished(pos, dur int64) bool {
+	return dur > 0 && dur-pos <= min(max(dur/20, progressTailMs), dur/4)
+}
+
 func (s *server) putProgress(w http.ResponseWriter, r *http.Request) {
 	uid := userID(r)
 	var in struct {
 		Path       string `json:"path"`
 		PositionMs int64  `json:"positionMs"`
 		DurationMs int64  `json:"durationMs"`
+		At         int64  `json:"at"` // ms, when it was reached; 0 is now
 	}
 	if !decodeBody(w, r, &in, true) {
 		return
@@ -118,6 +126,24 @@ func (s *server) putProgress(w http.ResponseWriter, r *http.Request) {
 		dur = row.DurationMs
 	}
 	var err error
+	when := time.Now().UnixMilli()
+	if in.At > 0 {
+		when = min(when, in.At)
+		// Sent late, from a phone that was offline: what was saved since stays.
+		var newer bool
+		err = s.Store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM play_history WHERE user_id=?1 AND root=?2 AND rel=?3 AND played_at>?4)
+			OR EXISTS(SELECT 1 FROM watched WHERE user_id=?1 AND root=?2 AND rel=?3 AND watched_at>?4)
+			OR EXISTS(SELECT 1 FROM watch_progress WHERE user_id=?1 AND root=?2 AND rel=?3 AND updated_at>?4)`,
+			uid, root.Name, row.Rel, in.At).Scan(&newer)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if newer {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	if progressCleared(in.PositionMs, dur) {
 		_, err = s.Store.DB.Exec(`DELETE FROM watch_progress WHERE user_id=? AND root=? AND rel=?`, uid, root.Name, row.Rel)
 	} else {
@@ -125,7 +151,16 @@ func (s *server) putProgress(w http.ResponseWriter, r *http.Request) {
 			VALUES(?,?,?,?,?,?)
 			ON CONFLICT(user_id, root, rel) DO UPDATE SET position_ms=excluded.position_ms,
 				duration_ms=excluded.duration_ms, updated_at=excluded.updated_at`,
-			uid, root.Name, row.Rel, in.PositionMs, dur, time.Now().UnixMilli())
+			uid, root.Name, row.Rel, in.PositionMs, dur, when)
+	}
+	// Opened and left again right away is not played.
+	if err == nil && in.PositionMs >= progressMinMs {
+		_, err = s.Store.DB.Exec(`INSERT INTO play_history(user_id, root, rel, played_at) VALUES(?,?,?,?)
+			ON CONFLICT(user_id, root, rel) DO UPDATE SET played_at=excluded.played_at`, uid, root.Name, row.Rel, when)
+	}
+	if err == nil && progressFinished(in.PositionMs, dur) {
+		_, err = s.Store.DB.Exec(`INSERT OR IGNORE INTO watched(user_id, root, rel, watched_at) VALUES(?,?,?,?)`,
+			uid, root.Name, row.Rel, when)
 	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")

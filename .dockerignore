@@ -4,3 +4,4 @@ testdata/fixtures/
 **/node_modules
 .git
 .superpowers
+android

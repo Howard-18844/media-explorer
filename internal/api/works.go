@@ -1,0 +1,276 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/metadata"
+)
+
+// ---- details (DLsite, r18.dev) ----
+
+func (s *server) registerWorks(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/terms", s.terms)
+	mux.HandleFunc("PUT /api/work", s.putWork)
+	mux.HandleFunc("GET /api/metadata", s.metadataStatus)
+}
+
+// WorkInfo is what was looked up about a folder or file.
+type WorkInfo struct {
+	Source   string          `json:"source"` // "dlsite" or "r18"
+	Code     string          `json:"code"`
+	Title    string          `json:"title"`
+	AltTitle string          `json:"altTitle,omitempty"`
+	Released string          `json:"released,omitempty"`
+	Rating   float64         `json:"rating,omitempty"`
+	Terms    []metadata.Term `json:"terms,omitempty"`
+}
+
+// termsMax is the most rows a listing may have and still carry every tag and
+// name; longer ones only get the titles.
+const termsMax = 500
+
+// works loads the details of the given (root, rel) pairs, keyed by pathKey.
+func (d *Deps) works(pairs [][2]string, terms bool) (map[string]*WorkInfo, error) {
+	out := map[string]*WorkInfo{}
+	if len(pairs) == 0 {
+		return out, nil
+	}
+	b, err := json.Marshal(pairs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.Store.DB.Query(`SELECT w.root, w.rel, w.source, w.code, w.title, w.alt_title, w.released, w.rating
+		FROM json_each(?) j CROSS JOIN works w ON w.root=json_extract(j.value,'$[0]') AND w.rel=json_extract(j.value,'$[1]')
+		WHERE w.state='ok'`, string(b))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := [][2]string{}
+	for rows.Next() {
+		var p [2]string
+		w := &WorkInfo{}
+		if err := rows.Scan(&p[0], &p[1], &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.Released, &w.Rating); err != nil {
+			return nil, err
+		}
+		out[pathKey(p[0], p[1])] = w
+		found = append(found, p)
+	}
+	if err := rows.Err(); err != nil || !terms || len(found) == 0 {
+		return out, err
+	}
+	if b, err = json.Marshal(found); err != nil {
+		return nil, err
+	}
+	ts, err := d.Store.DB.Query(`SELECT t.root, t.rel, t.kind, t.name, t.alt
+		FROM json_each(?) j CROSS JOIN work_terms t ON t.root=json_extract(j.value,'$[0]') AND t.rel=json_extract(j.value,'$[1]')
+		ORDER BY t.root, t.rel, t.pos`, string(b))
+	if err != nil {
+		return nil, err
+	}
+	defer ts.Close()
+	for ts.Next() {
+		var root, rel string
+		var t metadata.Term
+		if err := ts.Scan(&root, &rel, &t.Kind, &t.Name, &t.Alt); err != nil {
+			return nil, err
+		}
+		if w := out[pathKey(root, rel)]; w != nil {
+			w.Terms = append(w.Terms, t)
+		}
+	}
+	return out, ts.Err()
+}
+
+func pairsOf(rows []index.FileRow) [][2]string {
+	out := make([][2]string, len(rows))
+	for i, f := range rows {
+		out[i] = [2]string{f.Root, f.Rel}
+	}
+	return out
+}
+
+// workNear is the details of (root, rel) or of the nearest folder above that
+// has some: a subfolder of tracks belongs to the work that holds it.
+func (d *Deps) workNear(root, rel string) (*WorkInfo, error) {
+	var pairs [][2]string
+	for p := rel; p != ""; {
+		pairs = append(pairs, [2]string{root, p})
+		i := strings.LastIndexByte(p, '/')
+		if i < 0 {
+			break
+		}
+		p = p[:i]
+	}
+	found, err := d.works(pairs, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pairs {
+		if w := found[pathKey(p[0], p[1])]; w != nil {
+			return w, nil
+		}
+	}
+	return nil, nil
+}
+
+type termCount struct {
+	Name  string `json:"name"`
+	Alt   string `json:"alt,omitempty"`
+	Count int    `json:"count"`
+}
+
+// terms lists what the search can filter on: tags (the user's own and the
+// looked-up ones together), actors and makers, most used first.
+func (s *server) terms(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Store.DB.QueryContext(r.Context(), `SELECT kind, name, MAX(alt), COUNT(*) FROM work_terms wt
+			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=wt.root AND f.rel=wt.rel) GROUP BY kind, name
+		UNION ALL SELECT 'tag', t.name, '', COUNT(*) FROM tags t JOIN file_tags ft ON ft.tag_id=t.id
+			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=ft.root AND f.rel=ft.rel) GROUP BY t.id`)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	defer rows.Close()
+	lists := map[string][]termCount{metadata.KindTag: {}, metadata.KindActor: {}, metadata.KindMaker: {}, metadata.KindSeries: {}}
+	at := map[string]int{}
+	for rows.Next() {
+		var kind string
+		var t termCount
+		if err := rows.Scan(&kind, &t.Name, &t.Alt, &t.Count); err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		k := kind + "\x00" + strings.ToLower(t.Name)
+		if i, seen := at[k]; seen {
+			lists[kind][i].Count += t.Count
+			continue
+		}
+		at[k] = len(lists[kind])
+		lists[kind] = append(lists[kind], t)
+	}
+	if rows.Err() != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	for _, l := range lists {
+		sort.SliceStable(l, func(i, j int) bool {
+			if l[i].Count != l[j].Count {
+				return l[i].Count > l[j].Count
+			}
+			return strings.ToLower(l[i].Name) < strings.ToLower(l[j].Name)
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tags": lists[metadata.KindTag], "actors": lists[metadata.KindActor],
+		"makers": lists[metadata.KindMaker], "series": lists[metadata.KindSeries]})
+}
+
+func (s *server) metadataStatus(w http.ResponseWriter, r *http.Request) {
+	if s.Meta == nil {
+		writeJSON(w, http.StatusOK, metadata.Status{})
+		return
+	}
+	st, err := s.Meta.Status()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// putWork sets the work a folder or file is by its code ("" removes the
+// details) and answers with what was found.
+func (s *server) putWork(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path string `json:"path"`
+		Code string `json:"code"`
+	}
+	if !decodeBody(w, r, &in, true) {
+		return
+	}
+	if s.Meta == nil {
+		writeErr(w, http.StatusConflict, "looking up details is turned off on this server (ME_METADATA)")
+		return
+	}
+	root, row, code, msg := s.resolveEntry(in.Path)
+	if code != 0 {
+		writeErr(w, code, msg)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	switch err := s.Meta.SetCode(ctx, root.Name, row.Rel, in.Code); {
+	case errors.Is(err, metadata.ErrNotFound):
+		writeErr(w, http.StatusNotFound, "no work with that code was found")
+		return
+	case errors.Is(err, metadata.ErrRefused), errors.Is(err, context.DeadlineExceeded):
+		writeErr(w, http.StatusBadGateway, "the site could not be reached or refused the request; try again later")
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	found, err := s.works([][2]string{{root.Name, row.Rel}}, true)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	out := struct {
+		Work  *WorkInfo `json:"work"`
+		Label string    `json:"label,omitempty"`
+	}{Work: found[pathKey(root.Name, row.Rel)]}
+	if out.Work != nil {
+		out.Label = metadata.Display(row.Name, row.IsDir, out.Work.Code, out.Work.Title)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- search conditions ----
+
+// termCond matches rows (aliased f) that carry one of the given names as a
+// term of kind, in either language. Tags also match the ones added by hand.
+// With inside set, what is in a folder that carries it matches as well.
+func termCond(kind, name string, inside bool) (string, []any) {
+	// The row itself and what is below it are separate selects: joined with
+	// OR, SQLite would read every file of the root for each match.
+	ons := []string{`x.root=h.root AND x.rel=h.rel`}
+	if inside {
+		ons = append(ons, `x.root=h.root AND x.rel > h.rel || '/' AND x.rel < h.rel || '0'`)
+	}
+	var parts []string
+	var args []any
+	for _, on := range ons {
+		parts = append(parts, `SELECT x.id FROM work_terms h CROSS JOIN files x ON `+on+` WHERE h.kind=? AND (h.name=? OR h.alt=?)`)
+		args = append(args, kind, name, name)
+		if kind == metadata.KindTag {
+			parts = append(parts, `SELECT x.id FROM tags t JOIN file_tags h ON h.tag_id=t.id CROSS JOIN files x ON `+on+` WHERE t.name=?`)
+			args = append(args, name)
+		}
+	}
+	return `f.id IN (` + strings.Join(parts, ` UNION ALL `) + `)`, args
+}
+
+// watchedFilter returns a check of a row against ?watched=yes|no. A folder is
+// watched when everything in it is.
+func (d *Deps) watchedFilter(uid int64, want bool) (func(index.FileRow) bool, error) {
+	m, err := d.userMarks(uid)
+	if err != nil {
+		return nil, err
+	}
+	return func(f index.FileRow) bool {
+		k := pathKey(f.Root, f.Rel)
+		seen := m.watched[k]
+		if f.IsDir && m.below[k] > 0 {
+			t, err := d.mediaTotals([]int64{f.ID})
+			seen = err == nil && m.below[k] >= t[f.ID]
+		}
+		return seen == want
+	}, nil
+}

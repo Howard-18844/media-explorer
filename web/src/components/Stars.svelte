@@ -1,0 +1,25 @@
+<script lang="ts">
+  import type { Entry } from '../lib/api'
+  import { actions } from '../lib/actions.svelte'
+  // The user's own rating; the same star again takes it away.
+  let { entry }: { entry: Entry } = $props()
+  const n = $derived(entry.stars ?? 0)
+</script>
+
+<div class="stars" role="group" aria-label="Your rating: {n ? n + ' of 5' : 'none'}">
+  {#each [1, 2, 3, 4, 5] as i (i)}
+    <button class:on={i <= n} aria-pressed={i === n} aria-label={i === n ? `${i} of 5. Remove the rating` : `${i} of 5`}
+      title={i === n ? 'Remove the rating' : `${i} of 5`} onclick={() => actions.rate(entry, i === n ? 0 : i)}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z" /></svg>
+    </button>
+  {/each}
+</div>
+
+<style>
+  .stars { display: inline-flex; align-items: center; }
+  button { width: 32px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--faint); }
+  button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+  button.on { color: #f5b942; }
+  button.on svg { fill: currentColor; }
+  button:hover { color: #f5b942; }
+</style>

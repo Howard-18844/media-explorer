@@ -154,17 +154,28 @@ func TestGenerate_RelativeCacheDirBecomesAbsolute(t *testing.T) {
 	}
 }
 
-func TestGenerate_VideoSeeksTenPercent(t *testing.T) {
+func TestGenerate_VideoLooksAtSeveralPoints(t *testing.T) {
 	e := setup(t, nil)
 	f := row("v.mp4", media.KindVideo)
 	f.DurationMs = 60000
 	if err := e.g.Generate(context.Background(), f, "256"); err != nil {
 		t.Fatal(err)
 	}
-	c := e.fake.CallsSnapshot()[0]
-	if c[0] != "ffmpeg" || !hasSeq(c, "-ss", "6.000") || !hasSeq(c, "-vf", "scale=256:256:force_original_aspect_ratio=decrease") || slices.Contains(c, "-hwaccel") ||
-		!hasSeq(c, "-c:v", "libwebp", "-quality", "80", "-y") {
-		t.Fatalf("call %v", c)
+	calls := e.fake.CallsSnapshot()
+	if len(calls) < len(frameAt) {
+		t.Fatalf("calls %v", calls)
+	}
+	for i, ss := range []string{"9.000", "21.000", "33.000", "45.000"} {
+		c := calls[i]
+		if c[0] != "ffmpeg" || !hasSeq(c, "-ss", ss) || !hasSeq(c, "-vf", "scale=256:256:force_original_aspect_ratio=decrease") || slices.Contains(c, "-hwaccel") {
+			t.Fatalf("call %d %v", i, c)
+		}
+	}
+	if last := calls[len(calls)-1]; !hasSeq(last, "-c:v", "libwebp", "-quality", "80", "-y") {
+		t.Fatalf("last call %v", last)
+	}
+	if !strings.HasSuffix(e.g.Path(f, "256"), "_256r2.webp") || len(leftovers(e.g, f, "256")) != 0 {
+		t.Fatalf("path %s, left %v", e.g.Path(f, "256"), leftovers(e.g, f, "256"))
 	}
 }
 
@@ -194,7 +205,7 @@ func TestGenerate_VAAPIFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := e.fake.CallsSnapshot()
-	if len(c) != 2 || !hasSeq(c[0], "-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128") || slices.Contains(c[1], "-hwaccel") {
+	if len(c) < 2 || !hasSeq(c[0], "-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128") || slices.Contains(c[1], "-hwaccel") {
 		t.Fatalf("calls %v", c)
 	}
 	if !e.g.Exists(f, "256") {
@@ -562,7 +573,7 @@ func TestHandler_UnprobedCoverIsExempt(t *testing.T) {
 	}
 }
 
-func TestHandler_ProbedVideoSeeksTenPercent(t *testing.T) {
+func TestHandler_ProbedVideoSeeksByDuration(t *testing.T) {
 	e, r, store := videoHandlerEnv(t, "v.mp4")
 	if _, err := store.DB.Exec(`UPDATE files SET duration_ms=40000, probed_mtime=mtime WHERE id=?`, r.ID); err != nil {
 		t.Fatal(err)
@@ -570,7 +581,7 @@ func TestHandler_ProbedVideoSeeksTenPercent(t *testing.T) {
 	if err := Handler(e.g)(context.Background(), jobs.Job{TargetID: r.ID, Arg: "256"}); err != nil {
 		t.Fatal(err)
 	}
-	if c := e.fake.CallsSnapshot(); len(c) != 1 || !hasSeq(c[0], "-ss", "4.000") {
+	if c := e.fake.CallsSnapshot(); len(c) == 0 || !hasSeq(c[0], "-ss", "6.000") {
 		t.Fatalf("calls %v", c)
 	}
 }

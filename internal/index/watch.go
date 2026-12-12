@@ -221,7 +221,7 @@ func (w *Watcher) ScanAll(ctx context.Context) error {
 }
 
 func (w *Watcher) hiddenSkipped(name string) bool {
-	return !w.S.ShowHidden && strings.HasPrefix(name, ".")
+	return isTrickplay(name) || (!w.S.ShowHidden && strings.HasPrefix(name, "."))
 }
 
 // addTree watches dir and every non-hidden, non-symlinked subdirectory; the
