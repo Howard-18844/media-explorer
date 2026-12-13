@@ -16,6 +16,7 @@ import (
 
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/libraries"
@@ -51,6 +52,8 @@ type Deps struct {
 	TranscodeLimit int
 	// Meta looks up details of ASMR and JAV works; nil: turned off.
 	Meta *metadata.Service
+	// Idle is told when someone uses the app; nil: nothing waits for that.
+	Idle *idle.Gate
 }
 
 type server struct {
@@ -96,6 +99,7 @@ func (s *server) handler() http.Handler {
 	in := http.NewServeMux()
 	in.HandleFunc("POST /api/logout", s.logout)
 	in.HandleFunc("GET /api/me", s.me)
+	in.HandleFunc("POST /api/active", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	in.HandleFunc("GET /api/roots", s.roots)
 	in.HandleFunc("GET /api/tree", s.tree)
 	in.HandleFunc("GET /api/ls", s.ls)
@@ -111,9 +115,22 @@ func (s *server) handler() http.Handler {
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
-	top.Handle("/api/", d.Auth.Middleware(in))
+	top.Handle("/api/", d.Auth.Middleware(used(d.Idle, in)))
 	top.Handle("/", uiHandler(d.UI))
 	return top
+}
+
+// used notes that someone is using the app. The page says so itself, with
+// POST /api/active on a touch or a key, and playback by saving its place: an
+// open page that nobody looks at also asks for things, above all whenever
+// background work has found something.
+func used(g *idle.Gate, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			g.Touch()
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

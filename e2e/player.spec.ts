@@ -43,6 +43,28 @@ test('search finds folders by name and Esc clears it', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /Results for/ })).toBeHidden()
 })
 
+test('opening a found folder keeps the results up until it has loaded', async ({ page }) => {
+  await login(page)
+  let fail = true
+  await page.route(/\/api\/folder\?/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1000))
+    if (fail) await route.fulfill({ status: 500, json: { error: 'boom' } })
+    else await route.continue()
+  })
+  const results = page.getByRole('heading', { name: /Results for/ })
+  await page.getByRole('searchbox', { name: 'Search' }).fill('Song B')
+  const found = page.getByRole('option').filter({ hasText: 'Song B' }).first()
+  await found.dblclick()
+  await expect(page.getByRole('alert')).toBeVisible() // a failed load leaves the results
+  await expect(results).toBeVisible()
+  fail = false
+  await found.dblclick()
+  await page.waitForTimeout(300)
+  await expect(results).toBeVisible()
+  await expect(page).toHaveURL(/#\/i\/media\/Music\/Song%20B$/)
+  await expect(results).toBeHidden()
+})
+
 test('tags can be added, sorted by and removed', async ({ page }) => {
   await login(page)
   await open(page, 'media/Photos')

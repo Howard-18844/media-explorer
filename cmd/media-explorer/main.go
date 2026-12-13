@@ -24,6 +24,7 @@ import (
 	"github.com/davidho/media-explorer/internal/db"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/libraries"
@@ -96,6 +97,8 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 
 	q := jobs.New(database, cfg.ThumbWorkers)
 	q.BackgroundLimit = cfg.BackgroundWorkers
+	gate := idle.New(cfg.IdleWait)
+	q.Hold = gate.Left
 	registerJobs(q, store, roots, runner, gen, bus)
 	q.Start(ctx)
 
@@ -107,6 +110,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 
 	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor}
 	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
+	watcher.Idle = gate
 	var wg sync.WaitGroup
 	wg.Add(4)
 	// Registered after the first Check: drives already online are covered by
@@ -143,12 +147,12 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		}
 	}()
 
-	go func() { defer wg.Done(); backupLoop(ctx, database, backupDir) }()
+	go func() { defer wg.Done(); backupLoop(ctx, database, backupDir, gate) }()
 
 	var meta *metadata.Service
 	if cfg.Metadata {
 		meta = &metadata.Service{DB: database, C: metadata.NewClient(cfg.MetadataProxy), Bus: bus,
-			ASMRNames: cfg.ASMRFolders, JAVNames: cfg.JAVFolders}
+			ASMRNames: cfg.ASMRFolders, JAVNames: cfg.JAVFolders, Idle: gate}
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.Run(ctx) }()
 	}
@@ -161,7 +165,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		UI:   ui,
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
-		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta,
+		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
 				"volumes": volumeCounts(monitor.List())}
@@ -238,9 +242,13 @@ func volumeCounts(vs []volumes.Volume) map[string]int {
 	return c
 }
 
-// backupLoop snapshots the database about a minute after start, then daily.
-func backupLoop(ctx context.Context, database *sql.DB, dir string) {
+// backupLoop snapshots the database about a minute after start, then daily,
+// each time as soon as nobody is using the app.
+func backupLoop(ctx context.Context, database *sql.DB, dir string, gate *idle.Gate) {
 	backup := func() {
+		if gate.Wait(ctx) != nil {
+			return
+		}
 		if _, err := db.Backup(database, dir, time.Now(), 7); err != nil && ctx.Err() == nil {
 			slog.Error("db backup failed", "err", err)
 		}

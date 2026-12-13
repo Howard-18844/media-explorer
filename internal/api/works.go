@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/davidho/media-explorer/internal/fold"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/metadata"
 )
@@ -19,6 +24,9 @@ import (
 func (s *server) registerWorks(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/terms", s.terms)
 	mux.HandleFunc("PUT /api/work", s.putWork)
+	mux.HandleFunc("GET /api/work/find", s.findWork)
+	mux.HandleFunc("GET /api/work/cover", s.workCover)
+	mux.HandleFunc("GET /api/chars", s.chars)
 	mux.HandleFunc("GET /api/metadata", s.metadataStatus)
 }
 
@@ -83,11 +91,22 @@ func (d *Deps) works(pairs [][2]string, terms bool) (map[string]*WorkInfo, error
 		if err := ts.Scan(&root, &rel, &t.Kind, &t.Name, &t.Alt); err != nil {
 			return nil, err
 		}
-		if w := out[pathKey(root, rel)]; w != nil {
+		t.Name, t.Alt = shownTerm(t.Kind, t.Name, t.Alt)
+		w := out[pathKey(root, rel)]
+		if w != nil && !slices.ContainsFunc(w.Terms, func(o metadata.Term) bool { return o.Kind == t.Kind && o.Name == t.Name }) {
 			w.Terms = append(w.Terms, t)
 		}
 	}
 	return out, ts.Err()
+}
+
+// shownTerm orders the two names of a term for showing: tags go by their
+// Japanese name (kept as alt), as the sites list them. termCond finds either.
+func shownTerm(kind, name, alt string) (string, string) {
+	if kind == metadata.KindTag && alt != "" {
+		return alt, name
+	}
+	return name, alt
 }
 
 func pairsOf(rows []index.FileRow) [][2]string {
@@ -132,7 +151,8 @@ type termCount struct {
 // looked-up ones together), people, circles and series, most used first, and
 // the years and months works were released in, latest first.
 func (s *server) terms(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.Store.DB.QueryContext(r.Context(), `SELECT kind, name, MAX(alt), COUNT(*) FROM work_terms wt
+	rows, err := s.Store.DB.QueryContext(r.Context(), `SELECT kind, name, MAX(alt), COUNT(DISTINCT root || char(0) || rel) FROM (
+				SELECT root, rel, kind, iif(kind='tag' AND alt<>'', alt, name) COLLATE NOCASE name, iif(kind='tag' AND alt<>'', name, alt) alt FROM work_terms) wt
 			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=wt.root AND f.rel=wt.rel) GROUP BY kind, name
 		UNION ALL SELECT 'tag', t.name, '', COUNT(*) FROM tags t JOIN file_tags ft ON ft.tag_id=t.id
 			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=ft.root AND f.rel=ft.rel) GROUP BY t.id
@@ -160,6 +180,9 @@ func (s *server) terms(w http.ResponseWriter, r *http.Request) {
 		k := kind + "\x00" + strings.ToLower(t.Name)
 		if i, seen := at[k]; seen {
 			lists[kind][i].Count += t.Count
+			if lists[kind][i].Alt == "" {
+				lists[kind][i].Alt = t.Alt
+			}
 			continue
 		}
 		at[k] = len(lists[kind])
@@ -202,6 +225,74 @@ func (s *server) metadataStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+// chars lists the characters a search treats as one, for the lists the page
+// filters by itself.
+func (s *server) chars(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	io.WriteString(w, fold.Forms)
+}
+
+const (
+	metaOff     = "looking up details is turned off on this server (ME_METADATA)"
+	siteRefused = "the site could not be reached or refused the request; try again later"
+	maxFindText = 200
+)
+
+// findWork searches for the work a title or a code means, for the user to
+// pick the right one.
+func (s *server) findWork(w http.ResponseWriter, r *http.Request) {
+	if s.Meta == nil {
+		writeErr(w, http.StatusConflict, metaOff)
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" || utf8.RuneCountInString(q) > maxFindText {
+		writeErr(w, http.StatusBadRequest, "type a title or a code")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	found, err := s.Meta.C.Find(ctx, q)
+	switch {
+	case errors.Is(err, metadata.ErrRefused), errors.Is(err, context.DeadlineExceeded):
+		writeErr(w, http.StatusBadGateway, siteRefused)
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	for i := range found {
+		if found[i].Cover != "" {
+			found[i].Cover = "/api/work/cover?p=" + url.QueryEscape(found[i].Cover)
+		}
+	}
+	if found == nil {
+		found = []metadata.Found{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": found})
+}
+
+// workCover passes a search result's picture on: the page itself may only
+// load pictures from this server, and DLsite may only be reachable from it.
+func (s *server) workCover(w http.ResponseWriter, r *http.Request) {
+	if s.Meta == nil {
+		writeErr(w, http.StatusConflict, metaOff)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	b, ct, err := s.Meta.C.Cover(ctx, r.URL.Query().Get("p"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "no picture")
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Write(b)
+}
+
 // putWork sets the work a folder or file is by its code ("" removes the
 // details) and answers with what was found.
 func (s *server) putWork(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +304,7 @@ func (s *server) putWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Meta == nil {
-		writeErr(w, http.StatusConflict, "looking up details is turned off on this server (ME_METADATA)")
+		writeErr(w, http.StatusConflict, metaOff)
 		return
 	}
 	root, row, code, msg := s.resolveEntry(in.Path)
@@ -228,7 +319,7 @@ func (s *server) putWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no work with that code was found")
 		return
 	case errors.Is(err, metadata.ErrRefused), errors.Is(err, context.DeadlineExceeded):
-		writeErr(w, http.StatusBadGateway, "the site could not be reached or refused the request; try again later")
+		writeErr(w, http.StatusBadGateway, siteRefused)
 		return
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, "internal error")

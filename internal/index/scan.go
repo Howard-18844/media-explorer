@@ -34,6 +34,10 @@ type Scanner struct {
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
 
+	// pause, when set, is called between the folders of a full scan, which
+	// holds nothing at that point. Only Watcher.ScanAll sets it.
+	pause func(ctx context.Context) error
+
 	// Test hooks; nil means the default.
 	entryInfo     func(fs.DirEntry) (fs.FileInfo, error)
 	beforeDeletes func()
@@ -134,6 +138,18 @@ func (s *Scanner) ScanAll(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// emptyRoots lists the roots of which nothing has been indexed yet.
+func (s *Scanner) emptyRoots() []config.Root {
+	var out []config.Root
+	for _, r := range s.Roots.List() {
+		var some bool
+		if err := s.Store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM files WHERE root=?)`, r.Name).Scan(&some); err == nil && !some {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 type known struct {
@@ -415,6 +431,11 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 
 	if recursive {
 		for _, sub := range subdirs {
+			if s.pause != nil {
+				if err := s.pause(ctx); err != nil {
+					return err
+				}
+			}
 			if err := s.ScanDir(ctx, root, sub, true); err != nil {
 				return err
 			}

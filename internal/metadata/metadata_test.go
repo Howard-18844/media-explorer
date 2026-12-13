@@ -11,9 +11,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/db"
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/idle"
 )
 
 func TestCodes(t *testing.T) {
@@ -23,6 +25,14 @@ func TestCodes(t *testing.T) {
 	} {
 		if got := ASMRCode(in); got != want {
 			t.Errorf("ASMRCode(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"R123456 title": "RJ123456", "題名【R01394299】": "RJ01394299", "R123456耳かき": "RJ123456", "RJ255000 R123456": "RJ255000",
+		"R20240101 trip": "", "R1234567 x": "", "HDR123456 x": "", "R123456b x": "",
+	} {
+		if got := LooseASMRCode(in); got != want {
+			t.Errorf("LooseASMRCode(%q) = %q, want %q", in, got, want)
 		}
 	}
 	for _, c := range []struct {
@@ -501,5 +511,26 @@ func TestLookup_MovedWorkThatIsNoLongerSold(t *testing.T) {
 	s.DB.QueryRow(`SELECT title FROM works WHERE rel='ASMR/new/RJ00000404' AND state='ok'`).Scan(&title)
 	if title != "kept" {
 		t.Errorf("the moved work lost its details: %q", title)
+	}
+}
+
+func TestPass_WaitsWhileTheAppIsUsed(t *testing.T) {
+	s, web := newService(t)
+	s.add(t, "dir", "ASMR", "ASMR/R01394299 わたしの題名", "Music", "Music/Album [r394299]")
+	s.add(t, "audio", "ASMR/R01394299 わたしの題名/1.mp3", "Music/Album [r394299]/1.mp3")
+	s.Idle = idle.New(time.Hour)
+	s.Idle.Touch()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := s.pass(ctx); err == nil || len(web.calls) != 0 {
+		t.Fatalf("looked up while the app was in use: %v %v", err, web.calls)
+	}
+	s.Idle = nil
+	if _, err := s.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The bare number counts inside a longer name too, but only below an ASMR folder.
+	if got, want := s.state(t), map[string]string{"ASMR/R01394299 わたしの題名": "ok RJ01394299"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

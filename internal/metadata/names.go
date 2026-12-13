@@ -22,6 +22,8 @@ const wildcard = '○'
 var (
 	asmrCodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(R[JEB]|VJ|BJ)(\d{8}|\d{6})(?:[^0-9]|$)`)
 	bareCodeRe = regexp.MustCompile(`(?i)^R(\d{8}|\d{6})$`)
+	// The bare form inside a longer name. Eight digits start with 0, unlike a date.
+	looseCodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])R(0\d{7}|\d{6})(?:[^a-z0-9]|$)`)
 	onlyCodeRe = regexp.MustCompile(`(?i)^[\[(【]?(R[JEB]?|VJ|BJ)(\d{8}|\d{6})[\])】]?$`)
 	javCodeRe  = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])([a-z]{2,6})-(\d{3,5})([^0-9]|$)`)
 	// Without a dash only below a folder that says what it holds.
@@ -64,6 +66,18 @@ func ASMRCode(name string) string {
 			p = "RJ"
 		}
 		return p + m[2]
+	}
+	return ""
+}
+
+// LooseASMRCode also takes the digits after an R from inside a longer name
+// ("R123456 title"); it is for names that surely are about a sound work.
+func LooseASMRCode(name string) string {
+	if c := ASMRCode(name); c != "" {
+		return c
+	}
+	if m := looseCodeRe.FindStringSubmatch(norm.NFKC.String(name)); m != nil {
+		return "RJ" + m[1]
 	}
 	return ""
 }

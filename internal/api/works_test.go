@@ -24,7 +24,7 @@ func (e *env) work(rel, code, title string, terms ...string) {
 			e.t.Fatal(err)
 		}
 	}
-	if _, err := e.db.Exec(`UPDATE works SET search=? WHERE rel=?`, strings.ToLower(strings.Join(text, "\n")), rel); err != nil {
+	if _, err := e.db.Exec(`UPDATE works SET search=me_fold(?) WHERE rel=?`, strings.ToLower(strings.Join(text, "\n")), rel); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -39,6 +39,9 @@ func TestWorks_ListingFolderAndSearch(t *testing.T) {
 	e.add("ASMR/Other/x.mp3", "audio", 1, 1, false, "")
 	e.add("SSIS-001.mp4", "video", 1, 1, false, "")
 	e.add("plain.mp4", "video", 1, 1, false, "")
+	for _, n := range []string{"图书馆之夜.txt", "圖書館.txt", "図書館で.txt"} {
+		e.add(n, "other", 1, 1, false, "")
+	}
 	e.work("ASMR/RJ01394299", "RJ01394299", "刺青極妻", "tag:Married Woman=人妻", "tag:Slave=奴隷", "actor:佐々木サキ", "maker:ゆずゆず製作所", "author:甘海老", "scenario:甘海老", "illust:oekakizuki", "series:夜の話")
 	e.work("ASMR/Other", "RJ000001", "べつの作品", "tag:Married Woman=人妻", "actor:ほかのひと", "author:甘海老", "scenario:龍生")
 	e.work("SSIS-001.mp4", "SSIS-001", "First", "tag:Drama=ドラマ", "actor:Tsukasa Aoi=葵つかさ", "maker:S1")
@@ -51,6 +54,9 @@ func TestWorks_ListingFolderAndSearch(t *testing.T) {
 	w := entryNamed(t, out.Entries, "RJ01394299")
 	if w.Label != "刺青極妻" || w.Work == nil || len(w.Work.Terms) != 8 {
 		t.Fatalf("code-named folder: %q %+v", w.Label, w.Work)
+	}
+	if got := w.Work.Terms[0]; got.Name != "人妻" || got.Alt != "Married Woman" {
+		t.Fatalf("tag shown as %+v", got)
 	}
 	if o := entryNamed(t, out.Entries, "Other"); o.Label != "" || o.Work == nil {
 		t.Fatalf("a named folder keeps its name: %+v", o)
@@ -87,6 +93,14 @@ func TestWorks_ListingFolderAndSearch(t *testing.T) {
 	}{
 		{"q=" + q("刺青"), []string{"RJ01394299"}}, // by title, short word
 		{"q=" + q("佐々木サキ"), []string{"RJ01394299"}},
+		// Simplified, traditional and Japanese characters find each other,
+		// in details and in names, long words and short ones.
+		{"q=" + q("刺青极妻"), []string{"RJ01394299"}},
+		{"q=" + q("极妻"), []string{"RJ01394299"}},
+		{"q=" + q("龙生"), []string{"Other"}},
+		{"q=" + q("图书馆"), []string{"図書館で.txt", "图书馆之夜.txt", "圖書館.txt"}},
+		{"q=" + q("圖書"), []string{"図書館で.txt", "图书馆之夜.txt", "圖書館.txt"}},
+		{"q=" + q("図書館"), []string{"図書館で.txt", "图书馆之夜.txt", "圖書館.txt"}},
 		{"q=" + q("married"), []string{"Other", "RJ01394299"}},
 		{"q=" + q("葵つかさ"), []string{"SSIS-001.mp4"}},
 		{"q=" + q("ssis first"), []string{"SSIS-001.mp4"}}, // one word in the name, one in the title
@@ -125,7 +139,8 @@ func TestWorks_ListingFolderAndSearch(t *testing.T) {
 
 	var terms map[string][]termCount
 	c.decode("GET", "/api/terms", "", &terms)
-	if got := terms["tags"]; len(got) != 3 || got[0].Count != 2 || got[0].Name != "Drama" || got[1].Alt != "人妻" {
+	// Looked-up tags go by their Japanese name; one typed by hand stays as typed.
+	if got, want := terms["tags"], []termCount{{"人妻", "Married Woman", 2}, {"Drama", "", 1}, {"ドラマ", "Drama", 1}, {"奴隷", "Slave", 1}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("tags %+v", got)
 	}
 	if len(terms["actors"]) != 3 || len(terms["makers"]) != 2 {
@@ -140,6 +155,14 @@ func TestWorks_ListingFolderAndSearch(t *testing.T) {
 		t.Fatalf("months %v, terms %+v", months, terms)
 	}
 	// Turned off in this environment.
+	for _, p := range []string{"/api/work/find?q=x", "/api/work/cover?p=/resize/a.jpg"} {
+		if code := c.decode("GET", p, "", nil); code != 409 {
+			t.Errorf("%s: %d", p, code)
+		}
+		if code := e.anon().json("GET", p, "", nil); code != 401 {
+			t.Errorf("%s signed out: %d", p, code)
+		}
+	}
 	if code := c.putJSON("/api/work", map[string]any{"path": "media/plain.mp4", "code": "SSIS-001"}); code != 409 {
 		t.Fatalf("put work: %d", code)
 	}

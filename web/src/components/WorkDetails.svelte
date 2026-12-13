@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { api, type TermKind, type Work } from '../lib/api'
+  import type { TermKind, Work } from '../lib/api'
+  import WorkFinder from './WorkFinder.svelte'
 
   // What was looked up about a folder or file, and a way to correct it.
   let { work, path, own = true, shown = '', onTerm, onChanged }: {
@@ -14,35 +15,21 @@
   const ROWS: { kind: TermKind; label: string }[] = [
     { kind: 'maker', label: 'Circle' }, { kind: 'month', label: 'Released' }, { kind: 'series', label: 'Series' },
     { kind: 'author', label: 'Author' }, { kind: 'scenario', label: 'Scenario' }, { kind: 'illust', label: 'Illustration' },
-    { kind: 'actor', label: 'Cast' }, { kind: 'music', label: 'Music' }, { kind: 'tag', label: 'Tags' },
+    { kind: 'actor', label: 'Cast' }, { kind: 'music', label: 'Music' }, { kind: 'tag', label: 'ジャンル' },
   ]
   const link = $derived(
     !work ? '' : work.source === 'dlsite' ? 'https://www.dlsite.com/maniax/work/=/product_id/' + work.code + '.html' : 'https://r18.dev/videos/vod/movies/list/?dvd_id=' + work.code,
   )
   const rowLabel = (r: (typeof ROWS)[number]) => (work?.source === 'r18' && r.kind === 'maker' ? 'Studio' : work?.source === 'dlsite' && r.kind === 'actor' ? 'Voice' : r.label)
 
-  let editing = $state(false)
-  let code = $state('')
-  let busy = $state(false)
-  let err = $state('')
+  let finding = $state(false)
+  // The value, not the prop: that also changes when the same folder is merely loaded again, which
+  // must not close the window.
+  const at = $derived(path)
   $effect(() => {
-    void path
-    editing = false
-    err = ''
+    void at
+    finding = false
   })
-  async function save(c: string) {
-    busy = true
-    err = ''
-    try {
-      await api.setWork(path, c)
-      editing = false
-      onChanged()
-    } catch (e) {
-      err = (e as Error).message
-    } finally {
-      busy = false
-    }
-  }
 </script>
 
 <div class="work">
@@ -69,17 +56,8 @@
     {/each}
   {/if}
   {#if own}
-    {#if editing}
-      <form class="edit" onsubmit={(e) => { e.preventDefault(); if (code.trim()) save(code) }}>
-        <input class="field" aria-label="Code" placeholder="RJ01394299 or SSIS-001" bind:value={code} disabled={busy} spellcheck="false" autocapitalize="characters" />
-        <button class="btn primary" disabled={busy || !code.trim()}>{busy ? 'Looking up…' : 'Look up'}</button>
-        {#if work}<button type="button" class="btn" disabled={busy} onclick={() => save('')}>Remove details</button>{/if}
-        <button type="button" class="btn" disabled={busy} onclick={() => (editing = false)}>Cancel</button>
-      </form>
-    {:else}
-      <button class="fix" onclick={() => { code = work?.code ?? ''; err = ''; editing = true }}>{work ? 'Wrong details? Change the code' : 'Add details by code'}</button>
-    {/if}
-    {#if err}<p class="err" role="alert">{err}</p>{/if}
+    <button class="fix" onclick={() => (finding = true)}>{work ? 'Wrong details? Find the right ones' : 'Find details by title or code'}</button>
+    {#if finding}<WorkFinder {path} {work} {onChanged} onClose={() => (finding = false)} />{/if}
   {/if}
 </div>
 
@@ -96,7 +74,4 @@
   .term { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-weight: 600; text-align: left; }
   .term:hover { background: var(--selected); }
   .fix { justify-self: start; padding: 0; background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; }
-  .edit { display: flex; flex-wrap: wrap; gap: 6px; }
-  .edit .field { flex: 1 1 150px; min-width: 0; }
-  .edit .btn { height: 34px; padding: 0 12px; }
 </style>

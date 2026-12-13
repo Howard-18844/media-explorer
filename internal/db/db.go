@@ -3,14 +3,27 @@ package db
 
 import (
 	"database/sql"
+	"database/sql/driver"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+
+	"github.com/davidho/media-explorer/internal/fold"
 )
+
+// me_fold(text) is fold.String for the triggers that keep the name index.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("me_fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if s, ok := args[0].(string); ok {
+			return fold.String(s), nil
+		}
+		return args[0], nil
+	})
+}
 
 // Open opens (creating if needed) the database at path in WAL mode and
 // applies pending migrations.

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/fold"
+	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/media"
 )
 
@@ -31,6 +33,7 @@ type Service struct {
 	// ASMRNames and JAVNames are lower-case words; a folder whose name
 	// contains one says what is below it.
 	ASMRNames, JAVNames []string
+	Idle                *idle.Gate // lookups wait until nobody uses the app; nil: they never wait
 
 	mu      sync.Mutex
 	waiting int
@@ -52,17 +55,18 @@ const maxFails = 3
 
 // Status is the state shown in the settings.
 type Status struct {
-	On      bool   `json:"on"`
-	Found   int    `json:"found"`
-	None    int    `json:"none"`
-	Waiting int    `json:"waiting"`
-	Proxy   bool   `json:"proxy"`
-	Error   string `json:"error,omitempty"`
+	On       bool   `json:"on"`
+	Found    int    `json:"found"`
+	None     int    `json:"none"`
+	Waiting  int    `json:"waiting"`
+	Proxy    bool   `json:"proxy"`
+	WhenIdle bool   `json:"whenIdle"` // the rest is looked up while nobody uses the app
+	Error    string `json:"error,omitempty"`
 }
 
 // Status counts what has been looked up.
 func (s *Service) Status() (Status, error) {
-	st := Status{On: true, Proxy: s.C.Proxy != nil}
+	st := Status{On: true, Proxy: s.C.Proxy != nil, WhenIdle: s.Idle != nil}
 	err := s.DB.QueryRow(`SELECT COUNT(CASE state WHEN 'ok' THEN 1 END), COUNT(CASE state WHEN 'none' THEN 1 END) FROM works`).Scan(&st.Found, &st.None)
 	s.mu.Lock()
 	st.Waiting, st.Error = s.waiting, s.lastErr
@@ -163,16 +167,24 @@ func (s *Service) pass(ctx context.Context) (settled int, refused error) {
 	for {
 		// A folder that is not a work makes its subfolders candidates, so
 		// the list is made again after each round.
+		if err := s.Idle.Wait(ctx); err != nil {
+			return settled, err
+		}
 		list, err := s.targets(ctx)
 		if err != nil {
 			return settled, err
 		}
-		left, tried := len(list), 0
+		left, tried, stale := len(list), 0, false
 		s.setWaiting(left)
 		for _, t := range list {
 			k := key{t.root, t.rel}
 			if skip[k] || fails[t.source] >= maxFails {
 				continue
+			}
+			if s.Idle.Busy() {
+				// Whoever uses the app may change what is left to look up.
+				stale = true
+				break
 			}
 			tried++
 			err := s.lookup(ctx, t)
@@ -190,7 +202,7 @@ func (s *Service) pass(ctx context.Context) (settled int, refused error) {
 				return settled, err
 			}
 		}
-		if tried == 0 {
+		if tried == 0 && !stale {
 			return settled, refused
 		}
 	}
@@ -311,7 +323,7 @@ func (s *Service) SetCode(ctx context.Context, root, rel, code string) error {
 		s.changed(root, rel)
 		return nil
 	}
-	source, c := "dlsite", ASMRCode(code)
+	source, c := "dlsite", LooseASMRCode(code)
 	if c == "" {
 		if source, c = "r18", JAVCode(code, true); c == "" {
 			return ErrNotFound
@@ -395,7 +407,7 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 			manual=excluded.manual, checked_at=excluded.checked_at, search=excluded.search, details=excluded.details
 		WHERE excluded.manual=1 OR works.manual=0`,
 		root, rel, state, w.Source, w.Code, w.Title, w.AltTitle, w.Released, w.Rating, manual, time.Now().UnixMilli(),
-		strings.ToLower(strings.Join(text, "\n")), details)
+		fold.String(strings.ToLower(strings.Join(text, "\n"))), details)
 	if err != nil {
 		return err
 	}
@@ -555,7 +567,11 @@ func (s *Service) targets(ctx context.Context) ([]target, error) {
 	}
 	for _, k := range order {
 		d := dirs[k]
-		if code := ASMRCode(d.name); code != "" {
+		code := ASMRCode(d.name)
+		if code == "" && below(k, s.ASMRNames) > 0 { // elsewhere R123456 may be a date or a label's number
+			code = LooseASMRCode(d.name)
+		}
+		if code != "" {
 			if !covered(k) {
 				add(target{root: k.root, rel: k.rel, name: d.name, isDir: true, code: code, source: "dlsite"})
 			}
@@ -584,7 +600,7 @@ func (s *Service) targets(ctx context.Context) ([]target, error) {
 		if f.kind == media.KindAudio {
 			// A work that is a single file straight in the ASMR folder.
 			if below(f.key, s.ASMRNames) == 1 {
-				t := target{root: f.root, rel: f.rel, name: stem(f.name), code: ASMRCode(stem(f.name)), source: "dlsite"}
+				t := target{root: f.root, rel: f.rel, name: stem(f.name), code: LooseASMRCode(stem(f.name)), source: "dlsite"}
 				if t.code != "" || Query(t.name) != "" {
 					add(t)
 				}

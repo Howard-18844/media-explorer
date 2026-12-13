@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/fold"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/metadata"
@@ -59,13 +60,14 @@ func searchWhere(sf searchFilters, root *config.Root, rel string) (string, []any
 	var args []any
 	const inWork = `SELECT x.id FROM works w CROSS JOIN files x ON x.root=w.root AND x.rel=w.rel
 		WHERE w.state='ok' AND w.search LIKE ? ESCAPE '\'`
-	for _, t := range strings.Fields(sf.q) {
+	// The index and the details hold every character in one form (fold).
+	for _, t := range strings.Fields(fold.String(sf.q)) {
 		like := likeContains(strings.ToLower(t))
 		if utf8.RuneCountInString(t) >= trigramMin {
 			conds = append(conds, `f.id IN (SELECT rowid FROM files_fts WHERE files_fts MATCH ? UNION `+inWork+`)`)
 			args = append(args, ftsPhrase(t), like)
 		} else {
-			conds = append(conds, `(f.name LIKE ? ESCAPE '\' OR f.id IN (`+inWork+`))`)
+			conds = append(conds, `f.id IN (SELECT rowid FROM files_fts WHERE name LIKE ? ESCAPE '\' UNION `+inWork+`)`)
 			args = append(args, likeContains(t), like)
 		}
 	}

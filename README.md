@@ -68,6 +68,7 @@ Unplugged drives keep their library entries: items show greyed as offline and co
 After first start the app works through every drive in the background: it reads each video's details and makes a small thumbnail. That uses one CPU core at low priority (nice 10, so Jellyfin and other services win) until it has seen everything; larger thumbnails and hover previews are made only for folders you open. Tune it in `.env`, then `docker compose up -d`:
 
 - `BACKGROUND_WORKERS=1` — background jobs at once (raise to finish the first pass sooner).
+- `IDLE_WAIT=1m` — background work only goes on once nobody has used the app for this long: full scans, thumbnails made ahead of time, title lookups and backups stop while you browse or play something. What you open, and folders that change, are still handled at once. `0` never waits.
 - `THUMB_WORKERS=2` — all jobs at once, including what you are looking at.
 - `RESCAN_INTERVAL=6h` — full safety-net rescan of all drives.
 - `TRANSCODE_LIMIT=1` — videos converted at once while you watch. Files the browser can't play (HEVC, MPEG-2, DTS/AC-3 audio, …) and the 1080p/720p quality choices are converted on the fly, on the Intel GPU when it's available (`/dev/dri`), otherwise on the CPU. Audio-only conversion is cheap and doesn't count. `0` turns video conversion off.
@@ -82,7 +83,7 @@ services:
 
 ## Titles, tags and credits
 
-ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSIS-001`) on r18.dev. Only the title or code is sent. A folder named just `RJ01394299` (or `R01394299`) shows its real title. A work's page shows its circle, release date, author, scenario, illustration, voice actors, music and tags; tapping one finds everything with it, and the search filters have the same lists. A wrong match is corrected with **Add details by code** on the folder's page. Settings in `.env`, then `docker compose up -d`:
+ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSIS-001`) on r18.dev. Only the title or code is sent. A folder named just `RJ01394299` (or `R01394299`) shows its real title. A work's page shows its circle, release date, author, scenario, illustration, voice actors, music and tags; tapping one finds everything with it, and the search filters have the same lists. A wrong or missing match is corrected with **Find details by title or code** on the folder's page: pick the right work from the results. Genres show in Japanese; the English name is searched too, and simplified Chinese, traditional Chinese and Japanese characters find each other in every search. Settings in `.env`, then `docker compose up -d`:
 
 - `METADATA=true` — `false` turns the lookups off.
 - `ASMR_FOLDERS=asmr`, `JAV_FOLDERS=jav` — words (comma separated) in the names of the folders that hold them.

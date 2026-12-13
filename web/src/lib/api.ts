@@ -40,10 +40,12 @@ export type Work = {
   rating?: number
   terms?: Term[]
 }
+// FoundWork: a search result to pick from; cover is a picture's address on this server.
+export type FoundWork = { source: Work['source']; code: string; title: string; maker?: string; type?: string; cover?: string }
 export type TermCount = { name: string; alt?: string; count: number }
 export type TermList = 'tags' | 'actors' | 'makers' | 'series' | 'authors' | 'scenarios' | 'illusts' | 'musics' | 'months'
 export type TermLists = Record<TermList, TermCount[]>
-export type MetadataStatus = { on: boolean; found: number; none: number; waiting: number; proxy: boolean; error?: string }
+export type MetadataStatus = { on: boolean; found: number; none: number; waiting: number; proxy: boolean; whenIdle?: boolean; error?: string }
 export type UserSettings = {
   hoverSound: boolean
   hoverDelayMs: number
@@ -114,7 +116,7 @@ export function onUnauthorized(fn: () => void): () => void {
   return () => unauthorizedSubs.delete(fn)
 }
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {}
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -122,6 +124,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     method,
     headers,
     credentials: 'same-origin',
+    signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   let data: any = null
@@ -156,6 +159,7 @@ export const api = {
     csrf = m.csrf
     return m
   },
+  active: () => call<void>('POST', '/api/active'),
   libraries: () => call<Library[]>('GET', '/api/libraries'),
   library: (id: number, view: LibraryView, sort?: string, order?: string) =>
     call<{ library: Library; folders: LibraryFolder[]; entries: Entry[] }>(
@@ -167,7 +171,8 @@ export const api = {
   deleteLibrary: (id: number) => call<void>('DELETE', `/api/libraries/${id}`),
   reorderLibraries: (ids: number[]) => call<void>('PUT', '/api/libraries/order', { ids }),
   volumes: () => call<Volume[]>('GET', '/api/volumes'),
-  search(p: SearchParams) {
+  // signal: calls the search off, on the server too.
+  search(p: SearchParams, signal?: AbortSignal) {
     const parts = ['q=' + q(p.q)]
     if (p.kinds?.length) parts.push('kind=' + p.kinds.join(','))
     for (const t of p.tags ?? []) parts.push('tag=' + q(t))
@@ -179,11 +184,12 @@ export const api = {
     if (p.stars) parts.push('stars=' + p.stars)
     if (p.in) parts.push('in=' + q(p.in))
     if (p.limit) parts.push('limit=' + p.limit)
-    return call<SearchResult>('GET', '/api/search?' + parts.join('&'))
+    return call<SearchResult>('GET', '/api/search?' + parts.join('&'), undefined, signal)
   },
   tags: () => call<TagCount[]>('GET', '/api/tags'),
   terms: () => call<TermLists>('GET', '/api/terms'),
   setWork: (path: string, code: string) => call<{ work: Work | null; label?: string }>('PUT', '/api/work', { path, code }),
+  findWork: (text: string) => call<{ results: FoundWork[] }>('GET', '/api/work/find?q=' + q(text)),
   metadata: () => call<MetadataStatus>('GET', '/api/metadata'),
   setTags: (path: string, tags: string[]) => call<void>('PUT', '/api/tags', { path, tags }),
   // at: when the place was reached (ms), for one sent late.

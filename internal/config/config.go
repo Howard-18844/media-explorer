@@ -23,6 +23,10 @@ type Config struct {
 	// BackgroundWorkers caps how many of the ThumbWorkers may run
 	// background (whole-library) jobs at once.
 	BackgroundWorkers int
+	// IdleWait is how long nobody must have used the app before background
+	// work goes on (0: it never waits). The page says it is in use every 20
+	// seconds at most, so it can't be much shorter than that.
+	IdleWait time.Duration
 	// TranscodeLimit is how many video transcodes may run at once (0 = off).
 	TranscodeLimit int
 	RescanInterval time.Duration
@@ -63,6 +67,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.BackgroundWorkers, err = strconv.Atoi(get("ME_BACKGROUND_WORKERS", "1")); err != nil || c.BackgroundWorkers < 1 {
 		return Config{}, fmt.Errorf("ME_BACKGROUND_WORKERS: must be a positive integer")
+	}
+	if c.IdleWait, err = time.ParseDuration(get("ME_IDLE_WAIT", "1m")); err != nil || (c.IdleWait != 0 && c.IdleWait < 30*time.Second) {
+		return Config{}, fmt.Errorf("ME_IDLE_WAIT: must be at least 30s, such as 1m, or 0")
 	}
 	if c.TranscodeLimit, err = strconv.Atoi(get("ME_TRANSCODE_LIMIT", "1")); err != nil || c.TranscodeLimit < 0 {
 		return Config{}, fmt.Errorf("ME_TRANSCODE_LIMIT: must be 0 or a positive integer")

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/media"
 )
 
@@ -106,5 +107,19 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	s.serveFile(w, r, id)
+	s.serveFile(&playing{w, s.Idle}, r, id)
+}
+
+// playing counts a file sent to another player as use of the app for as long
+// as it is taking data.
+type playing struct {
+	http.ResponseWriter
+	gate *idle.Gate
+}
+
+func (p *playing) Unwrap() http.ResponseWriter { return p.ResponseWriter }
+
+func (p *playing) Write(b []byte) (int, error) {
+	p.gate.Touch()
+	return p.ResponseWriter.Write(b)
 }

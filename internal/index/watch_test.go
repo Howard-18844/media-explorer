@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/fsnotify/fsnotify"
 )
@@ -403,4 +405,58 @@ func TestWatcher_RescanSerialised(t *testing.T) {
 		t.Fatalf("scan concurrency %d, Rescan scans %d; want 1, 3", m, n)
 	}
 	e.rel(t, "a/x.jpg")
+}
+
+// A full scan stops while someone uses the app, and changed folders are still
+// scanned meanwhile. The first scan of all does not wait.
+func TestScanAll_WaitsWhileTheAppIsUsed(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/x.jpg", "x")
+	e.write(t, "b/y.jpg", "x")
+	w := NewWatcher(e.sc, 0, 0, 0, nil)
+	w.Idle = idle.New(time.Hour)
+	w.Idle.Touch()
+	if err := w.ScanAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.rel(t, "a/x.jpg")
+
+	// In use from the start: it does not begin.
+	e.write(t, "a/new.jpg", "x")
+	e.write(t, "b/new.jpg", "x")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := w.ScanAll(ctx); err == nil {
+		t.Fatal("scanned while the app was in use")
+	}
+	if n := e.count(t, `SELECT count(*) FROM files WHERE name='new.jpg'`); n != 0 {
+		t.Fatalf("%d new files found", n)
+	}
+	// In use from half way on: it stops there, without the lock.
+	w.Idle = idle.New(300 * time.Millisecond)
+	s := *e.sc
+	var first atomic.Bool
+	s.entryInfo = func(d fs.DirEntry) (fs.FileInfo, error) {
+		if first.CompareAndSwap(false, true) {
+			w.Idle.Touch()
+		}
+		return d.Info()
+	}
+	w.S = &s
+	done := make(chan error, 1)
+	go func() { done <- w.ScanAll(context.Background()) }()
+	eventually(t, 3*time.Second, "the scan to start", first.Load)
+	if err := w.Rescan(context.Background(), e.root, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM files WHERE rel='b/new.jpg'`); n != 1 {
+		t.Fatal("a changed folder had to wait")
+	}
+	if w.Idle.Busy() && e.count(t, `SELECT count(*) FROM files WHERE rel='a/new.jpg'`) != 0 {
+		t.Fatal("the full scan went on")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	e.rel(t, "a/new.jpg")
 }

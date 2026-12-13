@@ -72,6 +72,7 @@ type Client struct {
 	Direct, Proxy *http.Client
 	Gap           time.Duration
 	DLsite, R18   string // base URLs; tests replace them
+	Images        string // where DLsite keeps its covers
 
 	mu       sync.Mutex
 	last     time.Time
@@ -88,7 +89,7 @@ func NewClient(proxy *url.URL) *Client {
 		}
 		return &http.Client{Transport: t, Timeout: 30 * time.Second}
 	}
-	c := &Client{Direct: mk(nil), Gap: 2 * time.Second, DLsite: "https://www.dlsite.com", R18: "https://r18.dev"}
+	c := &Client{Direct: mk(nil), Gap: 2 * time.Second, DLsite: "https://www.dlsite.com", R18: "https://r18.dev", Images: "https://img.dlsite.jp"}
 	if proxy != nil {
 		c.Proxy = mk(proxy)
 	}
@@ -203,6 +204,8 @@ type dlProduct struct {
 		Name string          `json:"name"`
 		ID   json.RawMessage `json:"id"`
 	} `json:"genres"`
+	TypeName string          `json:"work_type_string"`
+	Thumb    json.RawMessage `json:"image_thumb"`
 	Creators json.RawMessage `json:"creaters"` // an object, or [] when there are none
 }
 
@@ -297,20 +300,11 @@ func (c *Client) ASMRByTitle(ctx context.Context, name string) (Work, error) {
 		return Work{}, ErrNotFound
 	}
 	for _, site := range []string{"maniax", "home"} { // adult works, then all-ages ones
-		b, err := c.get(ctx, c.DLsite+"/"+site+"/fsr/ajax/=/language/jp/keyword/"+url.QueryEscape(q)+"/per_page/30") // "+" for a space: "%20" is answered with 403
-		if errors.Is(err, ErrNotFound) {
-			continue
-		}
+		page, err := c.dlSearch(ctx, site, q)
 		if err != nil {
 			return Work{}, err
 		}
-		var page struct {
-			Result string `json:"search_result"`
-		}
-		if err := json.Unmarshal(b, &page); err != nil {
-			return Work{}, fmt.Errorf("%w (unexpected answer)", ErrRefused)
-		}
-		if h, ok := bestHit(name, parseHits(page.Result)); ok {
+		if h, ok := bestHit(name, parseHits(page)); ok {
 			return c.ASMRByCode(ctx, h.code)
 		}
 	}

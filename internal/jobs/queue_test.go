@@ -414,3 +414,38 @@ func TestStart_PrunesOldFailedJobs(t *testing.T) {
 		t.Fatalf("remaining jobs %v, want [2]", ids)
 	}
 }
+
+// While someone uses the app only what they are looking at is worked on; the
+// rest goes on by itself afterwards.
+func TestHold_BackgroundWaits(t *testing.T) {
+	q, _ := newQ(t, 2)
+	var until atomic.Int64
+	until.Store(time.Now().Add(250 * time.Millisecond).UnixNano())
+	q.Hold = func() time.Duration { return max(0, time.Until(time.Unix(0, until.Load()))) }
+	var early atomic.Int32
+	visible := make(chan struct{})
+	q.Handle("bg", func(ctx context.Context, j Job) error {
+		if q.Hold() > 0 {
+			early.Add(1)
+		}
+		return nil
+	})
+	q.Handle("vis", func(ctx context.Context, j Job) error { close(visible); return nil })
+	for i := int64(0); i < 5; i++ {
+		q.Enqueue("bg", i, "", PrioBackground)
+	}
+	start(t, q)
+	q.Enqueue("vis", 1, "", PrioVisible)
+	select {
+	case <-visible:
+		if q.Hold() == 0 {
+			t.Skip("machine too slow to tell")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a visible job waited")
+	}
+	waitDone(t, q)
+	if early.Load() != 0 {
+		t.Fatalf("%d background jobs ran while the app was in use", early.Load())
+	}
+}

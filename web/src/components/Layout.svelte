@@ -15,6 +15,7 @@
   import type { Mark } from './MarkButtons.svelte'
   import { player } from '../lib/player.svelte'
   import { native } from '../lib/native'
+  import { watchActivity } from '../lib/active'
   import { playable } from '../lib/playlist'
   import { debounce } from '../lib/debounce'
   import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, searchActive, searchParams, type Filters } from '../lib/search'
@@ -132,7 +133,6 @@
   const folderName = (p: string) => p.slice(p.lastIndexOf('/') + 1) || p
   // An item folder opens its page; one with a single video starts playing at once.
   async function openFolder(e: Entry) {
-    clearSearch()
     if (!(await go(itemLoc(e.path)))) return
     const d = folderData
     if (d && e.item?.mainKind === 'video' && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(0)
@@ -172,6 +172,7 @@
   // Search: the toolbar box and the filters; results replace the main view while active.
   let searchQ = $state('')
   let filters = $state<Filters>({ ...NO_FILTERS, kinds: readKinds() })
+  let searchEdits = 0 // counts changes by the user, so a finished load only closes the search it was started from
   let filtersOpen = $state(false) // the search page without anything searched for yet
   // What kinds to show is a lasting choice; the other filters belong to one search.
   function readKinds(): string[] {
@@ -183,6 +184,7 @@
     }
     filters = f
     filtersOpen = true
+    searchEdits++
   }
   // showTerm: a tag, person or circle on a details card: everything with it.
   function showTerm(kind: TermKind, name: string) {
@@ -208,10 +210,13 @@
   })
   const hereFolder = $derived(folderOf(current))
   let searchSeq = 0
+  let searchCall: AbortController | undefined // the running request; a newer search calls it off
   const runSearch = debounce(async (p: ReturnType<typeof searchParams>) => {
     const seq = ++searchSeq
+    searchCall?.abort()
+    searchCall = new AbortController()
     try {
-      const r = await api.search(p)
+      const r = await api.search(p, searchCall.signal)
       if (seq !== searchSeq) return
       results = r.entries ?? []
       const was = previewEntry?.path
@@ -231,6 +236,7 @@
     if (!searchActive(searchQ, filters)) {
       runSearch.cancel()
       searchSeq++
+      searchCall?.abort()
       results = []
       searchLoading = false
       searchErr = ''
@@ -493,39 +499,47 @@
   // Navigation commits to history, hash and tree only after a successful load. It reports whether
   // the location is now `path`; hl is a track for the folder page to point out.
   // replace: the browser already made the entry (a hash typed into the address bar).
+  // A search closes only once the new location is here: closed any sooner, the page behind it
+  // would show up while loading, and stay if the load fails.
   async function go(path: string, hl: string | null = null, replace = false): Promise<boolean> {
-    if (path === current) { highlight = hl; return true }
+    if (path === current) {
+      if (navLoads > 0) {
+        if (pendingPop) history.go(nav.index - pendingPop.me)
+        callOff()
+      }
+      clearSearch()
+      highlight = hl
+      return true
+    }
     const prev = current
+    const edits = searchEdits
     remember()
     if ((await navLoad(path)) !== 'ok') return false
     settlePop()
     nav.go(path)
     highlight = hl
-    commit(replace ? 'replace' : 'push')
+    commit(replace ? 'replace' : 'push', edits)
     arrive(prev)
     return true
-  }
-  // From the search results, opening something leaves the search.
-  function goFromSearch(path: string) {
-    clearSearch()
-    go(path)
   }
   async function move(target: string | null, apply: () => void) {
     if (target === null) return
     const prev = current
+    const edits = searchEdits
     remember()
     if ((await navLoad(target)) !== 'ok') return
     settlePop()
     apply()
     highlight = null
-    commit('push')
+    commit('push', edits)
     arrive(prev)
   }
   // Every app location is its own browser history entry, so the mouse's back/forward buttons,
   // the browser's buttons and a phone's back gesture all step through folders, not out of the app.
   type HistState = { me: number; loc: string }
   const histState = (): HistState => ({ me: nav.index, loc: nav.current })
-  function commit(mode: 'push' | 'replace' | 'none') {
+  function commit(mode: 'push' | 'replace' | 'none', edits: number) {
+    if (edits === searchEdits) clearSearch()
     // Going somewhere else leaves the player view (audio keeps playing in the bar).
     if (player.viewOpen) player.closeView()
     sync()
@@ -547,13 +561,23 @@
   }
 
   // The browser moved to one of our entries. Back first closes what covers the folder on a phone
-  // (player view, side panels); a location that fails to load puts the browser back where it was.
+  // (player view, side panels), then the search; a location that fails to load puts the browser back
+  // where it was.
   // A browser step whose load is still running. A folder opened meanwhile builds on the entry the
   // browser is now at, so the app's list catches up with it first.
   let pendingPop: HistState | null = null
   function settlePop() {
     if (pendingPop) nav.jump(pendingPop.me, pendingPop.loc)
     pendingPop = null
+  }
+  // callOff: the user changed their mind about a location that is still loading. What else was
+  // being fetched for this one is dropped with it, so ask again.
+  function callOff() {
+    loadSeq++
+    pendingPop = null
+    // An address typed in for it has its own entry by now.
+    if (typeof (history.state as HistState | null)?.me !== 'number') history.replaceState(histState(), '', toHash(current))
+    scheduleRefresh()
   }
   let navReady = false
   // The Android app's Back asks here first, so it also works with no history behind the page.
@@ -565,8 +589,10 @@
     else if (player.fullscreen) player.exitFullscreen()
     else if (player.viewOpen) player.closeView()
     else if (narrow && (treeOpen || previewOpen)) { treeOpen = false; previewOpen = false }
-    else if (searching) clearSearch()
-    else return false
+    else if (searching) {
+      clearSearch()
+      if (!pendingPop) callOff()
+    } else return false
     return true
   }
   async function onPop(e: PopStateEvent) {
@@ -575,17 +601,25 @@
     if (!s || typeof s.me !== 'number' || typeof s.loc !== 'string') return // a typed hash: onHash
     // Putting the browser back lands on the current entry again, which is ignored here.
     const delta = s.me - nav.index
-    if (delta === 0) return
+    if (delta === 0) {
+      if (pendingPop) callOff() // back again before the other location had loaded
+      return
+    }
     const undo = () => history.go(-delta)
     const panel = narrow && (treeOpen || previewOpen)
-    if (delta < 0 && (player.fullscreen || player.viewOpen || panel)) {
+    if (delta < 0 && (player.fullscreen || player.viewOpen || panel || searching)) {
       if (player.fullscreen) player.exitFullscreen()
       else if (player.viewOpen) player.closeView()
-      else { treeOpen = false; previewOpen = false }
+      else if (panel) { treeOpen = false; previewOpen = false }
+      else {
+        clearSearch()
+        callOff()
+      }
       undo()
       return
     }
     const prev = current
+    const edits = searchEdits
     remember()
     pendingPop = s
     const r = await navLoad(s.loc)
@@ -594,14 +628,13 @@
     if (r !== 'ok') { undo(); return }
     nav.jump(s.me, s.loc)
     highlight = null
-    commit('none')
+    commit('none', edits)
     arrive(prev)
   }
   // From a library: go to the entry's real folder and select it there.
   async function openLocation(e: Entry) {
     const p = parentOf(e.path)
     if (p === null) return
-    clearSearch()
     await go(p)
     if (current === p) selectReq = { path: e.path, seq: (selectReq?.seq ?? 0) + 1 }
   }
@@ -636,6 +669,7 @@
   }
 
   onMount(() => player.startNative())
+  onMount(() => watchActivity(api.active))
   onMount(() => {
     let closeEvents = () => {}
     let alive = true
@@ -689,7 +723,7 @@
       const s = history.state as HistState | null
       if (s && typeof s.me === 'number') return
       const p = fromHash(location.hash)
-      if (p && p !== current) { clearSearch(); go(p, null, true) }
+      if (p && p !== current) go(p, null, true)
     }
     window.addEventListener('hashchange', onHash)
     window.addEventListener('popstate', onPop)
@@ -707,35 +741,35 @@
 <div class="app" class:inapp={!!native && !player.fullscreen} class:fs={player.fullscreen} class:hidectl={player.controlsHidden}
   onpointermove={(e) => { if (player.fullscreen && e.pointerType === 'mouse') player.poke() }}>
   <Toolbar path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} {canBack} {canForward} canUp={parentOf(current) !== null}
-    onBack={back} onForward={forward} onUp={up} onGo={(p) => { clearSearch(); go(p) }} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
+    onBack={back} onForward={forward} onUp={up} onGo={(p) => go(p)} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
     hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
-    search={searchQ} onSearch={(q) => (searchQ = q)} onSearchClear={() => (filtersOpen ? (searchQ = '') : clearSearch())}
-    filtersOpen={searching} onFilters={() => (searching ? clearSearch() : (filtersOpen = true))}
+    search={searchQ} onSearch={(q) => { searchQ = q; searchEdits++ }} onSearchClear={() => (filtersOpen ? (searchQ = '') : clearSearch())}
+    filtersOpen={searching} onFilters={() => { if (searching) clearSearch(); else { filtersOpen = true; searchEdits++ } }}
     onToggleTree={() => { treeOpen = !treeOpen; previewOpen = false }}
     onTogglePreview={() => { previewOpen = !previewOpen; treeOpen = false }} />
   <div class="body" style="--tree-w:{treeWidth}px">
     <aside class="tree" class:open={treeOpen} aria-label="Folders">
       <nav class="mainnav" aria-label="Main">
-        <button class="navbtn" aria-current={isHome(current) && !searching ? 'page' : undefined} onclick={() => { clearSearch(); go(HOME) }}>
+        <button class="navbtn" aria-current={isHome(current) && !searching ? 'page' : undefined} onclick={() => go(HOME)}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13a1 1 0 01-1 1h-3v-3.5h-3V14h-3a1 1 0 01-1-1z" /></svg>
           Home
         </button>
-        <button class="navbtn" aria-current={isFavorites(current) && !searching ? 'page' : undefined} onclick={() => { clearSearch(); go(FAVORITES) }}>
+        <button class="navbtn" aria-current={isFavorites(current) && !searching ? 'page' : undefined} onclick={() => go(FAVORITES)}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5S2.5 10.2 2.5 6.3A2.8 2.8 0 018 5a2.8 2.8 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z" /></svg>
           Favourites
         </button>
-        <button class="navbtn" aria-current={isListPage(current) && current !== HISTORY && !searching ? 'page' : undefined} onclick={() => { clearSearch(); go(PLAYLISTS) }}>
+        <button class="navbtn" aria-current={isListPage(current) && current !== HISTORY && !searching ? 'page' : undefined} onclick={() => go(PLAYLISTS)}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h8M2.5 8h8M2.5 12h5M12.5 12.5V7l2 1" /></svg>
           Playlists
         </button>
-        <button class="navbtn" aria-current={current === HISTORY && !searching ? 'page' : undefined} onclick={() => { clearSearch(); go(HISTORY) }}>
+        <button class="navbtn" aria-current={current === HISTORY && !searching ? 'page' : undefined} onclick={() => go(HISTORY)}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5V8l2.5 1.5M2.5 8A5.5 5.5 0 108 2.5 5.5 5.5 0 003.5 5M3 2.5V5h2.5" /></svg>
           History
         </button>
       </nav>
-      <Libraries {libs} {current} {isAdmin} onGo={(l) => { clearSearch(); go(l) }} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
+      <Libraries {libs} {current} {isAdmin} onGo={(l) => go(l)} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       <div class="section">Folders &amp; drives</div>
-      <Tree {current} onGo={(p) => { clearSearch(); go(p) }} onOffline={offlineToast} volume={volumeSignal} {hideOffline} />
+      <Tree {current} onGo={(p) => go(p)} onOffline={offlineToast} volume={volumeSignal} {hideOffline} />
     </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
@@ -748,7 +782,7 @@
             onChange={setFilters} onClose={clearSearch} />
           <div class="grow">
             <Browser path="search" flat entries={shownResults} {view} {tileSize} {settings} emptyText={searchLoading || !searchActive(searchQ, filters) ? '' : results.length ? 'Everything found is hidden by “Hide watched”.' : 'Nothing matches.'}
-              onNavigate={goFromSearch} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry}
+              onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry}
               onSelectionChange={selectionChanged} onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])}
               onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} onMark={mark} toggles={[watchedToggle]} />
           </div>

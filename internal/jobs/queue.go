@@ -29,6 +29,7 @@ const failedRetention = 7 * 24 * time.Hour
 
 const (
 	claimRetry   = 250 * time.Millisecond
+	holdSlack    = 10 * time.Millisecond // so the hold is over when it is looked at again
 	finishTries  = 5
 	finishPeriod = 50 * time.Millisecond
 )
@@ -78,6 +79,11 @@ type Queue struct {
 	// PrioBackground) run at once, so the rest of the workers stay free for
 	// what the user is looking at. 0 means no cap. Set before Start.
 	BackgroundLimit int
+
+	// Hold, when set, says how long background-priority jobs still have to
+	// wait because someone is using the app (0: not at all). A job already
+	// running is finished. Set before Start.
+	Hold func() time.Duration
 
 	db      dbx
 	workers int
@@ -176,12 +182,15 @@ func (q *Queue) Wait() {
 
 func (q *Queue) worker(ctx context.Context) {
 	for ctx.Err() == nil {
-		j, ok, err := q.claim()
+		hold := q.held()
+		j, ok, err := q.claim(hold > 0)
 		if !ok {
 			var retry <-chan time.Time
 			if err != nil {
 				q.Log.Error("jobs: claim failed", "err", err)
 				retry = time.After(claimRetry)
+			} else if hold > 0 {
+				retry = time.After(hold + holdSlack)
 			}
 			select {
 			case <-ctx.Done():
@@ -195,7 +204,15 @@ func (q *Queue) worker(ctx context.Context) {
 	}
 }
 
-func (q *Queue) claim() (Job, bool, error) {
+func (q *Queue) held() time.Duration {
+	if q.Hold == nil {
+		return 0
+	}
+	return q.Hold()
+}
+
+// claim takes the next job; with hold set, none of background priority.
+func (q *Queue) claim(hold bool) (Job, bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	excl := ""
@@ -208,7 +225,10 @@ func (q *Queue) claim() (Job, bool, error) {
 		}
 		excl = " AND id NOT IN (" + strings.Join(ph, ",") + ")"
 	}
-	if q.BackgroundLimit > 0 {
+	if hold {
+		excl += " AND priority > ?"
+		args = append(args, PrioBackground)
+	} else if q.BackgroundLimit > 0 {
 		var running int
 		if err := q.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE state='running' AND priority<=?`,
 			PrioBackground).Scan(&running); err != nil {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -31,6 +32,7 @@ type Watcher struct {
 	StableWait     time.Duration // gap between the two size checks of a changed file
 	RescanInterval time.Duration // interval of the full rescan
 	Warn           func(string)  // called once when watching becomes limited
+	Idle           *idle.Gate    // full scans wait until nobody uses the app; nil: they never wait
 
 	// Test hooks; nil means the default.
 	add     func(path string) error
@@ -210,14 +212,47 @@ func (w *Watcher) WatchTree(path string) {
 // ScanAll runs a full scan of every root under the watcher's scan lock, so it
 // never overlaps an event-driven or periodic scan. Use it for the initial scan;
 // it may run before or concurrently with Run.
+//
+// It only goes on while nobody uses the app, and lets go of the lock while it
+// waits, so changed folders still show up at once. A root with nothing to show
+// yet, such as a new one, does not wait.
 func (w *Watcher) ScanAll(ctx context.Context) error {
-	scan := w.scanAll
-	if scan == nil {
-		scan = w.S.ScanAll
+	if w.S != nil && w.Idle != nil {
+		empty := w.S.emptyRoots()
+		for _, r := range empty {
+			if err := w.Rescan(ctx, r, ""); err != nil {
+				return err
+			}
+		}
+		if len(empty) == len(w.S.Roots.List()) {
+			return nil
+		}
+	}
+	if err := w.Idle.Wait(ctx); err != nil {
+		return err
 	}
 	w.scanMu.Lock()
 	defer w.scanMu.Unlock()
-	return scan(ctx)
+	if w.S == nil {
+		return w.fullScan(ctx, nil)
+	}
+	s := *w.S
+	s.pause = func(ctx context.Context) error {
+		if !w.Idle.Busy() {
+			return nil
+		}
+		w.scanMu.Unlock()
+		defer w.scanMu.Lock()
+		return w.Idle.Wait(ctx)
+	}
+	return w.fullScan(ctx, &s)
+}
+
+func (w *Watcher) fullScan(ctx context.Context, s *Scanner) error {
+	if w.scanAll != nil {
+		return w.scanAll(ctx)
+	}
+	return s.ScanAll(ctx)
 }
 
 func (w *Watcher) hiddenSkipped(name string) bool {

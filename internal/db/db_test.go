@@ -382,7 +382,7 @@ func TestMigrate_V4SearchIndex(t *testing.T) {
 	defer d.Close()
 	match := func(q string) []string {
 		t.Helper()
-		rows, err := d.Query(`SELECT f.name FROM files_fts JOIN files f ON f.id = files_fts.rowid WHERE files_fts MATCH ? ORDER BY f.name`, q)
+		rows, err := d.Query(`SELECT f.name FROM files_fts JOIN files f ON f.id = files_fts.rowid WHERE files_fts MATCH me_fold(?) ORDER BY f.name`, q)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -395,8 +395,11 @@ func TestMigrate_V4SearchIndex(t *testing.T) {
 		}
 		return out
 	}
-	if got := match(`"與千尋"`); len(got) != 1 {
-		t.Fatalf("backfilled chinese substring: %v", got)
+	// Since v9 in any way of writing it: traditional, simplified.
+	for _, q := range []string{`"與千尋"`, `"与千寻"`} {
+		if got := match(q); len(got) != 1 {
+			t.Fatalf("backfilled chinese substring %s: %v", q, got)
+		}
 	}
 	d.Exec(`INSERT INTO files(root,rel,parent_rel,name,is_dir,kind) VALUES('m','b.mkv','','Spirited Away.mkv',0,'video')`)
 	if got := match(`"rited"`); len(got) != 1 {

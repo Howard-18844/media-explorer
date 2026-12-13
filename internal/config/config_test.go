@@ -36,6 +36,19 @@ func TestLoad_BackgroundWorkers(t *testing.T) {
 	}
 }
 
+func TestLoad_IdleWait(t *testing.T) {
+	for v, want := range map[string]time.Duration{"": time.Minute, "0": 0, "5m": 5 * time.Minute} {
+		if c, err := Load(env(map[string]string{"ME_IDLE_WAIT": v})); err != nil || c.IdleWait != want {
+			t.Errorf("ME_IDLE_WAIT=%q: %v, %v", v, c.IdleWait, err)
+		}
+	}
+	for _, bad := range []string{"-1m", "5", "10s", "x"} {
+		if _, err := Load(env(map[string]string{"ME_IDLE_WAIT": bad})); err == nil {
+			t.Errorf("ME_IDLE_WAIT=%q: want error", bad)
+		}
+	}
+}
+
 func TestLoad_TranscodeLimit(t *testing.T) {
 	c, err := Load(env(nil))
 	if err != nil || c.TranscodeLimit != 1 {

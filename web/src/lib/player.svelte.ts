@@ -880,7 +880,10 @@ class Player {
     if (!e || !this.ready || !this.info || this.info.mode === 'unsupported' || !(this.duration > 0)) return
     this.lastSaved = Date.now()
     const p = { positionMs: this.time * 1000, durationMs: this.duration * 1000 }
-    if (this.byHand === 'on' || (this.byHand === 'off' && countsAsWatched(p.positionMs, p.durationMs))) return
+    if (this.byHand === 'on' || (this.byHand === 'off' && countsAsWatched(p.positionMs, p.durationMs))) {
+      api.active().catch(() => {}) // nothing to save, but still playing
+      return
+    }
     this.progress = { ...this.progress, [e.path]: p }
     if (!e.watched && countsAsWatched(p.positionMs, p.durationMs)) {
       this.patchAll((x) => (x.path === e.path ? { ...x, watched: true } : x))

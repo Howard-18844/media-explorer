@@ -35,7 +35,7 @@ export function searchParams(q: string, f: Filters, folder: string): SearchParam
 
 // What a search can be narrowed to, in the order a DLsite page lists it.
 export const PICKS: { kind: TermKind; list: TermList; label: string }[] = [
-  { kind: 'tag', list: 'tags', label: 'Tags' },
+  { kind: 'tag', list: 'tags', label: 'ジャンル' },
   { kind: 'maker', list: 'makers', label: 'Circles & studios' },
   { kind: 'month', list: 'months', label: 'Release date' },
   { kind: 'series', list: 'series', label: 'Series' },

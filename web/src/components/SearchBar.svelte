@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, type TermCount, type TermKind, type TermLists } from '../lib/api'
+  import { fold, loadForms } from '../lib/fold'
   import { NO_FILTERS, PICKS, cycleTerm, dropTerm, searchActive, termState, type Filters } from '../lib/search'
 
   let { q, filters, here, count, truncated, loading, error, onChange, onClose }: {
@@ -20,7 +21,8 @@
     { v: 'image', label: 'Pictures' }, { v: 'subtitle', label: 'Subtitles' }, { v: 'other', label: 'Other files' },
   ]
   let terms = $state<TermLists | null>(null)
-  onMount(() => { api.terms().then((t) => (terms = t), () => {}) })
+  let forms = $state(0) // the character list has arrived
+  onMount(() => { loadForms().then(() => forms++); api.terms().then((t) => (terms = t), () => {}) })
 
   // Series, music and the like only show once some work has them.
   const picks = $derived(PICKS.filter((p) => ['tag', 'actor', 'maker'].includes(p.kind) || terms?.[p.list]?.length))
@@ -30,8 +32,9 @@
   const pick = $derived(PICKS.find((p) => p.kind === open))
   const options = $derived.by((): TermCount[] => {
     if (!pick || !terms) return []
-    const f = find.trim().toLowerCase()
-    return terms[pick.list].filter((t) => !f || t.name.toLowerCase().includes(f) || t.alt?.toLowerCase().includes(f))
+    void forms
+    const f = fold(find.trim())
+    return terms[pick.list].filter((t) => !f || fold(t.name).includes(f) || (!!t.alt && fold(t.alt).includes(f)))
   })
   const active = $derived([
     ...filters.tags.map((name) => ({ kind: 'tag' as TermKind, name, out: false })),
