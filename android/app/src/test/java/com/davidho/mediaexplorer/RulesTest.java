@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Test;
 
 public class RulesTest {
@@ -51,5 +53,30 @@ public class RulesTest {
         assertEquals("https://media.example.com:8443", Server.movedTo("http://media.example.com:8750", "https://media.example.com:8443/"));
         assertNull(Server.movedTo("http://media.example.com", "https://evil.example.com/"));
         assertNull(Server.movedTo("https://media.example.com", "http://media.example.com/"));
+    }
+
+    private static JSONObject place(String path, int at, boolean closed) throws Exception {
+        return new JSONObject().put("type", "video").put("path", path).put("positionMs", at).put("closed", closed);
+    }
+
+    @Test public void onlyTheNewestPlaceOfAFileWaits() throws Exception {
+        JSONArray q = new JSONArray().put(new JSONObject().put("type", "media").put("action", "pause"));
+        q = Events.add(q, place("a", 1, false));
+        q = Events.add(q, place("b", 2, false));
+        q = Events.add(q, place("a", 3, false));
+        assertEquals(3, q.length());
+        assertEquals("b", q.getJSONObject(1).getString("path"));
+        assertEquals(3, q.getJSONObject(2).getInt("positionMs"));
+        // That the player was closed must never be lost.
+        q = Events.add(Events.add(q, place("a", 4, true)), place("a", 5, false));
+        assertEquals(4, q.length());
+        assertTrue(q.getJSONObject(2).getBoolean("closed"));
+    }
+
+    @Test public void swipeAndTime() {
+        assertEquals(90_000, Gestures.swipeSpan(60_000));
+        assertEquals(600_000, Gestures.swipeSpan(7_200_000));
+        assertEquals("1:02:03", Gestures.time(3_723_000));
+        assertEquals("0:09", Gestures.time(9_900));
     }
 }

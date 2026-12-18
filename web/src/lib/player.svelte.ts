@@ -6,6 +6,7 @@ import { api, type Entry, type PlayInfo } from './api'
 import { nextIndex, prevIndex, shuffled, type Repeat } from './playlist'
 import { countsAsWatched, resumeAt, shouldSave, type Progress } from './progress'
 import { native, onNative } from './native'
+import { phoneLang, phoneQueue, phoneSubs, type PhoneRequest } from './phone'
 import { clampSeek, displayTime, withStart } from './remux'
 import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
 import { endedEarly, readQuality, saveQuality, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
@@ -322,6 +323,12 @@ class Player {
       if (this.subsFor !== e.id) this.clearSubs() // the last file's; openMx asks for this one's
       this.tellNative()
       void this.openMx(startMs)
+      return
+    }
+    if (this.canPhone && e.kind === 'video' && this.quality === 'original' && !opts.force && !opts.here && !document.hidden) { // Android lets no screen open from the background
+      this.loading = false
+      if (this.subsFor !== e.id) this.clearSubs()
+      void this.openPhone(seq, startMs)
       return
     }
     if (this.subsFor !== e.id) this.loadSubs(e)
@@ -768,6 +775,73 @@ class Player {
     this.useMx = on
     try { localStorage.setItem('me.useMx', on ? '1' : '0') } catch { /* storage unavailable */ }
   }
+  // ---- the app's own video player (only in the Android app) ----
+  canPhone = typeof native?.openVideo === 'function'
+  private async openPhone(seq: number, startMs?: number) {
+    const e = this.current
+    if (!native?.openVideo || !e) return
+    const place = (x: Entry) => resumeAt(this.progressFor(x))
+    const pref = readPref('me.subLang')
+    this.mxNote = 'Playing in the phone\u2019s player.'
+    // Subtitles must not hold the video up: without an answer soon it starts with those inside it.
+    const tracks = await Promise.race([api.subtitles(e.id).catch(() => []), new Promise<SubTrack[]>((r) => setTimeout(() => r([]), 2500))])
+    if (seq !== this.loadSeq) return
+    const { whole, ...q } = phoneQueue(this.queue, this.index, this.order, place)
+    q.items[q.index].subs = phoneSubs(tracks, null, pref)
+    const req: PhoneRequest = {
+      ...q, positionMs: Math.round(startMs ?? place(e)), subLang: phoneLang(tracks, null, pref), from: this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
+      background: this.background, privacy: this.privacy, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx,
+    }
+    if (!native.openVideo(JSON.stringify(req))) {
+      this.mxNote = ''
+      void this.load(this.index, startMs, { here: true })
+      return
+    }
+    this.setSleep(0) // that player keeps the time now
+    void this.sendNextSubs(e.path)
+  }
+  // sendNextSubs: the subtitle files of the video after this one, before it is needed.
+  private async sendNextSubs(path: string) {
+    const list = phoneQueue(this.queue, this.index, this.order, () => 0).items
+    const i = list.findIndex((x) => x.path === path)
+    const next = i < 0 ? undefined : this.queue.find((x) => x.path === list[i + 1]?.path)
+    if (!next) return
+    const tracks = await api.subtitles(next.id).catch(() => [])
+    const subs = phoneSubs(tracks, null, readPref('me.subLang'))
+    if (subs.length) native?.videoSubs?.(next.path, JSON.stringify(subs))
+  }
+  private phoneTold(r: { path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }) {
+    if (r.durationMs > 0 && (r.finished || r.positionMs > 0))
+      void this.keepPlace(r.path, { positionMs: r.finished ? r.durationMs : r.positionMs, durationMs: r.durationMs })
+    const i = this.queue.findIndex((x) => x.path === r.path)
+    if (i < 0) return // the page was loaded anew meanwhile: the place is all that matters
+    if (!r.closed) {
+      if (i !== this.index && !r.finished) {
+        this.index = i
+        void this.sendNextSubs(r.path)
+      }
+      return
+    }
+    this.mxNote = ''
+    this.index = i
+    if (r.fallback) {
+      if (r.sleepTrack) this.setSleep('track')
+      else if (r.sleepMs) this.setSleep(r.sleepMs / 60_000)
+      void this.load(i, r.positionMs || undefined, { here: true })
+    } else if (r.mx) void this.openMx(r.positionMs)
+    else if (r.finished && this.nextOne >= 0) void this.jump(this.nextOne)
+    else this.stop()
+  }
+  // keepPlace: a place another player reported for a file.
+  private async keepPlace(path: string, p: Progress) {
+    this.progress = { ...this.progress, [path]: p }
+    if (countsAsWatched(p.positionMs, p.durationMs)) {
+      this.patchAll((x) => (x.path === path ? { ...x, watched: true } : x))
+      this.onWatched?.(path)
+    }
+    await sendProgress(path, p)
+  }
+
   // openMx: hand the current file to MX Player at the spot we are at.
   async openMx(startMs?: number) {
     const e = this.current
@@ -809,23 +883,20 @@ class Player {
     const dur = r.durationMs || known
     if (!(dur > 0)) return
     const p = { positionMs: r.finished ? dur : r.positionMs, durationMs: dur }
-    this.progress = { ...this.progress, [r.path]: p }
     if (this.current?.path === r.path) {
       this.time = p.positionMs / 1000
       if (this.info && this.info.mode !== 'unsupported' && !r.finished) this.seek(this.time)
       else if (this.useMx) this.viewOpen = false // it was never open here
+      else if (!this.info) this.stop() // it came from the phone's player
     }
-    if (countsAsWatched(p.positionMs, p.durationMs)) {
-      this.patchAll((x) => (x.path === r.path ? { ...x, watched: true } : x))
-      this.onWatched?.(r.path)
-    }
-    await sendProgress(r.path, p)
+    await this.keepPlace(r.path, p)
   }
   // Notification buttons and MX results. Called once the user is signed in.
   startNative(): () => void {
     void flushProgress()
     return onNative((e) => {
       if (e.type === 'mx') void this.mxReturned(e)
+      else if (e.type === 'video') this.phoneTold(e)
       else if (e.action === 'play' ? this.paused : e.action === 'pause' && !this.paused) this.toggle()
       else if (e.action === 'next') this.next()
       else if (e.action === 'prev') this.prev()

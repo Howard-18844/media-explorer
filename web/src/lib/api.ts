@@ -236,6 +236,8 @@ export const api = {
   folder: (path: string) => call<FolderData>('GET', `/api/folder?path=${q(path)}`),
   // keyframe: the time a remux asked to start at t really starts at (stream copy starts on a keyframe).
   keyframe: (id: number, t: number) => call<{ t: number }>('GET', `/api/keyframe/${id}?t=${t}`),
+  // warm: the file is likely to be played next, from ms; wakes its drive and reads the start.
+  warm: (id: number, ms: number) => call<void>('POST', `/api/warm/${id}?ms=${Math.round(ms)}`),
   // play: how to stream a file. q: the preferred quality ('1080', '720'; ignored when not offered);
   // force: the browser failed on the direct/remux stream, convert instead.
   play: (id: number, hevc: boolean, opts: { q?: string; force?: boolean } = {}) =>

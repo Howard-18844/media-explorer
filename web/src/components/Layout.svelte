@@ -137,6 +137,17 @@
     const d = folderData
     if (d && e.item?.mainKind === 'video' && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(0)
   }
+  // The page of a work was opened: have its drive awake and the first seconds read before play is pressed.
+  let warmed = ''
+  $effect(() => {
+    const d = folderData
+    if (!d || d.entry.path === warmed) return
+    warmed = d.entry.path
+    const at = (e: Entry) => player.progressFor(e)?.positionMs ?? 0
+    const list = playable(d.tracks)
+    const t = list.find((e) => at(e) > 0) ?? list.find((e) => !e.watched) ?? list[0]
+    if (t) api.warm(t.id, untrack(() => at(t))).catch(() => {})
+  })
   // playFolder: play the open folder page's tracks from `index` (startMs undefined = resume).
   function playFolder(index: number, startMs?: number) {
     const d = folderData

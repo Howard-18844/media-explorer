@@ -18,4 +18,22 @@
     <string name="download_failed">The download could not start.</string>
     <string name="download_allow">Allow storage access, then tap download again.</string>
     <string name="mx_failed">MX Player could not play this file.</string>
+    <string name="close">Close</string>
+    <string name="back_arrow">\u2190</string>
+    <string name="fit">Fit</string>
+    <string name="fit_whole">Whole picture</string>
+    <string name="fit_crop">Crop</string>
+    <string name="fit_stretch">Stretch</string>
+    <string name="lock">Lock</string>
+    <string name="unlock">Unlock</string>
+    <string name="more">More</string>
+    <string name="off">Off</string>
+    <string name="sleep">Sleep timer</string>
+    <string name="after_file">After this file</string>
+    <string name="louder">Louder</string>
+    <string name="background_on">Play with the screen off: on</string>
+    <string name="background_off">Play with the screen off: off</string>
+    <string name="open_mx">Open in MX Player</string>
+    <string name="page_player">Use the converted version</string>
+    <string name="read_failed">The video could not be read. The drive or the network may be away.</string>
 </resources>

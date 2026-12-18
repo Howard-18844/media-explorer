@@ -38,6 +38,7 @@ public class PlaybackService extends Service {
 
     static volatile Now now;
     static volatile Buttons buttons;
+    static volatile Bitmap art; // of what the page last opened
     private static final String CHANNEL = "playback";
     private static final int ID = 1;
     /** How long after a pause the app is kept alive, so play on the lock screen still works. */

@@ -52,6 +52,7 @@ func contentType(name string) string {
 func (s *server) registerMedia(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/file/{id}", s.file)
 	mux.HandleFunc("POST /api/ticket/{id}", s.postTicket)
+	mux.HandleFunc("POST /api/warm/{id}", s.warm)
 	mux.HandleFunc("GET /api/thumb/{id}", s.thumb)
 	mux.HandleFunc("GET /api/art/{id}", s.art)
 	mux.HandleFunc("GET /api/sprite/{id}", s.sprite)

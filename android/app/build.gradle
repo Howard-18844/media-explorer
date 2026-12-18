@@ -2,12 +2,12 @@ plugins { id 'com.android.application' }
 
 // The app's version, only set here (scripts/release-app.ps1 changes it). Android compares the
 // number made from it: 1.2.3 is 10203, so each part after the first stays below 100.
-def appVersion = '1.0.0'
+def appVersion = '1.1.0'
 def parts = appVersion.tokenize('.')*.toInteger()
 
 android {
     namespace = 'com.davidho.mediaexplorer'
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         applicationId = 'com.davidho.mediaexplorer'
         minSdk = 26
@@ -36,4 +36,9 @@ androidComponents {
     }
 }
 
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-ui:1.11.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303' // the android.jar of unit tests has only stubs
+}

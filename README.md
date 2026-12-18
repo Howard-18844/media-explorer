@@ -116,7 +116,7 @@ powershell -ExecutionPolicy Bypass -File scripts/release-app.ps1 -Version 1.0.1
 
 It sets the version, tests, builds, pushes and makes the release; `-DryRun` only builds. The app is signed with the PC's debug key (`~/.android/debug.keystore`): release from the same PC, or Android asks to uninstall the old app first. To only build, open the `android` folder in Android Studio and run `.\gradlew.bat assembleRelease` in its terminal; the file lands in `android/app/build/outputs/apk/release`.
 
-Videos get an **MX** button in the player; Settings has "Open videos in MX Player Pro" to always use it. MX starts where you stopped, and the place comes back to the server when you leave it.
+Videos get an **MX** button in the player; Settings has "Open videos in MX Player Pro" to always use it. In the Android app videos otherwise open in its own player, which reads the original file; MX is under **More** there. MX starts where you stopped, and the place comes back to the server when you leave it.
 
 ## Ports
 

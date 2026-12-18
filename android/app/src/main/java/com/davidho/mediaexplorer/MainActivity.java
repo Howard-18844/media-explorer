@@ -92,13 +92,18 @@ public class MainActivity extends Activity {
             }
             return in;
         });
-        PlaybackService.buttons = (action, pos) -> {
+        PlaybackService.Buttons buttons = (action, pos) -> {
             try {
                 JSONObject e = new JSONObject().put("type", "media").put("action", action);
                 if (pos >= 0) e.put("positionMs", pos);
                 runOnUiThread(() -> post(e));
             } catch (JSONException ignored) { }
         };
+        if (PlayerActivity.live != null) PlayerActivity.live.pageButtons = buttons;
+        else PlaybackService.buttons = buttons;
+        Events.listener = () -> runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('me-native'))", null);
+        });
         server = prefs.getString("server", null);
         if (server == null) askServer();
         else openServer();
@@ -115,7 +120,7 @@ public class MainActivity extends Activity {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         bars(true);
-        PlaybackService.update(this, null);
+        if (PlayerActivity.live == null) PlaybackService.update(this, null);
         root.removeAllViews();
         if (web != null) web.destroy();
         web = new WebView(this);
@@ -312,20 +317,7 @@ public class MainActivity extends Activity {
 
     /** Queues an event; the page takes it now, or when it has loaded again. */
     private void post(JSONObject e) {
-        synchronized (this) {
-            JSONArray q = queue();
-            q.put(e);
-            prefs.edit().putString("events", q.toString()).commit(); // must survive the app being closed right after
-        }
-        if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('me-native'))", null);
-    }
-
-    private JSONArray queue() {
-        try {
-            return new JSONArray(prefs.getString("events", "[]"));
-        } catch (JSONException e) {
-            return new JSONArray();
-        }
+        Events.post(this, e);
     }
 
     // ---- MX Player ----
@@ -433,11 +425,29 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public String takeEvents() {
-            synchronized (MainActivity.this) {
-                String q = queue().toString();
-                prefs.edit().remove("events").commit();
-                return q;
+            return Events.take(MainActivity.this);
+        }
+
+        /** Plays a queue of videos in this app's own player; false when the request can't be read. */
+        @JavascriptInterface public boolean openVideo(String json) {
+            try {
+                JSONObject r = new JSONObject(json);
+                String cookie = CookieManager.getInstance().getCookie(server);
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && PlayerActivity.live == null) PlayerActivity.open(MainActivity.this, r, server, cookie);
+                });
+                return true;
+            } catch (JSONException e) {
+                return false;
             }
+        }
+
+        /** Subtitle files of a video that waits in the player's queue. */
+        @JavascriptInterface public void videoSubs(String path, String json) {
+            runOnUiThread(() -> {
+                if (PlayerActivity.live != null) PlayerActivity.live.addSubs(path, json);
+                else PlayerActivity.addSubsToRequest(path, json);
+            });
         }
 
         private AudioManager audio() {
@@ -498,7 +508,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPlaying(String json) {
-        if (isDestroyed()) return;
+        if (isDestroyed() || PlayerActivity.live != null) return; // that player speaks for itself
         PlaybackService.Now n = null;
         boolean video = false;
         try {
@@ -533,7 +543,7 @@ public class MainActivity extends Activity {
     private void loadArt(String path) {
         if (path.equals(artUrl)) return;
         artUrl = path;
-        art = null;
+        art = PlaybackService.art = null;
         if (!path.startsWith("/")) return;
         String url = server + path, cookie = CookieManager.getInstance().getCookie(server);
         io.execute(() -> {
@@ -558,7 +568,7 @@ public class MainActivity extends Activity {
                     artUrl = ""; // not made yet: asked again with the next update
                     return;
                 }
-                art = got;
+                art = PlaybackService.art = got;
                 PlaybackService.Now n = PlaybackService.now;
                 if (n != null) {
                     n.art = got;
@@ -575,8 +585,11 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        PlaybackService.buttons = null;
-        PlaybackService.update(this, null);
+        Events.listener = null;
+        if (PlayerActivity.live == null) {
+            PlaybackService.buttons = null;
+            PlaybackService.update(this, null);
+        }
         io.shutdownNow();
         if (web != null) web.destroy();
         super.onDestroy();
