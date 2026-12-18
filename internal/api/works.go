@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,8 +35,9 @@ func (s *server) registerWorks(mux *http.ServeMux) {
 type WorkInfo struct {
 	Source   string          `json:"source"` // "dlsite" or "r18"
 	Code     string          `json:"code"`
-	Title    string          `json:"title"`
+	Title    string          `json:"title"` // in traditional Chinese, else simplified, else as sold
 	AltTitle string          `json:"altTitle,omitempty"`
+	Original string          `json:"original,omitempty"` // the title as sold, when Title is a Chinese edition's
 	Released string          `json:"released,omitempty"`
 	Rating   float64         `json:"rating,omitempty"`
 	Terms    []metadata.Term `json:"terms,omitempty"`
@@ -55,7 +57,7 @@ func (d *Deps) works(pairs [][2]string, terms bool) (map[string]*WorkInfo, error
 	if err != nil {
 		return nil, err
 	}
-	rows, err := d.Store.DB.Query(`SELECT w.root, w.rel, w.source, w.code, w.title, w.alt_title, w.released, w.rating
+	rows, err := d.Store.DB.Query(`SELECT w.root, w.rel, w.source, w.code, w.title, w.alt_title, w.title_zht, w.title_zhs, w.released, w.rating
 		FROM json_each(?) j CROSS JOIN works w ON w.root=json_extract(j.value,'$[0]') AND w.rel=json_extract(j.value,'$[1]')
 		WHERE w.state='ok'`, string(b))
 	if err != nil {
@@ -66,8 +68,12 @@ func (d *Deps) works(pairs [][2]string, terms bool) (map[string]*WorkInfo, error
 	for rows.Next() {
 		var p [2]string
 		w := &WorkInfo{}
-		if err := rows.Scan(&p[0], &p[1], &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.Released, &w.Rating); err != nil {
+		var zht, zhs string
+		if err := rows.Scan(&p[0], &p[1], &w.Source, &w.Code, &w.Title, &w.AltTitle, &zht, &zhs, &w.Released, &w.Rating); err != nil {
 			return nil, err
+		}
+		if zh := cmp.Or(zht, zhs); zh != "" && zh != w.Title {
+			w.Original, w.Title = w.Title, zh
 		}
 		out[pathKey(p[0], p[1])] = w
 		found = append(found, p)

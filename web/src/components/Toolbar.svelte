@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { LibraryView } from '../lib/api'
   import Breadcrumb from './Breadcrumb.svelte'
+  import { translations } from '../lib/translate.svelte'
   const LIB_VIEWS: { v: LibraryView; label: string }[] = [
     { v: 'items', label: 'Items' }, { v: 'folders', label: 'Folders' }, { v: 'files', label: 'All files' },
   ]
@@ -66,6 +67,10 @@
   <button class="iconbtn" aria-label="Search filters" title="Search by tag, voice actor, circle…" aria-pressed={filtersOpen} onclick={onFilters}>
     <svg viewBox="0 0 16 16"><path d="M2 3.5h12L9.5 9v4l-3-1.5V9z" /></svg>
   </button>
+  <button class="iconbtn tl" class:warn={translations.on && !!translations.problem} aria-pressed={translations.on}
+    aria-label={translations.on ? 'Show names as they are' : 'Show Japanese names in Chinese'}
+    title={translations.on ? (translations.problem ? 'Translating: ' + translations.problem : 'Showing Japanese names in traditional Chinese. Click to show them as they are.') : 'Show Japanese names in traditional Chinese (nothing is renamed)'}
+    onclick={() => translations.toggle()}>訳</button>
   {#if libView}
     <div class="libview" role="group" aria-label="Library view">
       {#each LIB_VIEWS as o (o.v)}
@@ -92,7 +97,7 @@
     {/if}
   </button>
   <button class="iconbtn" aria-label="Settings" title="Settings" onclick={onSettings}>
-    <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" /></svg>
+    <svg viewBox="0 0 16 16"><path stroke-linejoin="round" d="M12.68 6.55L14.5 6.88v2.24l-1.82.33-.35.84 1.06 1.52-1.58 1.58-1.52-1.06-.84.35-.33 1.82H6.88l-.33-1.82-.84-.35-1.52 1.06-1.58-1.58 1.06-1.52-.35-.84-1.82-.33V6.88l1.82-.33.35-.84-1.06-1.52 1.58-1.58 1.52 1.06.84-.35.33-1.82h2.24l.33 1.82.84.35 1.52-1.06 1.58 1.58-1.06 1.52z" /><circle cx="8" cy="8" r="2" /></svg>
   </button>
   <button class="iconbtn narrow" aria-label="Toggle preview" onclick={onTogglePreview}>
     <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" /><path d="M10 3v10" /></svg>
@@ -121,6 +126,9 @@
   .libview button + button { border-left: 1px solid var(--border); }
   .libview button:hover { background: var(--hover); }
   .libview button[aria-pressed='true'] { background: var(--selected); color: var(--text); }
+  .tl { font-size: 15px; font-weight: 700; color: var(--muted); }
+  .tl[aria-pressed='true'] { background: var(--selected); color: var(--accent-strong); }
+  .tl.warn { box-shadow: inset 0 -2px 0 var(--danger); }
   .narrow { display: none; }
   /* Phones sign out from the settings; the row has no space for it. */
   @media (max-width: 479px) { .signout { display: none; } }

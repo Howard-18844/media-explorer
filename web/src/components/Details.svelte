@@ -15,6 +15,7 @@
 </script>
 
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import type { Entry } from '../lib/api'
   import type { Sel } from '../lib/selection'
   import type { SortBy } from '../lib/sort'
@@ -67,7 +68,7 @@
   {/snippet}
   {#snippet cell({ entry: e })}
     <div class="row" class:offline={e.offline} style="grid-template-columns:{COLS}">
-      <span class="name" title={e.name}><KindIcon kind={e.kind} size={16} /><span class="t">{e.label ?? e.name}</span>
+      <span class="name" title={e.name}><KindIcon kind={e.kind} size={16} /><span class="t">{tr(e.label ?? e.name)}</span>
         {#if e.favorite}<span class="fav" role="img" aria-label="Favourite">♥</span>{/if}
         {#if e.watched}<span class="seen" role="img" aria-label="Watched">✓</span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}</span>
       <span class="t">{type(e)}</span>

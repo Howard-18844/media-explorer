@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,9 +20,12 @@ import (
 type Work struct {
 	Source, Code    string
 	Title, AltTitle string
-	Released        string // YYYY-MM-DD
-	Rating          float64
-	Terms           []Term
+	// The titles of its traditional and simplified Chinese editions, when
+	// DLsite sells them.
+	TitleZht, TitleZhs string
+	Released           string // YYYY-MM-DD
+	Rating             float64
+	Terms              []Term
 }
 
 // Term is one tag or credit of a work.
@@ -65,36 +69,49 @@ const (
 )
 
 // Client asks the two sites, one request at a time with a pause in between.
-// Proxy, when set, is always used for DLsite, which is then never asked
+// The proxy, when set, is always used for DLsite, which is then never asked
 // directly, and for r18.dev when that cannot be reached or refuses a direct
 // request.
 type Client struct {
-	Direct, Proxy *http.Client
-	Gap           time.Duration
-	DLsite, R18   string // base URLs; tests replace them
-	Images        string // where DLsite keeps its covers
+	Direct      *http.Client
+	Gap         time.Duration
+	DLsite, R18 string // base URLs; tests replace them
+	Images      string // where DLsite keeps its covers
 
+	proxy    atomic.Pointer[http.Client]
 	mu       sync.Mutex
 	last     time.Time
 	viaProxy map[string]time.Time
 }
 
+// HTTPClient is a client that goes through p (nil: directly).
+func HTTPClient(p *url.URL, timeout time.Duration) *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	if p != nil {
+		t.Proxy = http.ProxyURL(p)
+	}
+	return &http.Client{Transport: t, Timeout: timeout}
+}
+
 // NewClient builds a client. proxy may be nil.
 func NewClient(proxy *url.URL) *Client {
-	mk := func(p *url.URL) *http.Client {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.Proxy = nil
-		if p != nil {
-			t.Proxy = http.ProxyURL(p)
-		}
-		return &http.Client{Transport: t, Timeout: 30 * time.Second}
-	}
-	c := &Client{Direct: mk(nil), Gap: 2 * time.Second, DLsite: "https://www.dlsite.com", R18: "https://r18.dev", Images: "https://img.dlsite.jp"}
-	if proxy != nil {
-		c.Proxy = mk(proxy)
-	}
+	c := &Client{Direct: HTTPClient(nil, 30*time.Second), Gap: 2 * time.Second, DLsite: "https://www.dlsite.com", R18: "https://r18.dev", Images: "https://img.dlsite.jp"}
+	c.SetProxy(proxy)
 	return c
 }
+
+// SetProxy changes the proxy (nil: none) while the client is in use.
+func (c *Client) SetProxy(p *url.URL) {
+	if p == nil {
+		c.proxy.Store(nil)
+		return
+	}
+	c.proxy.Store(HTTPClient(p, 30*time.Second))
+}
+
+// Proxy is the client that goes through the proxy, nil when there is none.
+func (c *Client) Proxy() *http.Client { return c.proxy.Load() }
 
 // get fetches u. Requests are spaced out, whoever asks.
 func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
@@ -104,12 +121,13 @@ func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.Proxy != nil && strings.HasPrefix(u, c.DLsite+"/") {
-		return c.try(ctx, c.Proxy, u)
+	px := c.Proxy()
+	if px != nil && strings.HasPrefix(u, c.DLsite+"/") {
+		return c.try(ctx, px, u)
 	}
-	first, second := c.Direct, c.Proxy
-	if c.Proxy != nil && time.Now().Before(c.viaProxy[pu.Host]) {
-		first, second = c.Proxy, c.Direct
+	first, second := c.Direct, px
+	if px != nil && time.Now().Before(c.viaProxy[pu.Host]) {
+		first, second = px, c.Direct
 	}
 	body, err := c.try(ctx, first, u)
 	if second == nil || !errors.Is(err, ErrRefused) || errors.Is(err, errBusy) {
@@ -122,7 +140,7 @@ func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
 	if c.viaProxy == nil {
 		c.viaProxy = map[string]time.Time{}
 	}
-	if second == c.Proxy {
+	if second == px {
 		c.viaProxy[pu.Host] = time.Now().Add(proxyStick)
 	} else {
 		delete(c.viaProxy, pu.Host)
@@ -158,7 +176,7 @@ func (c *Client) try(ctx context.Context, h *http.Client, u string) ([]byte, err
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return nil, fmt.Errorf("%w (%s: %v)", ErrRefused, via(h == c.Proxy), err)
+		return nil, fmt.Errorf("%w (%s: %v)", ErrRefused, via(h != c.Direct), err)
 	}
 	defer resp.Body.Close()
 	switch {
@@ -167,7 +185,7 @@ func (c *Client) try(ctx context.Context, h *http.Client, u string) ([]byte, err
 		if err != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		} else if err != nil { // cut off half way: the site's trouble, not the end of the pass
-			return nil, fmt.Errorf("%w (%s: answer cut off)", ErrRefused, via(h == c.Proxy))
+			return nil, fmt.Errorf("%w (%s: answer cut off)", ErrRefused, via(h != c.Direct))
 		}
 		return b, nil
 	case resp.StatusCode == http.StatusNotFound, resp.StatusCode == http.StatusGone:
@@ -175,7 +193,7 @@ func (c *Client) try(ctx context.Context, h *http.Client, u string) ([]byte, err
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, fmt.Errorf("%w (%w)", ErrRefused, errBusy)
 	}
-	return nil, fmt.Errorf("%w (%s: status %d)", ErrRefused, via(h == c.Proxy), resp.StatusCode)
+	return nil, fmt.Errorf("%w (%s: status %d)", ErrRefused, via(h != c.Direct), resp.StatusCode)
 }
 
 func via(proxy bool) string {
@@ -207,6 +225,13 @@ type dlProduct struct {
 	TypeName string          `json:"work_type_string"`
 	Thumb    json.RawMessage `json:"image_thumb"`
 	Creators json.RawMessage `json:"creaters"` // an object, or [] when there are none
+	Editions []struct {
+		Workno string `json:"workno"`
+		Lang   string `json:"lang"`
+	} `json:"language_editions"`
+	Translation struct {
+		Lang string `json:"lang"`
+	} `json:"translation_info"`
 }
 
 func (c *Client) dlProduct(ctx context.Context, code, locale string) (dlProduct, error) {
@@ -270,7 +295,61 @@ func (c *Client) ASMRByCode(ctx context.Context, code string) (Work, error) {
 	}
 	w.add(KindMaker, ja.Maker, ja.MakerEn)
 	w.add(KindSeries, ja.Series, "")
+	if w.TitleZht, w.TitleZhs, err = c.chineseTitles(ctx, ja); err != nil {
+		return Work{}, err
+	}
 	return w, nil
+}
+
+// chineseTitles reads the titles of a work's Chinese editions, each from the
+// edition itself in its own language: asked in Japanese, DLsite gives the
+// Japanese title for those too. An edition not sold here is left out.
+func (c *Client) chineseTitles(ctx context.Context, p dlProduct) (zht, zhs string, err error) {
+	codes := map[string]string{}
+	for _, e := range p.Editions {
+		codes[e.Lang] = e.Workno
+	}
+	if l := p.Translation.Lang; l == "CHI_HANT" || l == "CHI_HANS" {
+		codes[l] = p.Workno // the work itself is one
+	}
+	for _, e := range []struct {
+		lang, locale string
+		dst          *string
+	}{{"CHI_HANT", "zh_TW", &zht}, {"CHI_HANS", "zh_CN", &zhs}} {
+		code := codes[e.lang]
+		if code == "" {
+			continue
+		}
+		ed, err := c.dlProduct(ctx, code, e.locale)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if t := editionRe.ReplaceAllString(strings.TrimSpace(ed.Name), ""); isChinese(t) {
+			*e.dst = strings.TrimSpace(t)
+		}
+	}
+	return zht, zhs, nil
+}
+
+// editionRe is the note of which edition a title is ("【繁體中文版】").
+var editionRe = regexp.MustCompile(`^\s*[【\[]\s*[^】\]]{0,6}中文版\s*[】\]]\s*`)
+
+// isChinese reports whether a title is written in Chinese rather than
+// Japanese: (almost) no kana among its characters.
+func isChinese(t string) bool {
+	var kana, han int
+	for _, r := range t {
+		switch {
+		case r >= 0x3041 && r <= 0x3096, r >= 0x30A1 && r <= 0x30FA:
+			kana++
+		case r >= 0x4E00 && r <= 0x9FFF:
+			han++
+		}
+	}
+	return han > 0 && kana <= 2 && kana*10 < han
 }
 
 var (

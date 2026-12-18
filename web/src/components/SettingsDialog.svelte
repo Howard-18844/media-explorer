@@ -4,6 +4,7 @@
   import { setOverlay } from '../lib/overlay'
   import { native } from '../lib/native'
   import { player } from '../lib/player.svelte'
+  import ServicesSettings from './ServicesSettings.svelte'
 
   let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
@@ -114,9 +115,11 @@
         <p class="row"><span>Waiting</span><b>{meta.waiting}</b></p>
         {#if meta.waiting && meta.whenIdle}<p class="row"><span>These are looked up while nobody is using the app.</span></p>{/if}
         {#if meta.error}<p class="bad">Paused, trying again later: {meta.error}</p>{/if}
-        <p class="muted">ASMR by title or RJ code on DLsite ({meta.proxy ? 'always through your proxy' : 'directly, no proxy is set'}), JAV by code on r18.dev.</p>
+        <p class="muted">ASMR by title, RJ code or the folder's picture on DLsite ({meta.proxy ? 'always through your proxy' : 'directly, no proxy is set'}), JAV by code on r18.dev.</p>
       {/if}
     </section>
+
+    <ServicesSettings />
 
     <section>
       <h3>Health</h3>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import { player } from '../lib/player.svelte'
   import { fmtTime } from '../lib/time'
   import ThumbImg from './ThumbImg.svelte'
@@ -45,7 +46,7 @@
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
       </button>
       <span class="txt">
-        <span class="name" title={cur!.name}>{cur!.label ?? cur!.name}</span>
+        <span class="name" title={cur!.name}>{tr(cur!.label ?? cur!.name)}</span>
         <span class="sub" title={player.source.folder}>{player.source.title}</span>
       </span>
     {/if}

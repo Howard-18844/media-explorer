@@ -87,7 +87,20 @@ ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSI
 
 - `METADATA=true` — `false` turns the lookups off.
 - `ASMR_FOLDERS=asmr`, `JAV_FOLDERS=jav` — words (comma separated) in the names of the folders that hold them.
-- `METADATA_PROXY=host:port`, `METADATA_PROXY_USER`, `METADATA_PROXY_PASSWORD` — an HTTP proxy. Once set, DLsite is always asked through it and never directly; r18.dev only when it refuses a direct connection. Run `bash scripts/set-proxy.sh` on the server to be asked for them, or write them in by hand with the password in single quotes. `.env` is ignored by git; keep the password nowhere else.
+- `METADATA_PROXY=host:port`, `METADATA_PROXY_USER`, `METADATA_PROXY_PASSWORD` — an HTTP proxy. Once set, DLsite is always asked through it and never directly; r18.dev only when it refuses a direct connection. Run `bash scripts/set-proxy.sh` on the server to be asked for them, or write them in by hand with the password in single quotes. `.env` is ignored by git; keep the password nowhere else. A proxy set in the app's Settings replaces this one.
+
+When a work has a traditional or simplified Chinese edition on DLsite, its title shows in traditional Chinese first, then simplified, then Japanese; the Japanese title stays below it. Works found before this are looked up once more in the background for it, a few seconds each.
+
+**Search by picture.** When a folder's name finds nothing, its `folder.jpg` or `cover.jpg` is used, in this order, stopping at the first work whose DLsite cover is the same picture:
+
+1. DLsite searched with the folder's name, each result's cover compared with the picture (free, nothing leaves the server but the name).
+2. NVIDIA reads the title off the picture (free key from build.nvidia.com, no card).
+3. Gemini does the same (free key from Google AI Studio; use a project with no billing account so it can never charge you).
+4. Google Cloud Vision finds pages that show the picture (needs billing turned on; the first 1,000 a month are free and the app never sends more than the limit you set, at most 1,000).
+
+Keys, limits and the proxy are set by an admin in **Settings**, are kept on the server, and are never shown again. Gemini and Google Vision are only asked through the proxy. Each picture is sent to each service at most once; a service that says its limit is reached is left alone until its count starts again. The Find details window shows what the picture search found and has a **Search with the picture** button.
+
+**訳** in the toolbar shows Japanese names of folders and files in traditional Chinese (NVIDIA key needed). Nothing is renamed; each name is translated once and kept, so it costs nothing to show again.
 
 ## Android app
 

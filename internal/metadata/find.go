@@ -42,17 +42,12 @@ var (
 func (c *Client) Find(ctx context.Context, text string) ([]Found, error) {
 	text = strings.TrimSpace(norm.NFC.String(text))
 	if code := LooseASMRCode(text); code != "" {
-		p, err := c.dlProduct(ctx, code, "")
+		f, err := c.foundByCode(ctx, code)
 		if errors.Is(err, ErrNotFound) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, err
-		}
-		f := Found{Source: "dlsite", Code: p.Workno, Title: p.Name, Maker: p.Maker, Type: p.TypeName}
-		var thumb string
-		if json.Unmarshal(p.Thumb, &thumb) == nil {
-			f.Cover = coverOf(thumb)
 		}
 		return []Found{f}, nil
 	}
@@ -152,8 +147,8 @@ func (c *Client) Cover(ctx context.Context, p string) ([]byte, string, error) {
 		return nil, "", ctx.Err()
 	}
 	h := *c.Direct
-	if c.Proxy != nil {
-		h = *c.Proxy
+	if px := c.Proxy(); px != nil {
+		h = *px
 	}
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Images+p, nil)

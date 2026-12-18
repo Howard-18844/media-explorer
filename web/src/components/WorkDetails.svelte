@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { TermKind, Work } from '../lib/api'
   import WorkFinder from './WorkFinder.svelte'
+  import { tr } from '../lib/translate.svelte'
 
   // What was looked up about a folder or file, and a way to correct it.
   let { work, path, own = true, shown = '', onTerm, onChanged }: {
@@ -34,7 +35,8 @@
 
 <div class="work">
   {#if work}
-    {#if work.title !== shown}<p class="wt">{work.title}</p>{/if}
+    {#if work.title !== shown}<p class="wt">{tr(work.title)}</p>{/if}
+    {#if work.original}<p class="alt" lang="ja">{work.original}</p>{:else if tr(work.title) !== work.title}<p class="alt" lang="ja">{work.title}</p>{/if}
     {#if work.altTitle}<p class="alt">{work.altTitle}</p>{/if}
     <p class="facts">
       <a href={link} target="_blank" rel="noopener noreferrer">{work.code}</a>

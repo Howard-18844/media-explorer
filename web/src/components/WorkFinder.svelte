@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, type FoundWork, type Work } from '../lib/api'
+  import { api, type FoundWork, type GuessWork, type Work } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
@@ -22,6 +22,14 @@
   let saving = $state<string | null>(null) // the code being saved, '' while removing
   let err = $state('')
   let seq = 0
+  // From the folder's picture: what an earlier search kept, or one run now.
+  let guesses = $state<GuessWork[]>([])
+  let hasPicture = $state(false)
+  let coverSearching = $state(false)
+  let coverNote = $state('')
+  let coverTried = false
+  let guessesLoaded: Promise<void> = Promise.resolve()
+  const SAME = 10 // a cover this close is the picture
   const opener = document.activeElement as HTMLElement | null
 
   onMount(() => {
@@ -30,6 +38,7 @@
     dlg.showModal()
     input.focus()
     input.select()
+    guessesLoaded = api.workGuesses(path).then((g) => { guesses = g.guesses; hasPicture = g.hasPicture }, () => {})
     search()
     return () => { seq++; setOverlay(false); if (dlg.open) dlg.close() }
   })
@@ -44,10 +53,34 @@
     try {
       const r = await api.findWork(q)
       if (mine === seq) results = r.results
+      // Nothing by the name: the folder's picture is the next thing to go by.
+      if (mine === seq && !r.results.length) {
+        await guessesLoaded
+        if (hasPicture && !coverTried && !guesses.length) void byCover()
+      }
     } catch (e) {
       if (mine === seq) err = (e as Error).message
     } finally {
       if (mine === seq) searching = false
+    }
+  }
+  const NAMES: Record<string, string> = { nvidia: 'NVIDIA', gemini: 'Gemini', vision: 'Google Vision' }
+  async function byCover() {
+    if (coverSearching) return
+    coverTried = true
+    coverSearching = true
+    coverNote = ''
+    try {
+      const r = await api.workByCover(path)
+      guesses = r.match ? [r.match, ...r.guesses.filter((g) => g.code !== r.match!.code)] : r.guesses
+      const asked = r.asked.map((a) => NAMES[a] ?? a)
+      coverNote = (r.match ? 'Its cover matches the picture. ' : guesses.length ? 'No cover is surely the picture; these came closest. ' : 'Nothing found from the picture. ')
+        + 'Searched: DLsite by name' + (asked.length ? ', ' + asked.join(', ') : '') + '.'
+        + (asked.length ? '' : ' Set up NVIDIA, Gemini or Google Vision in Settings to read the picture too.')
+    } catch (e) {
+      coverNote = (e as Error).message
+    } finally {
+      coverSearching = false
     }
   }
   async function use(code: string) {
@@ -87,28 +120,41 @@
     </form>
     {#if err}<p class="err" role="alert">{err}</p>{/if}
 
-    <div class="results" aria-busy={searching}>
+    {#snippet card(r: FoundWork & { apart?: number })}
+      <li>
+        <button class="card" class:now={r.code === work?.code} disabled={saving !== null} onclick={() => use(r.code)}>
+          <span class="pic">{#if r.cover}<ThumbImg url={r.cover} kind="audio" />{:else}<KindIcon kind={r.source === 'r18' ? 'video' : 'audio'} size={40} />{/if}</span>
+          <span class="txt">
+            {#if r.apart !== undefined && r.apart >= 0 && r.apart <= SAME}<span class="same">Same cover</span>{/if}
+            <span class="t" lang="ja" title={r.title}>{r.title}</span>
+            {#if r.maker}<span class="m">{r.maker}</span>{/if}
+            <span class="m">{r.code}{r.type ? ' · ' + r.type : ''}</span>
+            {#if saving === r.code}<span class="s">Saving…</span>{:else if r.code === work?.code}<span class="s">In use now</span>{/if}
+          </span>
+        </button>
+      </li>
+    {/snippet}
+
+    <div class="results" aria-busy={searching || coverSearching}>
+      {#if hasPicture}
+        <div class="bycover">
+          <p class="note" role="status">
+            {#if coverSearching}Searching with the folder's picture. This can take a minute.
+            {:else if coverNote}{coverNote}
+            {:else if guesses.length}From the folder's picture, searched earlier:
+            {:else}Not found by name? The folder's picture can be searched with.{/if}
+          </p>
+          <button class="btn" disabled={coverSearching || saving !== null} onclick={byCover}>{coverSearching ? 'Searching…' : 'Search with the picture'}</button>
+        </div>
+        {#if guesses.length}<ul class="guesses">{#each guesses as r (r.code)}{@render card(r)}{/each}</ul>{/if}
+      {/if}
       <p class="note" role="status">
         {#if searching}Searching DLsite. This can take a few seconds.
         {:else if results?.length}{results.length === 1 ? '1 result' : results.length + ' results'}. Pick the one this is.
         {:else if results}Nothing found. Try fewer words of the title, or the code.{/if}
       </p>
       {#if results?.length}
-        <ul>
-          {#each results as r (r.code)}
-            <li>
-              <button class="card" class:now={r.code === work?.code} disabled={saving !== null} onclick={() => use(r.code)}>
-                <span class="pic">{#if r.cover}<ThumbImg url={r.cover} kind="audio" />{:else}<KindIcon kind={r.source === 'r18' ? 'video' : 'audio'} size={40} />{/if}</span>
-                <span class="txt">
-                  <span class="t" lang="ja" title={r.title}>{r.title}</span>
-                  {#if r.maker}<span class="m">{r.maker}</span>{/if}
-                  <span class="m">{r.code}{r.type ? ' · ' + r.type : ''}</span>
-                  {#if saving === r.code}<span class="s">Saving…</span>{:else if r.code === work?.code}<span class="s">In use now</span>{/if}
-                </span>
-              </button>
-            </li>
-          {/each}
-        </ul>
+        <ul>{#each results as r (r.code)}{@render card(r)}{/each}</ul>
       {/if}
     </div>
     {#if work}
@@ -144,6 +190,11 @@
   .m { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .s { color: var(--accent-strong); font-size: 12px; font-weight: 600; }
   .foot { display: flex; justify-content: flex-end; }
+  .bycover { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding-bottom: 8px; }
+  .bycover .note { padding: 0; }
+  .bycover .btn { flex: none; }
+  .guesses { padding-bottom: 14px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .same { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 700; }
   @media (max-width: 519px) {
     .body { padding: 14px; }
     ul { grid-template-columns: 1fr; }

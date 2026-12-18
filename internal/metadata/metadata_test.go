@@ -344,7 +344,7 @@ func TestClient_ProxyWhenRefused(t *testing.T) {
 		t.Fatalf("direct %d, proxied %d: the proxy should be asked first once it helped", len(web.calls), proxied)
 	}
 	proxy.Close()
-	_, err := NewClient(pu).try(context.Background(), NewClient(pu).Proxy, web.URL)
+	_, err := NewClient(pu).try(context.Background(), NewClient(pu).Proxy(), web.URL)
 	if err == nil || strings.Contains(err.Error(), "p@ss") || strings.Contains(err.Error(), "p%40ss") {
 		t.Fatalf("error %v", err)
 	}

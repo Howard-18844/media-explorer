@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import { onMount } from 'svelte'
   import { api, type ContinueItem, type Library } from '../lib/api'
   import { TYPE_ICONS } from '../lib/library'
@@ -70,7 +71,7 @@
                 <span class="bar"><span style="width:{fraction(c) * 100}%"></span></span>
               </div>
               <div class="meta">
-                <span class="title" title={c.entry.name}>{c.entry.label ?? c.entry.name}</span>
+                <span class="title" title={c.entry.name}>{tr(c.entry.label ?? c.entry.name)}</span>
                 <span class="where" title={c.folder}>{c.folderName}{c.entry.offline ? ' · offline' : ` · ${left(c)} left`}</span>
               </div>
             </button>

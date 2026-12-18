@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
   import ThumbImg from './ThumbImg.svelte'
@@ -138,7 +139,7 @@
       </div>
     {/if}
   </div>
-  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{entry.label ?? entry.name}</div>
+  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{tr(entry.label ?? entry.name)}</div>
 </div>
 
 <style>

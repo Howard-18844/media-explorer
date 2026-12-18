@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import { onMount } from 'svelte'
   import { player } from '../lib/player.svelte'
@@ -182,7 +183,7 @@
       <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
     </button>
     <div class="titles">
-      <span class="title" title={cur?.name}>{cur?.label ?? cur?.name ?? ''}</span>
+      <span class="title" title={cur?.name}>{tr(cur?.label ?? cur?.name ?? '')}</span>
       {#if player.source.title}<span class="from">{player.source.title}</span>{/if}
     </div>
     {#if cur && !isAudio}

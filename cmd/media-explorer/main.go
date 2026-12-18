@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/davidho/media-explorer/internal/ai"
 	"github.com/davidho/media-explorer/internal/api"
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/config"
@@ -30,6 +32,7 @@ import (
 	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
 	"github.com/davidho/media-explorer/web"
@@ -149,10 +152,19 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 
 	go func() { defer wg.Done(); backupLoop(ctx, database, backupDir, gate) }()
 
+	svc := &services.Store{DB: database, EnvProxy: cfg.MetadataProxy}
+	if err := svc.Load(); err != nil {
+		return err
+	}
+	clients := &ai.Clients{S: svc}
 	var meta *metadata.Service
 	if cfg.Metadata {
-		meta = &metadata.Service{DB: database, C: metadata.NewClient(cfg.MetadataProxy), Bus: bus,
-			ASMRNames: cfg.ASMRFolders, JAVNames: cfg.JAVFolders, Idle: gate}
+		meta = &metadata.Service{DB: database, C: metadata.NewClient(svc.Proxy()), Bus: bus,
+			ASMRNames: cfg.ASMRFolders, JAVNames: cfg.JAVFolders, Idle: gate,
+			Readers:  []metadata.CoverReader{ai.NVIDIA{Clients: clients}, ai.Gemini{Clients: clients}},
+			Pages:    ai.Vision{Clients: clients},
+			ReadFile: func(root, rel string) ([]byte, error) { return readIndexed(roots, root, rel) }}
+		svc.OnChange(func() { meta.C.SetProxy(svc.Proxy()) })
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.Run(ctx) }()
 	}
@@ -166,6 +178,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
+		Services: svc, Translator: ai.NVIDIA{Clients: clients},
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
 				"volumes": volumeCounts(monitor.List())}
@@ -267,4 +280,32 @@ func backupLoop(ctx context.Context, database *sql.DB, dir string, gate *idle.Ga
 			backup()
 		}
 	}
+}
+
+// readIndexed reads a picture of the index, up to 20 MB.
+func readIndexed(roots pathsafe.Roots, root, rel string) ([]byte, error) {
+	for _, r := range roots.List() {
+		if r.Name != root {
+			continue
+		}
+		p, err := roots.Abs(r, rel)
+		if err != nil {
+			return nil, err
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		const most = 20 << 20
+		b, err := io.ReadAll(io.LimitReader(f, most+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > most {
+			return nil, fmt.Errorf("picture over 20 MB")
+		}
+		return b, nil
+	}
+	return nil, fmt.Errorf("unknown root %q", root)
 }

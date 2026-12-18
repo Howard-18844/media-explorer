@@ -34,14 +34,33 @@ export type Term = { kind: TermKind; name: string; alt?: string }
 export type Work = {
   source: 'dlsite' | 'r18'
   code: string
-  title: string
+  title: string // in traditional Chinese, else simplified, else as sold
   altTitle?: string
+  original?: string // the title as sold, when title is a Chinese edition's
   released?: string
   rating?: number
   terms?: Term[]
 }
 // FoundWork: a search result to pick from; cover is a picture's address on this server.
 export type FoundWork = { source: Work['source']; code: string; title: string; maker?: string; type?: string; cover?: string }
+// A search result with how far its cover is from the folder's picture (-1: not compared).
+export type GuessWork = FoundWork & { apart: number }
+export type CoverSearch = { match?: GuessWork; guesses: GuessWork[]; asked: string[] }
+export type ServiceUsage = { service: 'nvidia' | 'gemini' | 'vision'; ready: boolean; used: number; limit: number; per: 'day' | 'month'; resetsAt: number; restUntil?: number; error?: string }
+export type ServiceSettings = {
+  proxy: { host: string; port: number; user: string; hasPassword: boolean; fromEnv: boolean }
+  nvidia: { hasKey: boolean; visionModel: string; textModel: string; daily: number }
+  gemini: { hasKey: boolean; model: string; daily: number }
+  vision: { hasKey: boolean; monthly: number; max: number }
+  usage: ServiceUsage[]
+}
+// A save: a field left out stays; '' removes a key or the password.
+export type ServiceChange = Partial<{
+  proxyHost: string; proxyPort: number; proxyUser: string; proxyPassword: string
+  nvidiaKey: string; nvidiaVisionModel: string; nvidiaTextModel: string; nvidiaDaily: number
+  geminiKey: string; geminiModel: string; geminiDaily: number
+  visionKey: string; visionMonthly: number
+}>
 export type TermCount = { name: string; alt?: string; count: number }
 export type TermList = 'tags' | 'actors' | 'makers' | 'series' | 'authors' | 'scenarios' | 'illusts' | 'musics' | 'months'
 export type TermLists = Record<TermList, TermCount[]>
@@ -191,6 +210,11 @@ export const api = {
   setWork: (path: string, code: string) => call<{ work: Work | null; label?: string }>('PUT', '/api/work', { path, code }),
   findWork: (text: string) => call<{ results: FoundWork[] }>('GET', '/api/work/find?q=' + q(text)),
   metadata: () => call<MetadataStatus>('GET', '/api/metadata'),
+  workByCover: (path: string) => call<CoverSearch>('POST', '/api/work/by-cover', { path }),
+  workGuesses: (path: string) => call<{ guesses: GuessWork[]; hasPicture: boolean }>('GET', '/api/work/guesses?path=' + q(path)),
+  services: () => call<ServiceSettings>('GET', '/api/services'),
+  saveServices: (c: ServiceChange) => call<ServiceSettings>('PUT', '/api/services', c),
+  translate: (names: string[]) => call<{ names: Record<string, string>; problem: string }>('POST', '/api/translate', { names }),
   setTags: (path: string, tags: string[]) => call<void>('PUT', '/api/tags', { path, tags }),
   // at: when the place was reached (ms), for one sent late.
   saveProgress: (path: string, positionMs: number, durationMs: number, at?: number) =>

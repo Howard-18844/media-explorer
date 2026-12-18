@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import { onMount } from 'svelte'
   import { api, type Entry, type PlaylistInfo } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
@@ -40,7 +41,7 @@
 <dialog bind:this={dlg} aria-labelledby="pl-title" onclose={() => { opener?.focus?.(); onClose() }} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="body">
     <h2 id="pl-title">Add to playlist</h2>
-    <p class="name">{entries.length === 1 ? entries[0].label ?? entries[0].name : `${entries.length} items`}</p>
+    <p class="name">{entries.length === 1 ? tr(entries[0].label ?? entries[0].name) : `${entries.length} items`}</p>
     <form onsubmit={(e) => { e.preventDefault(); if (name.trim()) void add(null) }}>
       <input class="field" placeholder="New playlist" aria-label="New playlist name" maxlength="100" bind:value={name} />
       <button class="btn primary" disabled={busy || !name.trim()}>Create</button>

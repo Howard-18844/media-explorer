@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import { tick } from 'svelte'
   import type { Entry, FolderData, TermKind } from '../lib/api'
@@ -120,7 +121,7 @@
           <li>
             <button class="folder" class:off={tileBadges(f, false).offline} onclick={() => onOpenFolder(f)}>
               <span class="fart">{#if art}<ThumbImg url={art + '&v=256'} kind="dir" iconSize={24} />{:else}<KindIcon kind="dir" size={24} />{/if}</span>
-              <span class="fname" title={f.name}>{f.label ?? f.name}</span>
+              <span class="fname" title={f.name}>{tr(f.label ?? f.name)}</span>
               {#if f.watched}<span class="seen" role="img" aria-label="Watched">✓</span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
             </button>
           </li>
@@ -142,7 +143,7 @@
                   <span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
                 {:else}{i + 1}{/if}
               </span>
-              <span class="tname" title={t.name}>{t.label ?? t.name}</span>
+              <span class="tname" title={t.name}>{tr(t.label ?? t.name)}</span>
               {#if resumeAt(p) > 0}
                 <span class="tprog" title="Stopped at {fmtTime(p!.positionMs)}"><span style="width:{fraction(p) * 100}%"></span></span>
                 <span class="at">{fmtTime(p!.positionMs)}</span>

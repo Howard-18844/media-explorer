@@ -18,7 +18,7 @@ import (
 
 const (
 	retryNone = 30 * 24 * time.Hour // a name without a match is tried again after this
-	details   = 1                   // raised when more is kept of a DLsite work, so the ones saved before are looked up again
+	details   = 2                   // raised when more is kept of a DLsite work, so the ones saved before are looked up again
 	maxDepth  = 3                   // folders below an ASMR folder that may be named after a work
 	firstWait = time.Minute         // after the site refused; doubles up to maxWait
 	maxWait   = 6 * time.Hour
@@ -34,10 +34,18 @@ type Service struct {
 	// contains one says what is below it.
 	ASMRNames, JAVNames []string
 	Idle                *idle.Gate // lookups wait until nobody uses the app; nil: they never wait
+	// Readers read what a folder's picture says, in turn; Pages finds pages
+	// showing it (nil: none). Both are asked only when the name found nothing.
+	Readers []CoverReader
+	Pages   PageFinder
+	// ReadFile reads a file of the index; nil: pictures are not used.
+	ReadFile func(root, rel string) ([]byte, error)
 
-	mu      sync.Mutex
-	waiting int
-	lastErr string
+	mu       sync.Mutex
+	wake     chan struct{}
+	pictures map[string]chan struct{} // pictures being searched with now
+	waiting  int
+	lastErr  string
 	// titles remembers what each title search gave (nil: no match) since the
 	// start, so folders of the same name ask once. Only Run's goroutine uses it.
 	titles map[string]titleHit
@@ -66,7 +74,7 @@ type Status struct {
 
 // Status counts what has been looked up.
 func (s *Service) Status() (Status, error) {
-	st := Status{On: true, Proxy: s.C.Proxy != nil, WhenIdle: s.Idle != nil}
+	st := Status{On: true, Proxy: s.C.Proxy() != nil, WhenIdle: s.Idle != nil}
 	err := s.DB.QueryRow(`SELECT COUNT(CASE state WHEN 'ok' THEN 1 END), COUNT(CASE state WHEN 'none' THEN 1 END) FROM works`).Scan(&st.Found, &st.None)
 	s.mu.Lock()
 	st.Waiting, st.Error = s.waiting, s.lastErr
@@ -93,6 +101,9 @@ func (s *Service) Run(ctx context.Context) {
 	wait := firstWait
 	for ctx.Err() == nil {
 		done, err := s.pass(ctx)
+		if err == nil {
+			err = s.coverPass(ctx)
+		}
 		if done > 0 {
 			wait = firstWait // it works again, or still does
 		}
@@ -116,6 +127,7 @@ func (s *Service) Run(ctx context.Context) {
 		wait = firstWait
 		// Wait for a change (or the day to turn, for names due another try).
 		day := time.NewTimer(24 * time.Hour)
+		wake := s.wakeCh()
 	idle:
 		for {
 			select {
@@ -123,6 +135,8 @@ func (s *Service) Run(ctx context.Context) {
 				day.Stop()
 				return
 			case <-day.C:
+				break idle
+			case <-wake:
 				break idle
 			case e, ok := <-ch:
 				if !ok {
@@ -346,8 +360,8 @@ func (s *Service) known(code string) (Work, error) { return s.saved(code, detail
 func (s *Service) saved(code string, atLeast int) (Work, error) {
 	var w Work
 	var root, rel string
-	err := s.DB.QueryRow(`SELECT root, rel, source, code, title, alt_title, released, rating FROM works
-		WHERE state='ok' AND code=? AND (source<>'dlsite' OR details>=?) ORDER BY details DESC LIMIT 1`, code, atLeast).Scan(&root, &rel, &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.Released, &w.Rating)
+	err := s.DB.QueryRow(`SELECT root, rel, source, code, title, alt_title, title_zht, title_zhs, released, rating FROM works
+		WHERE state='ok' AND code=? AND (source<>'dlsite' OR details>=?) ORDER BY details DESC LIMIT 1`, code, atLeast).Scan(&root, &rel, &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.TitleZht, &w.TitleZhs, &w.Released, &w.Rating)
 	if err != nil {
 		return Work{}, err
 	}
@@ -383,7 +397,7 @@ func (s *Service) replace(t target, w Work) error {
 // store writes a work and its terms; only, when set, decides inside the
 // transaction whether it still may.
 func (s *Service) store(root, rel string, w Work, state string, manual bool, only func(*sql.Tx) (bool, error)) error {
-	text := []string{w.Code, w.Title, w.AltTitle}
+	text := []string{w.Code, w.Title, w.AltTitle, w.TitleZht, w.TitleZhs}
 	for _, t := range w.Terms {
 		text = append(text, t.Name, t.Alt)
 	}
@@ -400,13 +414,14 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 	if _, err := tx.Exec(`DELETE FROM work_terms WHERE root=? AND rel=?`, root, rel); err != nil {
 		return err
 	}
-	res, err := tx.Exec(`INSERT INTO works(root, rel, state, source, code, title, alt_title, released, rating, manual, checked_at, search, details)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+	res, err := tx.Exec(`INSERT INTO works(root, rel, state, source, code, title, alt_title, title_zht, title_zhs, released, rating, manual, checked_at, search, details)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(root, rel) DO UPDATE SET state=excluded.state, source=excluded.source, code=excluded.code,
-			title=excluded.title, alt_title=excluded.alt_title, released=excluded.released, rating=excluded.rating,
+			title=excluded.title, alt_title=excluded.alt_title, title_zht=excluded.title_zht, title_zhs=excluded.title_zhs,
+			released=excluded.released, rating=excluded.rating,
 			manual=excluded.manual, checked_at=excluded.checked_at, search=excluded.search, details=excluded.details
 		WHERE excluded.manual=1 OR works.manual=0`,
-		root, rel, state, w.Source, w.Code, w.Title, w.AltTitle, w.Released, w.Rating, manual, time.Now().UnixMilli(),
+		root, rel, state, w.Source, w.Code, w.Title, w.AltTitle, w.TitleZht, w.TitleZhs, w.Released, w.Rating, manual, time.Now().UnixMilli(),
 		fold.String(strings.ToLower(strings.Join(text, "\n"))), details)
 	if err != nil {
 		return err

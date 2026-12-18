@@ -36,6 +36,7 @@
 </script>
 
 <script lang="ts">
+  import { tr } from '../lib/translate.svelte'
   import { untrack } from 'svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
@@ -127,7 +128,7 @@
         </button>
       {/if}
     </div>
-    <h2 class="title" title={entry.name}>{entry.label ?? entry.name}</h2>
+    <h2 class="title" title={entry.name}>{tr(entry.label ?? entry.name)}</h2>
     <MarkButtons {entry} {onMark} />
     <div class="own"><Stars {entry} />{#if canQueue(entry)}<button class="btn" onclick={() => (actions.addTo = [entry])}>Add to playlist</button>{/if}</div>
     {#if entry.work || entry.kind === 'dir' || entry.kind === 'video' || entry.kind === 'audio'}

@@ -107,7 +107,7 @@ func TestCover(t *testing.T) {
 	pu, _ := url.Parse(web.URL)
 	for _, c := range []*Client{NewClient(nil), NewClient(pu)} {
 		c.Images = web.URL
-		if c.Proxy != nil {
+		if c.Proxy() != nil {
 			c.Images = "http://img.invalid" // only the proxy can answer for it
 		}
 		b, ct, err := c.Cover(context.Background(), "/resize/a/ok_1.jpg")
