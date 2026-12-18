@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, type Health, type MetadataStatus, type UserSettings } from '../lib/api'
+  import { api, type Health, type MetadataStatus, type ServiceSettings, type UserSettings } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
   import { native } from '../lib/native'
   import { player } from '../lib/player.svelte'
@@ -15,17 +15,32 @@
     onLogout: () => void
   } = $props()
 
+  type Tab = 'browse' | 'phone' | 'details' | 'services' | 'about'
   let dlg: HTMLDialogElement
+  let tab = $state<Tab>('browse')
   let meta = $state<MetadataStatus | null>(null)
+  let services = $state<ServiceSettings | null>(null) // null: not an admin, or not loaded yet
   let health = $state<Health | null>(null)
   let healthErr = $state(false)
   const opener = document.activeElement as HTMLElement | null
 
+  const tabs = $derived(
+    ([
+      { v: 'browse', label: 'Browsing', hint: 'Hover previews, privacy and what lists show.' },
+      native && { v: 'phone', label: 'This phone', hint: 'Playing in MX Player and the server this app uses.' },
+      { v: 'details', label: 'Titles and tags', hint: 'What has been looked up on DLsite and r18.dev.' },
+      services && { v: 'services', label: 'Proxy and keys', hint: 'Used to find works by their picture and to translate names. Admins only.' },
+      { v: 'about', label: 'About', hint: 'How this server is doing, and signing out.' },
+    ] as const).filter(Boolean) as { v: Tab; label: string; hint: string }[],
+  )
+  const current = $derived(tabs.find((t) => t.v === tab) ?? tabs[0])
+
   onMount(() => {
     setOverlay(true)
     dlg.showModal()
-    dlg.querySelector<HTMLElement>('input')?.focus()
+    dlg.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus()
     api.metadata().then((m) => (meta = m), () => {})
+    api.services().then((s) => (services = s), () => {})
     api.health().then((h) => (health = h)).catch(() => (healthErr = true))
     return () => { setOverlay(false); if (dlg.open) dlg.close() }
   })
@@ -45,122 +60,177 @@
     if (raw === '' || Number.isNaN(n)) return
     onChange({ hoverVolume: clamp(n, 0, 1) })
   }
+  // Arrow keys move between tabs, as in any tab list.
+  function tabKey(e: KeyboardEvent) {
+    const i = tabs.findIndex((t) => t.v === current.v)
+    const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    tab = tabs[(i + step + tabs.length) % tabs.length].v
+    queueMicrotask(() => dlg.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus())
+  }
 </script>
+
+{#snippet toggle(id: string, on: boolean, title: string, hint: string, set: (v: boolean) => void, disabled = false)}
+  <div class="item">
+    <label class="txt" for={id}><span class="name">{title}</span>{#if hint}<span class="hint">{hint}</span>{/if}</label>
+    <input {id} class="switch" type="checkbox" role="switch" checked={on} {disabled} onchange={(e) => set(e.currentTarget.checked)} />
+  </div>
+{/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dlg} aria-labelledby="settings-title" onclose={closed}
   onclick={(e) => { if (e.target === dlg) dlg.close() }}>
-  <div class="body">
-    <h2 id="settings-title">Settings</h2>
-
-    <section>
-      <h3>Hover preview</h3>
-      <label class="row">
-        <input type="checkbox" checked={settings.hoverSound} onchange={(e) => onChange({ hoverSound: e.currentTarget.checked })} />
-        <span>Play sound on hover</span>
-      </label>
-      <div class="row">
-        <label for="s-delay">Hover delay (ms)</label>
-        <input type="range" min="0" max="2000" step="50" aria-label="Hover delay slider"
-          value={settings.hoverDelayMs} oninput={(e) => setDelay(e.currentTarget.value)} />
-        <input id="s-delay" class="num" type="number" min="0" max="2000" step="50"
-          value={settings.hoverDelayMs} onchange={(e) => setDelay(e.currentTarget.value)} />
+  <div class="win">
+    <nav class="side">
+      <h2 id="settings-title">Settings</h2>
+      <div class="tabs" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={tabKey}>
+        {#each tabs as t (t.v)}
+          <button role="tab" id="tab-{t.v}" aria-controls="pane" aria-selected={t.v === current.v} tabindex={t.v === current.v ? 0 : -1}
+            onclick={() => (tab = t.v)}>{t.label}</button>
+        {/each}
       </div>
-      <div class="row">
-        <label for="s-vol">Hover volume</label>
-        <input id="s-vol" type="range" min="0" max="1" step="0.05"
-          value={settings.hoverVolume} oninput={(e) => setVolume(e.currentTarget.value)} />
-        <span class="num">{Math.round(settings.hoverVolume * 100)}%</span>
-      </div>
-    </section>
+      <button class="close" aria-label="Close settings" onclick={() => dlg.close()}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
+    </nav>
 
-    {#if native}
-      <section>
-        <h3>MX Player</h3>
-        <label class="row">
-          <input type="checkbox" checked={player.useMx} disabled={!player.canMx} onchange={(e) => player.setUseMx(e.currentTarget.checked)} />
-          <span>Open videos in MX Player Pro</span>
-        </label>
-        <p class="muted">{player.canMx ? 'Starts where you stopped, and your place comes back here when you leave it.' : 'MX Player Pro is not installed on this phone.'}</p>
-      </section>
-      <section>
-        <h3>Server</h3>
-        <p class="row"><span>{location.host}</span><button class="signout" onclick={() => { dlg.close(); native?.changeServer() }}>Change address</button></p>
-      </section>
-    {/if}
+    <div class="pane" id="pane" role="tabpanel" aria-labelledby="tab-{current.v}">
+      <header>
+        <h3>{current.label}</h3>
+        <p>{current.hint}</p>
+      </header>
 
-    <section>
-      <h3>Privacy</h3>
-      <label class="row">
-        <input type="checkbox" checked={player.privacy} onchange={(e) => player.setPrivacy(e.currentTarget.checked)} />
-        <span>Blur covers, and hide what plays in the notification</span>
-      </label>
-    </section>
+      {#if current.v === 'browse'}
+        <div class="group">
+          <h4>Hover previews</h4>
+          {@render toggle('s-sound', settings.hoverSound, 'Sound', 'Play a preview with sound when the pointer rests on a video or song.', (v) => onChange({ hoverSound: v }))}
+          <div class="item">
+            <label class="txt" for="s-delay"><span class="name">Wait before playing</span><span class="hint">How long the pointer rests first.</span></label>
+            <div class="ctl">
+              <input type="range" min="0" max="2000" step="50" aria-label="Wait before playing" value={settings.hoverDelayMs} oninput={(e) => setDelay(e.currentTarget.value)} />
+              <span class="unit"><input id="s-delay" class="num" type="number" min="0" max="2000" step="50" value={settings.hoverDelayMs} onchange={(e) => setDelay(e.currentTarget.value)} /> ms</span>
+            </div>
+          </div>
+          <div class="item">
+            <label class="txt" for="s-vol"><span class="name">Preview volume</span></label>
+            <div class="ctl">
+              <input id="s-vol" type="range" min="0" max="1" step="0.05" value={settings.hoverVolume} oninput={(e) => setVolume(e.currentTarget.value)} />
+              <span class="unit">{Math.round(settings.hoverVolume * 100)}%</span>
+            </div>
+          </div>
+        </div>
+        <div class="group">
+          <h4>Privacy and lists</h4>
+          {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
+          {@render toggle('s-off', hideOffline, 'Hide offline items', 'Leave out what is on drives that are not plugged in.', onHideOffline)}
+        </div>
 
-    <section>
-      <h3>Libraries</h3>
-      <label class="row">
-        <input type="checkbox" checked={hideOffline} onchange={(e) => onHideOffline(e.currentTarget.checked)} />
-        <span>Hide offline items</span>
-      </label>
-    </section>
+      {:else if current.v === 'phone'}
+        <div class="group">
+          {@render toggle('s-mx', player.useMx, 'Open videos in MX Player Pro', player.canMx ? 'Starts where you stopped, and your place comes back here when you leave it.' : 'MX Player Pro is not installed on this phone.', (v) => player.setUseMx(v), !player.canMx)}
+          <div class="item">
+            <div class="txt"><span class="name">Server</span><span class="hint">{location.host}</span></div>
+            <button class="btn" onclick={() => { dlg.close(); native?.changeServer() }}>Change address</button>
+          </div>
+        </div>
 
-    <section>
-      <h3>Titles, tags and credits</h3>
-      {#if !meta}<p class="muted">Loading…</p>
-      {:else if !meta.on}<p class="muted">Looking them up is turned off on this server.</p>
-      {:else}
-        <p class="row"><span>Found</span><b>{meta.found}</b></p>
-        <p class="row"><span>No sure match</span><b>{meta.none}</b></p>
-        <p class="row"><span>Waiting</span><b>{meta.waiting}</b></p>
-        {#if meta.waiting && meta.whenIdle}<p class="row"><span>These are looked up while nobody is using the app.</span></p>{/if}
-        {#if meta.error}<p class="bad">Paused, trying again later: {meta.error}</p>{/if}
-        <p class="muted">ASMR by title, RJ code or the folder's picture on DLsite ({meta.proxy ? 'always through your proxy' : 'directly, no proxy is set'}), JAV by code on r18.dev.</p>
+      {:else if current.v === 'details'}
+        {#if !meta}<p class="hint">Loading…</p>
+        {:else if !meta.on}<p class="hint">Looking them up is turned off on this server.</p>
+        {:else}
+          <div class="stats">
+            <div><b>{meta.found}</b><span>found</span></div>
+            <div><b>{meta.none}</b><span>no sure match</span></div>
+            <div><b>{meta.waiting}</b><span>waiting</span></div>
+          </div>
+          {#if meta.error}<p class="bad">Paused, trying again later: {meta.error}</p>{/if}
+          <p class="hint">ASMR by title, RJ code or the folder's picture on DLsite ({meta.proxy ? 'always through your proxy' : 'directly, no proxy is set'}), JAV by code on r18.dev.
+            {#if meta.whenIdle}Waiting ones are looked up while nobody is using the app.{/if}</p>
+        {/if}
+
+      {:else if current.v === 'services' && services}
+        <ServicesSettings initial={services} onSaved={(s) => (services = s)} />
+
+      {:else if current.v === 'about'}
+        <div class="group">
+          <div class="item">
+            <div class="txt"><span class="name">Hardware video</span><span class="hint">VAAPI, for converting videos quickly.</span></div>
+            {#if health}<span class={health.vaapi ? 'ok' : 'bad'}>{health.vaapi ? 'Available' : 'Not available, using software'}</span>{:else if healthErr}<span class="hint">Unknown</span>{:else}<span class="hint">…</span>{/if}
+          </div>
+          <div class="item">
+            <div class="txt"><span class="name">File watching</span><span class="hint">Seeing new and changed files at once.</span></div>
+            {#if health}<span class={health.watch === 'limited' ? 'bad' : 'ok'}>{health.watch === 'limited' ? 'Limited, rescanning now and then' : 'Working'}</span>{:else}<span class="hint">…</span>{/if}
+          </div>
+          <div class="item">
+            <div class="txt"><span class="name">Version</span><span class="hint">media-explorer{health ? ' ' + health.version : ''}{native ? ', Android app ' + native.version() : ''}</span></div>
+          </div>
+        </div>
+        <button class="btn danger" onclick={() => { dlg.close(); onLogout() }}>Sign out</button>
       {/if}
-    </section>
-
-    <ServicesSettings />
-
-    <section>
-      <h3>Health</h3>
-      {#if health}
-        <p class="row"><span>Hardware video (VAAPI)</span>
-          {#if health.vaapi}<b class="ok">✓ available</b>{:else}<b class="bad">✗ not available — using software</b>{/if}</p>
-        <p class="row"><span>File watching</span>
-          {#if health.watch === 'limited'}<b class="bad">✗ limited — relying on periodic rescan</b>{:else}<b class="ok">✓ OK</b>{/if}</p>
-      {:else if healthErr}
-        <p class="muted">Health information unavailable.</p>
-      {:else}
-        <p class="muted">Loading…</p>
-      {/if}
-    </section>
-
-    <p class="muted about">media-explorer{health ? ' ' + health.version : ''}{native ? ' · Android app ' + native.version() : ''}</p>
-
-    <div class="actions"><button class="signout" onclick={() => { dlg.close(); onLogout() }}>Sign out</button><button class="primary" onclick={() => dlg.close()}>Close</button></div>
+    </div>
   </div>
 </dialog>
 
 <style>
   dialog {
-    width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--border);
-    border-radius: 8px; background: var(--surface-2); color: var(--text);
+    width: min(820px, calc(100vw - 32px)); height: min(640px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden;
+    border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
   }
-  dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-  .body { padding: 20px 24px; user-select: text; }
-  h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
-  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
-  .row > :first-child { flex: none; min-width: 130px; }
-  input[type='range'] { flex: 1; min-width: 0; }
-  .num { width: 70px; text-align: right; }
-  input.num { padding: 4px 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-  label.row > span { min-width: 0; }
-  .ok { color: #2e8b57; font-weight: 600; }
-  .bad { color: var(--danger); font-weight: 600; }
-  .muted { color: var(--muted); margin: 6px 0; font-size: 13px; }
-  .about { margin-top: 16px; }
-  .signout { padding: 6px 14px; background: transparent; color: var(--muted); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
-  .actions { display: flex; justify-content: space-between; margin-top: 8px; }
-  .primary { padding: 6px 16px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: var(--radius-sm); font-weight: 600; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(2px); }
+  .win { display: grid; grid-template-columns: 200px 1fr; height: 100%; }
+
+  .side { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 20px 12px; background: var(--surface-2); border-right: 1px solid var(--border); }
+  h2 { margin: 0 10px; font: 700 18px/1.2 var(--font-display); }
+  .tabs { display: flex; flex-direction: column; gap: 2px; }
+  [role='tab'] { text-align: left; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 14px; font-weight: 600; }
+  [role='tab']:hover { background: var(--hover); color: var(--text); }
+  [role='tab'][aria-selected='true'] { background: var(--selected); color: var(--text); }
+  .close { display: none; }
+
+  .pane { overflow: auto; padding: 22px 28px 28px; user-select: text; }
+  header { margin-bottom: 18px; }
+  h3 { margin: 0; font: 700 20px/1.25 var(--font-display); }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 60ch; }
+  .group { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 18px; }
+  h4 { margin: 0; padding: 12px 16px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; }
+  .item + .item { border-top: 1px solid var(--border); }
+  .txt { display: grid; gap: 2px; min-width: 0; }
+  .name { font-size: 14px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; line-height: 1.4; margin: 0; }
+  .ctl { display: flex; align-items: center; gap: 10px; flex: none; }
+  .ctl input[type='range'] { width: 150px; }
+  .unit { display: inline-flex; align-items: center; gap: 4px; min-width: 44px; justify-content: flex-end; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .num { width: 64px; padding: 4px 6px; text-align: right; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); }
+
+  .switch { appearance: none; flex: none; width: 38px; height: 22px; margin: 0; border-radius: 999px; background: var(--border-strong); position: relative; cursor: pointer; transition: background 0.15s var(--ease); }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s var(--ease); }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(16px); }
+  .switch:disabled { opacity: 0.5; cursor: default; }
+  .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stats div { display: grid; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); }
+  .stats b { font: 700 24px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .stats span { color: var(--muted); font-size: 13px; }
+  .ok { color: var(--ok); font-weight: 600; font-size: 13px; }
+  .bad { color: var(--danger); font-weight: 600; font-size: 13px; }
+  .btn { flex: none; padding: 6px 14px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-weight: 600; }
+  .btn:hover { background: var(--hover); }
+  .btn.danger { color: var(--danger); }
+
+  @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+  @media (max-width: 639px) {
+    dialog { width: 100vw; height: 100dvh; max-width: none; border-radius: 0; border: 0; }
+    .win { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .side { gap: 10px; padding: 14px 12px 0; border-right: 0; border-bottom: 1px solid var(--border); }
+    .tabs { flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
+    [role='tab'] { flex: none; }
+    .close { display: inline-grid; place-items: center; position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+    .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+    .pane { padding: 18px 16px 28px; }
+    .item { flex-wrap: wrap; }
+    .ctl { width: 100%; }
+    .ctl input[type='range'] { flex: 1; width: auto; }
+  }
 </style>
