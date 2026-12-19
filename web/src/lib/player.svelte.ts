@@ -9,7 +9,8 @@ import { native, onNative } from './native'
 import { phoneLang, phoneQueue, phoneSubs, type PhoneRequest } from './phone'
 import { clampSeek, displayTime, withStart } from './remux'
 import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
-import { endedEarly, readQuality, saveQuality, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
+import { playerText } from './playerText.svelte'
+import { endedEarly, readQuality, saveQuality, noPicture, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
 
 const SLEEP_FADE_MS = 15_000 // the sleep timer turns the sound down over its last seconds
 
@@ -188,6 +189,17 @@ class Player {
           : 'This file could not be played.'
         this.loading = false
       }),
+      on('loadedmetadata', () => {
+        const lost = el.getAttribute('src') ? noPicture(this.info, el.videoWidth) : null
+        if (lost === 'convert' && !this.forced) void this.load(this.index, this.time * 1000, { force: true, keepPaused: el.paused && !this.loading })
+        else if (lost) {
+          this.loading = false
+          this.error = "This device can't show this video's picture, and converting is turned off on the server."
+          this.clearMeta()
+          this.pauseEl()
+          el.removeAttribute('src')
+        }
+      }),
       on('seeked', () => {
         this.syncPosition()
         if (this.info && this.info.mode !== 'unsupported' && el.getAttribute('src')) this.ready = true
@@ -206,6 +218,7 @@ class Player {
       if (!document.hidden) {
         this.hiddenAt = 0
         this.resumedThisHide = false
+        if (this.fillWhenSeen) this.fillPhone()
         return
       }
       this.hiddenAt = performance.now()
@@ -287,6 +300,7 @@ class Player {
     this.order = this.shuffle ? shuffled(queue.length, index) : null
     this.source = source
     if (opts.openView !== false) this.viewOpen = true
+    this.vertical = false
     await this.load(index, opts.startMs)
   }
 
@@ -335,7 +349,8 @@ class Player {
     const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
     let info: PlayInfo
     try {
-      info = await api.play(e.id, canHevc(), { q: this.quality, force: opts.force })
+      // What a phone can't show is often also too big for it: 1080p is enough there.
+      info = await api.play(e.id, canHevc(), { q: opts.force && native && this.quality === 'original' ? '1080' : this.quality, force: opts.force })
     } catch (err) {
       if (seq !== this.loadSeq) return
       this.loading = false
@@ -358,6 +373,7 @@ class Player {
     await tick() // the stage mounts the element once the queue is set
     const el = this.el
     if (!el || seq !== this.loadSeq) return
+    if (opts.keepPaused === undefined) this.fillPhone() // not when the same video is loaded again: the user may have left full screen
     this.lastSaved = Date.now()
     this.time = start
     if (streamed(info)) {
@@ -676,7 +692,7 @@ class Player {
     const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
     else if (d.webkitFullscreenElement) d.webkitExitFullscreen?.()
-    this.pseudoFs = false
+    this.pseudoFs = this.turned = false
     this.fullscreen = false
     try { (screen.orientation as ScreenOrientation & { unlock?: () => void })?.unlock?.() } catch { /* unsupported */ }
   }
@@ -685,12 +701,38 @@ class Player {
     this.fullscreen = true
     this.hoverHold = false
     this.poke()
+    this.lockLandscape()
+  }
+  // In the Android app a video fills the screen sideways from the start, whatever its shape, and
+  // only rotate() turns it upright.
+  vertical = $state(false)
+  private turned = false // a video filled the screen and turned it
+  private fillWhenSeen = false
+  rotate() {
+    this.vertical = !this.vertical
+    native?.fullscreen(true, !this.vertical)
+  }
+  private fillPhone() {
+    this.fillWhenSeen = false
+    if (!native || !this.viewOpen) return
+    if (this.isVideo) {
+      if (document.hidden) { this.fillWhenSeen = true; return }
+      // Asked for already: asking twice would cancel the first.
+      if (this.fullscreen || this.turned) return this.lockLandscape()
+      this.toggleFullscreen()
+      this.turned = true
+    } else if (this.turned) this.exitFullscreen() // a song after it
   }
   // Android Chrome allows locking to landscape while fullscreen; turn a wide video sideways.
   private lockLandscape() {
+    if (native) {
+      if (!this.isVideo) return
+      this.turned = true
+      native.fullscreen(true, !this.vertical)
+      return
+    }
     const v = this.el
     if (!v || !matchMedia('(pointer: coarse)').matches || v.videoWidth <= v.videoHeight) return
-    if (native) { native.fullscreen(true, true); return }
     const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
     o?.lock?.('landscape').catch(() => {})
   }
@@ -700,7 +742,10 @@ class Player {
     if (real) this.pseudoFs = false
     const fs = real || this.pseudoFs
     if (fs !== this.fullscreen) this.hoverHold = false
-    if (!fs && this.fullscreen) native?.fullscreen(false, false) // left with Back: undo the turn and the dimming
+    if (!fs && this.fullscreen) { // left with Back: undo the turn and the dimming
+      native?.fullscreen(false, false)
+      this.turned = false
+    }
     this.fullscreen = fs
     this.poke()
   }
@@ -790,7 +835,7 @@ class Player {
     q.items[q.index].subs = phoneSubs(tracks, null, pref)
     const req: PhoneRequest = {
       ...q, positionMs: Math.round(startMs ?? place(e)), subLang: phoneLang(tracks, null, pref), from: this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
-      background: this.background, privacy: this.privacy, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx,
+      background: this.background, privacy: this.privacy, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx, lang: playerText.lang,
     }
     if (!native.openVideo(JSON.stringify(req))) {
       this.mxNote = ''
@@ -810,9 +855,10 @@ class Player {
     const subs = phoneSubs(tracks, null, readPref('me.subLang'))
     if (subs.length) native?.videoSubs?.(next.path, JSON.stringify(subs))
   }
-  private phoneTold(r: { path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }) {
+  private phoneTold(r: { path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }) {
     if (r.durationMs > 0 && (r.finished || r.positionMs > 0))
       void this.keepPlace(r.path, { positionMs: r.finished ? r.durationMs : r.positionMs, durationMs: r.durationMs })
+    if (r.lang === 'en' || r.lang === 'zh') playerText.set(r.lang) // it has the same button
     const i = this.queue.findIndex((x) => x.path === r.path)
     if (i < 0) return // the page was loaded anew meanwhile: the place is all that matters
     if (!r.closed) {
@@ -827,7 +873,9 @@ class Player {
     if (r.fallback) {
       if (r.sleepTrack) this.setSleep('track')
       else if (r.sleepMs) this.setSleep(r.sleepMs / 60_000)
-      void this.load(i, r.positionMs || undefined, { here: true })
+      this.vertical = !!r.vertical
+      // When the picture was the trouble, this page would not show it either: have it converted.
+      void this.load(i, r.positionMs || undefined, { here: true, force: r.noPicture })
     } else if (r.mx) void this.openMx(r.positionMs)
     else if (r.finished && this.nextOne >= 0) void this.jump(this.nextOne)
     else this.stop()
@@ -886,7 +934,10 @@ class Player {
     if (this.current?.path === r.path) {
       this.time = p.positionMs / 1000
       if (this.info && this.info.mode !== 'unsupported' && !r.finished) this.seek(this.time)
-      else if (this.useMx) this.viewOpen = false // it was never open here
+      else if (this.useMx) { // it was never open here
+        if (this.fullscreen) this.exitFullscreen() // left over from the video before
+        this.viewOpen = false
+      }
       else if (!this.info) this.stop() // it came from the phone's player
     }
     await this.keepPlace(r.path, p)

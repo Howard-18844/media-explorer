@@ -2,6 +2,12 @@
 
 The newest is at the top. `scripts/release-app.ps1` uses a version's section as its release notes.
 
+## 1.1.1
+
+- Videos no longer play with sound but a black or wrong picture. What this phone's decoder can't fully handle, such as 10-bit video, is now converted by the server.
+- Every video starts full screen and horizontal. Only the new Rotate button makes it vertical; turning the phone does not.
+- A button at the top of the player switches its words between English and traditional Chinese.
+
 ## 1.1.0
 
 Videos play in the app's own player, straight from the original file.

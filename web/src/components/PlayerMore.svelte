@@ -1,5 +1,6 @@
 <script lang="ts">
   import { player } from '../lib/player.svelte'
+  import { say } from '../lib/playerText.svelte'
   import { actions } from '../lib/actions.svelte'
   import { fmtTime } from '../lib/time'
   import type { Repeat } from '../lib/playlist'
@@ -14,7 +15,7 @@
   const SLEEP = [15, 30, 45, 60, 90]
   const REPEAT: { v: Repeat; label: string }[] = [{ v: 'off', label: 'Off' }, { v: 'all', label: 'All' }, { v: 'one', label: 'This one' }]
   const sleeping = $derived(player.sleepTrack || player.sleepLeft > 0)
-  const sign = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(1) + ' s'
+  const sign = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(1) + ' ' + say('s')
 
   function setOpen(v: boolean) {
     open = v
@@ -46,48 +47,48 @@
 
 <div class="more" bind:this={root}>
   <button class="iconbtn" class:on={sleeping || player.shuffle || player.repeat !== 'off' || player.boost > 1} bind:this={btn} disabled={!cur}
-    aria-haspopup="dialog" aria-expanded={open} aria-label="More player options" title="More: repeat, sleep timer, timing" onclick={() => setOpen(!open)}>
+    aria-haspopup="dialog" aria-expanded={open} aria-label={say('More player options')} title={say('More: repeat, sleep timer, timing')} onclick={() => setOpen(!open)}>
     <svg viewBox="0 0 16 16"><path d="M8 3.2v.1M8 8v.1M8 12.8v.1" stroke-width="2.4" /></svg>
   </button>
   {#if open && cur}
-    <div class="panel" role="dialog" aria-label="More player options">
-      <section><h3>Your rating</h3><Stars entry={cur} /></section>
+    <div class="panel" role="dialog" aria-label={say('More player options')}>
+      <section><h3>{say('Your rating')}</h3><Stars entry={cur} {say} /></section>
       <section>
-        <h3>Queue</h3>
+        <h3>{say('Queue')}</h3>
         <div class="pills">
-          <button aria-pressed={player.shuffle} onclick={() => player.setShuffle(!player.shuffle)}>Shuffle</button>
-          <button onclick={() => { actions.addTo = [cur]; setOpen(false) }}>Add to playlist…</button>
+          <button aria-pressed={player.shuffle} onclick={() => player.setShuffle(!player.shuffle)}>{say('Shuffle')}</button>
+          <button onclick={() => { actions.addTo = [cur]; setOpen(false) }}>{say('Add to playlist…')}</button>
         </div>
       </section>
       <section>
-        <h3>Repeat</h3>
-        <div class="pills">{#each REPEAT as r (r.v)}<button aria-pressed={player.repeat === r.v} onclick={() => player.setRepeat(r.v)}>{r.label}</button>{/each}</div>
+        <h3>{say('Repeat')}</h3>
+        <div class="pills">{#each REPEAT as r (r.v)}<button aria-pressed={player.repeat === r.v} onclick={() => player.setRepeat(r.v)}>{say(r.label)}</button>{/each}</div>
       </section>
       <section>
-        <h3>Sleep timer{player.sleepLeft ? ` · ${fmtTime(player.sleepLeft)} left` : player.sleepTrack ? ' · after this file' : ''}</h3>
+        <h3>{say('Sleep timer')}{player.sleepLeft ? ` · ${fmtTime(player.sleepLeft)} ${say('left')}` : player.sleepTrack ? ` · ${say('after this file')}` : ''}</h3>
         <div class="pills">
-          {#if sleeping}<button onclick={() => player.setSleep(0)}>Turn off</button>{/if}
-          {#each SLEEP as m (m)}<button onclick={() => player.setSleep(m)}>{m} min</button>{/each}
-          <button aria-pressed={player.sleepTrack} onclick={() => player.setSleep(player.sleepTrack ? 0 : 'track')}>After this file</button>
+          {#if sleeping}<button onclick={() => player.setSleep(0)}>{say('Turn off')}</button>{/if}
+          {#each SLEEP as m (m)}<button onclick={() => player.setSleep(m)}>{m} {say('min')}</button>{/each}
+          <button aria-pressed={player.sleepTrack} onclick={() => player.setSleep(player.sleepTrack ? 0 : 'track')}>{say('After this file')}</button>
         </div>
       </section>
       <section>
-        <h3>Speed</h3>
+        <h3>{say('Speed')}</h3>
         <div class="pills">{#each rates as r (r)}<button aria-pressed={player.rate === r} onclick={() => player.setRate(r)}>{r}×</button>{/each}</div>
       </section>
       {#if player.subId}
         <section>
-          <h3>{player.lyricsMode ? 'Lyrics' : 'Subtitle'} timing</h3>
+          <h3>{say(player.lyricsMode ? 'Lyrics timing' : 'Subtitle timing')}</h3>
           <div class="pills">
-            <button aria-label="Half a second sooner" onclick={() => player.setSubDelay(player.subDelay - 0.5)}>− 0.5</button>
-            <button aria-label="Timing {sign(player.subDelay)}. Reset" title="Reset" onclick={() => player.setSubDelay(0)}>{sign(player.subDelay)}</button>
-            <button aria-label="Half a second later" onclick={() => player.setSubDelay(player.subDelay + 0.5)}>+ 0.5</button>
+            <button aria-label={say('Half a second sooner')} onclick={() => player.setSubDelay(player.subDelay - 0.5)}>− 0.5</button>
+            <button aria-label="{sign(player.subDelay)}. {say('Reset')}" title={say('Reset')} onclick={() => player.setSubDelay(0)}>{sign(player.subDelay)}</button>
+            <button aria-label={say('Half a second later')} onclick={() => player.setSubDelay(player.subDelay + 0.5)}>+ 0.5</button>
           </div>
         </section>
       {/if}
       <section>
-        <h3>Louder than 100%</h3>
-        <div class="pills">{#each [1, 1.5, 2, 3] as b (b)}<button aria-pressed={player.boost === b} onclick={() => player.setBoost(b)}>{b === 1 ? 'Off' : b * 100 + '%'}</button>{/each}</div>
+        <h3>{say('Louder than 100%')}</h3>
+        <div class="pills">{#each [1, 1.5, 2, 3] as b (b)}<button aria-pressed={player.boost === b} onclick={() => player.setBoost(b)}>{b === 1 ? say('Off') : b * 100 + '%'}</button>{/each}</div>
       </section>
     </div>
   {/if}

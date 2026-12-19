@@ -23,11 +23,23 @@ export function snaps(info: PlayInfo | null): boolean {
 const MEDIA_ERR_DECODE = 3
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4
 
-// shouldRetry: the browser couldn't decode a direct or remux stream; ask the server once to
-// convert it instead (force=1).
+// original: the video reaches the browser as it is in the file, converted sound or not.
+const original = (info: PlayInfo | null) => !!info && (info.mode === 'direct' || info.mode === 'remux' || (info.mode === 'transcode' && info.videoCopy === true))
+
+// shouldRetry: the browser couldn't decode a stream with the original video; ask the server once
+// to convert it instead (force=1). Where the sound is converted already, "not supported" is how a
+// busy server's refusal looks, and no reason to ask it for more work.
 export function shouldRetry(info: PlayInfo | null, alreadyForced: boolean, errorCode: number | undefined): boolean {
-  return !alreadyForced && !!info && (info.mode === 'direct' || info.mode === 'remux') &&
-    (errorCode === MEDIA_ERR_DECODE || errorCode === MEDIA_ERR_SRC_NOT_SUPPORTED)
+  return !alreadyForced && original(info) &&
+    (errorCode === MEDIA_ERR_DECODE || (errorCode === MEDIA_ERR_SRC_NOT_SUPPORTED && info?.mode !== 'transcode'))
+}
+
+// noPicture: a browser that can't decode the video (10-bit HEVC on many phones) plays the sound
+// alone and reports no error; only the missing picture size tells. 'convert' when the server can help,
+// 'never' when it can't (converting is turned off there).
+export function noPicture(info: PlayInfo | null, videoWidth: number): 'convert' | 'never' | null {
+  if (videoWidth > 0 || !info?.video || !original(info)) return null
+  return info.qualities?.length ? 'convert' : 'never'
 }
 
 // endedEarly: a piped stream reported its end well before the file's end, so the stream broke

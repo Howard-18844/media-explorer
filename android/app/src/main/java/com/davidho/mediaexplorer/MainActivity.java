@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private View custom; // the page's own fullscreen view
+    private boolean filled; // the page shows a video over the whole screen without that view
     private WebChromeClient.CustomViewCallback customDone;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private String artUrl = "";
@@ -83,7 +84,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         root.setOnApplyWindowInsetsListener((v, in) -> {
             // Android 15 draws apps under the bars; the page keeps clear of them except in fullscreen.
-            if (custom != null) v.setPadding(0, 0, 0, 0);
+            if (custom != null || filled) v.setPadding(0, 0, 0, 0);
             else if (Build.VERSION.SDK_INT >= 30) {
                 Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 v.setPadding(i.left, i.top, i.right, i.bottom);
@@ -115,6 +116,7 @@ public class MainActivity extends Activity {
         // Nothing of the page before may linger: its fullscreen view, the turned screen, what it played.
         custom = null;
         customDone = null;
+        filled = false;
         brightness = -1;
         light(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
@@ -479,8 +481,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void fullscreen(boolean on, boolean landscape) {
             runOnUiThread(() -> {
-                setRequestedOrientation(on && landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                // While a video fills the screen only the page's button turns it, not the phone.
+                setRequestedOrientation(!on ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    : landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                filled = on;
+                bars(!on);
                 if (!on) {
                     brightness = -1;
                     light(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);

@@ -221,6 +221,9 @@ type playResponse struct {
 	URL        string `json:"url,omitempty"`
 	DurationMs int64  `json:"durationMs"`
 	Reason     string `json:"reason,omitempty"`
+	// Video is the codec of a video file's picture, "" when it has none or
+	// that is not known: a player that shows no picture can tell it should.
+	Video string `json:"video,omitempty"`
 	// VideoCopy is set for transcode: true when only the audio is converted.
 	VideoCopy *bool `json:"videoCopy,omitempty"`
 	// Qualities are the choices for the player's quality menu (videos only).
@@ -329,19 +332,24 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 	out := playResponse{DurationMs: row.DurationMs}
 	height := 0
 	canTranscode := s.transcodeSem != nil
+	// A video file with only sound in it has no picture to convert or scale.
+	picture := row.Kind == media.KindVideo && (v != "" || a == "")
 	// With transcoding off there is no quality to choose, and a requested
 	// height is ignored: a file that plays direct never becomes unsupported.
-	if row.Kind == media.KindVideo && canTranscode {
+	if row.Kind == media.KindVideo {
+		out.Video = v
+	}
+	if picture && canTranscode {
 		out.Qualities = qualities(row.Height)
 		if h, err := strconv.Atoi(q.Get("q")); err == nil && indexOf(out.Qualities, q.Get("q")) > 0 {
 			height = h
 		}
 	}
-	// A lower quality, or a browser that failed on the direct/remux stream,
-	// means converting the video too.
-	force := q.Get("force") == "1" && (mode == "direct" || mode == "remux")
+	// A lower quality, or a player that could not show the video as it is
+	// (copied next to converted sound included), means converting it too.
+	force := q.Get("force") == "1" && (mode == "direct" || mode == "remux" || vcopy)
 	switch {
-	case row.Kind == media.KindVideo && canTranscode && (height > 0 || force):
+	case picture && canTranscode && (height > 0 || force):
 		mode, vcopy = "transcode", false
 	case force && row.Kind == media.KindAudio:
 		mode, vcopy = "transcode", true

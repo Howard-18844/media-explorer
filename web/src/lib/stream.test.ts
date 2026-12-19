@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { PlayInfo } from './api'
-import { badge, endedEarly, offeredQualities, streamDuration, qualityLabel, readQuality, saveQuality, shouldRetry, shownQuality, snaps, streamed } from './stream'
+import { badge, endedEarly, noPicture, offeredQualities, streamDuration, qualityLabel, readQuality, saveQuality, shouldRetry, shownQuality, snaps, streamed } from './stream'
 
 const info = (mode: PlayInfo['mode'], extra: Partial<PlayInfo> = {}): PlayInfo => ({ mode, url: '/api/x/1', durationMs: 1000, ...extra })
 
@@ -22,6 +22,18 @@ describe('stream kinds', () => {
     expect(shouldRetry(info('transcode'), false, 4)).toBe(false)
     expect(shouldRetry(info('unsupported'), false, 4)).toBe(false)
     expect(shouldRetry(null, false, 4)).toBe(false)
+  })
+  it('converts a video that plays without a picture, once', () => {
+    const hevc = { video: 'hevc', qualities: ['original'] }
+    expect(noPicture(info('remux', hevc), 0)).toBe('convert')
+    expect(noPicture(info('direct', hevc), 0)).toBe('convert')
+    expect(noPicture(info('transcode', { ...hevc, videoCopy: true }), 0)).toBe('convert')
+    expect(noPicture(info('remux', hevc), 1920)).toBe(null)
+    expect(noPicture(info('transcode', { ...hevc, videoCopy: false }), 0)).toBe(null) // converted already: no loop
+    expect(noPicture(info('direct'), 0)).toBe(null) // a song, or a file without a picture
+    expect(noPicture(info('remux', { video: 'hevc' }), 0)).toBe('never') // converting is turned off
+    expect(shouldRetry(info('transcode', { videoCopy: true }), false, 3)).toBe(true)
+    expect(shouldRetry(info('transcode', { videoCopy: true }), false, 4)).toBe(false) // a busy server looks like this
   })
   it('does not transcode on network errors, aborts or a busy server', () => {
     expect(shouldRetry(info('remux'), false, 2)).toBe(false) // MEDIA_ERR_NETWORK (e.g. 429)

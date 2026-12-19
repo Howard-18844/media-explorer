@@ -680,6 +680,7 @@
   }
 
   onMount(() => player.startNative())
+  onMount(() => () => { if (player.fullscreen) player.exitFullscreen() }) // signed out: the login page is not a full screen
   onMount(() => watchActivity(api.active))
   onMount(() => {
     let closeEvents = () => {}

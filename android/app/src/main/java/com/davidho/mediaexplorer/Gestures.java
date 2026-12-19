@@ -23,6 +23,7 @@ final class Gestures {
         void togglePlay();
         void fast(boolean on);
         void hud(String text, boolean linger);
+        String seconds(int n);
     }
 
     static final float MAX_ZOOM = 5;
@@ -196,7 +197,7 @@ final class Gestures {
             int d = left ? -SKIP_MS : SKIP_MS;
             skipped = Integer.signum(skipped) == Integer.signum(d) ? skipped + d : d;
             host.seekBy(d);
-            host.hud((skipped > 0 ? "+" : "−") + Math.abs(skipped) / 1000 + " s", true);
+            host.hud((skipped > 0 ? "+" : "−") + host.seconds(Math.abs(skipped) / 1000), true);
             return;
         }
         lastTap = now;

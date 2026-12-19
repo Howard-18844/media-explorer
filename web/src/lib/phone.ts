@@ -20,6 +20,7 @@ export type PhoneRequest = {
   sleepMs: number
   sleepTrack: boolean
   mx: boolean
+  lang: 'en' | 'zh' // of the player's own words (from app 1.1.1)
 }
 
 // phoneSubs: subtitle files next to the video. Those inside it the player reads by itself.

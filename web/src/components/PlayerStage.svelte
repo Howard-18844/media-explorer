@@ -3,6 +3,7 @@
   import ThumbImg from './ThumbImg.svelte'
   import { onMount } from 'svelte'
   import { player } from '../lib/player.svelte'
+  import { playerText, say } from '../lib/playerText.svelte'
   import { keysBlocked } from '../lib/overlay'
   import KindIcon from './KindIcon.svelte'
   import MarkButtons, { type OnMark } from './MarkButtons.svelte'
@@ -176,10 +177,10 @@
 <svelte:window onkeydown={onKey} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section bind:this={stageEl} class="stage" class:locked={player.locked} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pcancel} class:visible class:audio={isAudio} class:fs={player.fullscreen} aria-label="Player" aria-hidden={!visible}>
+<section bind:this={stageEl} class="stage" class:locked={player.locked} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pcancel} class:visible class:audio={isAudio} class:fs={player.fullscreen} aria-label={say('Player')} aria-hidden={!visible}>
   {#if isAudio && bg}<div class="bg" style="background-image:url('{bg}')" aria-hidden="true"></div>{/if}
   <div class="top">
-    <button class="back" bind:this={backBtn} onclick={() => player.closeView()} aria-label="Back to folder" title="Back (Esc)">
+    <button class="back" bind:this={backBtn} onclick={() => player.closeView()} aria-label={say('Back to folder')} title="{say('Back')} (Esc)">
       <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
     </button>
     <div class="titles">
@@ -187,10 +188,13 @@
       {#if player.source.title}<span class="from">{player.source.title}</span>{/if}
     </div>
     {#if cur && !isAudio}
-      <button class="fit" title="How the picture fills the screen" onclick={() => (fit = FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>{FIT_LABEL[fit]}</button>
+      <button class="fit" title={say('How the picture fills the screen')} onclick={() => (fit = FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>{say(FIT_LABEL[fit])}</button>
     {/if}
-    {#if cur && player.canMx}<button class="fit" title="Continue in MX Player Pro" onclick={() => player.openMx()}>MX</button>{/if}
-    {#if cur}<div class="topmarks"><MarkButtons entry={cur} {onMark} compact /></div>{/if}
+    {#if native && cur && !isAudio && player.fullscreen}<button class="fit" title={say('Turn the picture')} aria-pressed={player.vertical} onclick={() => player.rotate()}>{say('Rotate')}</button>{/if}
+    {#if cur && player.canMx}<button class="fit" title={say('Continue in MX Player Pro')} onclick={() => player.openMx()}>MX</button>{/if}
+    <!-- It names the language it changes to, in that language. -->
+    <button class="fit" lang={playerText.lang === 'zh' ? 'en' : 'zh-Hant'} title={playerText.lang === 'zh' ? 'Show the player in English' : '播放器改用繁體中文'} onclick={() => playerText.toggle()}>{playerText.lang === 'zh' ? 'EN' : '中文'}</button>
+    {#if cur}<div class="topmarks"><MarkButtons entry={cur} {onMark} {say} compact /></div>{/if}
   </div>
 
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -207,14 +211,14 @@
         {:else if hud.side === 'left'}<path d="M8 4L3.5 8 8 12M13 4L8.5 8l4.5 4" />
         {:else}<path d="M3 4l4.5 4L3 12M8 4l4.5 4L8 12" />{/if}
       </svg>
-      <span>{hud.text}</span>
+      <span>{hud.text.replace(/ s$/, ' ' + say('s'))}</span>
       {#if hud.level !== undefined}<span class="lvl"><span style="width:{hud.level * 100}%"></span></span>{/if}
     </div>
   {/if}
   {#if player.locked}
-    {#if lockShown}<button class="lock" onclick={() => setLock(false)}><svg viewBox="0 0 16 16"><path d="M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 015 0v2.5" /></svg>Unlock</button>{/if}
+    {#if lockShown}<button class="lock" onclick={() => setLock(false)}><svg viewBox="0 0 16 16"><path d="M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 015 0v2.5" /></svg>{say('Unlock')}</button>{/if}
   {:else if player.fullscreen && !player.controlsHidden}
-    <button class="lock round" aria-label="Lock the screen" title="Lock the screen" onclick={() => setLock(true)}><svg viewBox="0 0 16 16"><path d="M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 014.9-.7" /></svg></button>
+    <button class="lock round" aria-label={say('Lock the screen')} title={say('Lock the screen')} onclick={() => setLock(true)}><svg viewBox="0 0 16 16"><path d="M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 014.9-.7" /></svg></button>
   {/if}
 
   {#if !hasLyrics && player.subLines.length}
@@ -235,7 +239,7 @@
         {:else if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
       </div>
       {#if hasLyrics}
-        <div class="lyrics" bind:this={lyricsEl} role="group" aria-label="Lyrics"
+        <div class="lyrics" bind:this={lyricsEl} role="group" aria-label={say('Lyrics')}
           onwheel={() => (userScrolled = Date.now())} ontouchmove={() => (userScrolled = Date.now())}>
           {#each player.cues as c, i (i)}
             <button class="line" class:now={i === lyricI} class:past={i < lyricI} onclick={() => { userScrolled = 0; player.seek(c.start + player.subDelay) }}>{c.text}</button>
@@ -248,29 +252,29 @@
   {#if player.mxNote}
     <div class="msg" role="status">
       <KindIcon kind={cur?.kind ?? 'video'} size={40} />
-      <p>{player.mxNote}</p>
+      <p>{say(player.mxNote)}</p>
     </div>
   {:else if player.mxError}
     <div class="msg" role="alert">
       <KindIcon kind={cur?.kind ?? 'video'} size={40} />
-      <p class="mtitle">{player.mxError}</p>
+      <p class="mtitle">{say(player.mxError)}</p>
       <div class="mact">
-        <button class="btn" onclick={() => player.playHere()}>Play here</button>
-        <button class="btn" onclick={() => player.openMx()}>Try MX again</button>
+        <button class="btn" onclick={() => player.playHere()}>{say('Play here')}</button>
+        <button class="btn" onclick={() => player.openMx()}>{say('Try MX again')}</button>
       </div>
     </div>
   {:else if player.error}
     <div class="msg" role="alert">
       <KindIcon kind={cur?.kind ?? 'video'} size={40} />
-      <p class="mtitle">Can't play this here yet</p>
-      <p>{player.error}</p>
+      <p class="mtitle">{say("Can't play this here yet")}</p>
+      <p>{say(player.error)}</p>
       <div class="mact">
-        {#if cur}<a class="btn" href={'/api/file/' + cur.id} download>Download file</a>{/if}
-        {#if player.hasNext}<button class="btn" onclick={() => player.next()}>Next</button>{/if}
+        {#if cur}<a class="btn" href={'/api/file/' + cur.id} download>{say('Download file')}</a>{/if}
+        {#if player.hasNext}<button class="btn" onclick={() => player.next()}>{say('Next')}</button>{/if}
       </div>
     </div>
   {:else if player.loading}
-    <div class="spin" aria-label="Loading"></div>
+    <div class="spin" aria-label={say('Loading')}></div>
   {/if}
 </section>
 
@@ -336,6 +340,7 @@
     .withlyrics .art { width: min(150px, 40vw); }
     .lyrics { max-height: none; padding: 20vh 0; }
     .line { text-align: center; transform-origin: center; }
+    .fit { padding: 0 9px; font-size: 12px; }
   }
   /* Subtitles sit low on the picture; Layout lifts them above the controls in fullscreen. */
   .cc {
@@ -353,6 +358,7 @@
     background: linear-gradient(180deg, rgba(0, 0, 0, 0.65), transparent); color: #fff; pointer-events: none;
   }
   .top > * { pointer-events: auto; }
+  @media (max-width: 767px) { .top { gap: 7px; padding: 14px 8px; } }
   .back {
     width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%;
     background: rgba(255, 255, 255, 0.12); border: 0; color: #fff; backdrop-filter: blur(8px);

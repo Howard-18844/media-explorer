@@ -468,6 +468,14 @@ func TestPlay_Endpoint(t *testing.T) {
 	if code := get(mkv, "?force=1"); code != 200 || out.Mode != "transcode" || vc() != "false" {
 		t.Fatalf("mkv force %d %+v", code, out)
 	}
+	// The picture was the problem, so it is not copied next to the converted sound either.
+	if code := get(dts, "?hevc=1&force=1"); code != 200 || out.Mode != "transcode" || vc() != "false" || out.Video != "h264" {
+		t.Fatalf("dts force %d %+v", code, out)
+	}
+	e.db.Exec(`UPDATE files SET codecs=? WHERE id=?`, `{"audio":"aac"}`, mkv)
+	if code := get(mkv, "?force=1&q=720"); code != 200 || out.Mode != "remux" || out.Video != "" {
+		t.Fatalf("video file with only sound %d %+v", code, out)
+	}
 	if code := get(song, "?force=1"); code != 200 || out.Mode != "transcode" || vc() != "true" || out.Qualities != nil {
 		t.Fatalf("song force %d %+v", code, out)
 	}

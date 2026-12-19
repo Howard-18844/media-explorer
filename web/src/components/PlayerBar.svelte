@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/translate.svelte'
   import { player } from '../lib/player.svelte'
+  import { say, sayTrack } from '../lib/playerText.svelte'
   import { fmtTime } from '../lib/time'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
@@ -26,11 +27,14 @@
   const mode = $derived(badge(player.info))
   // A song's .lrc is "lyrics"; anything else (a video's, or a song's .srt) is "subtitles".
   const subWord = $derived(player.subs.length && player.subs.every((t) => t.format === 'lrc') ? 'Lyrics' : 'Subtitles')
-  const subOptions = $derived([{ value: '', label: subWord + ' off' }, ...player.subs.map((t) => ({ value: t.id, label: t.label }))])
+  const subOff = $derived(subWord === 'Lyrics' ? say('Lyrics off') : say('Subtitles off'))
+  // "Transcoding 720p": only the words are turned.
+  const modeText = $derived(mode.replace(/^[A-Za-z ]+?(?= \d|$)/, (m) => say(m)))
+  const subOptions = $derived([{ value: '', label: subOff }, ...player.subs.map((t) => ({ value: t.id, label: sayTrack(t.label) }))])
   const thumb = $derived(cur?.thumb ? cur.thumb + '&v=256' : player.source.poster || '')
 </script>
 
-<footer class="bar" class:idle aria-label="Playback controls"
+<footer class="bar" class:idle aria-label={say('Playback controls')}
   onpointerenter={(e) => { if (e.pointerType === 'mouse') player.hoverHold = true }}
   onpointerdown={() => (player.hoverHold = true)}
   onpointerleave={release} onpointercancel={release}
@@ -39,10 +43,10 @@
   <div class="now">
     {#if idle}
       <span class="th empty"><KindIcon kind="audio" size={20} /></span>
-      <span class="txt"><span class="name muted">Nothing playing</span><span class="sub">Open a video or a song to start</span></span>
+      <span class="txt"><span class="name muted">{say('Nothing playing')}</span><span class="sub">{say('Open a video or a song to start')}</span></span>
     {:else}
       <button class="th" onclick={() => (player.viewOpen ? player.closeView() : player.openView())}
-        aria-label={player.viewOpen ? 'Hide player' : 'Show player'} title={player.viewOpen ? 'Hide player' : 'Show player'}>
+        aria-label={say(player.viewOpen ? 'Hide player' : 'Show player')} title={say(player.viewOpen ? 'Hide player' : 'Show player')}>
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
       </button>
       <span class="txt">
@@ -54,30 +58,30 @@
 
   <div class="mid">
     <div class="buttons">
-      <button class="iconbtn" aria-label="Previous" title="Previous (Shift+P)" disabled={idle} onclick={() => player.prev()}>
+      <button class="iconbtn" aria-label={say('Previous')} title="{say('Previous')} (Shift+P)" disabled={idle} onclick={() => player.prev()}>
         <svg viewBox="0 0 16 16"><path d="M4 3v10M13 3.5v9L6 8z" class="fill" /></svg>
       </button>
-      <button class="iconbtn" aria-label="Back 10 seconds" title="Back 10 s (←)" disabled={!canPlay} onclick={() => player.seekBy(-10)}>
+      <button class="iconbtn ten" aria-label={say('Back 10 seconds')} title="{say('Back 10 seconds')} (←)" disabled={!canPlay} onclick={() => player.seekBy(-10)}>
         <svg viewBox="0 0 16 16"><path d="M3 8a5 5 0 105-5H5M5 1v4h4" /></svg>
       </button>
-      <button class="play" aria-label={player.paused ? 'Play' : 'Pause'} title="Play/Pause (Space)" disabled={!canPlay} onclick={() => player.toggle()}>
+      <button class="play" aria-label={say(player.paused ? 'Play' : 'Pause')} title="{say('Play/Pause')} (Space)" disabled={!canPlay} onclick={() => player.toggle()}>
         {#if player.paused}
           <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>
         {:else}
           <svg viewBox="0 0 16 16"><path d="M4.5 3h2.5v10H4.5zM9 3h2.5v10H9z" /></svg>
         {/if}
       </button>
-      <button class="iconbtn" aria-label="Forward 10 seconds" title="Forward 10 s (→)" disabled={!canPlay} onclick={() => player.seekBy(10)}>
+      <button class="iconbtn ten" aria-label={say('Forward 10 seconds')} title="{say('Forward 10 seconds')} (→)" disabled={!canPlay} onclick={() => player.seekBy(10)}>
         <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 11-5-5h3M11 1v4H7" /></svg>
       </button>
-      <button class="iconbtn" aria-label="Next" title="Next (Shift+N)" disabled={!player.hasNext} onclick={() => player.next()}>
+      <button class="iconbtn" aria-label={say('Next')} title="{say('Next')} (Shift+N)" disabled={!player.hasNext} onclick={() => player.next()}>
         <svg viewBox="0 0 16 16"><path d="M12 3v10M3 3.5v9L10 8z" class="fill" /></svg>
       </button>
     </div>
     <div class="seek">
       <span class="t">{fmtTime(shownT * 1000)}</span>
       <input type="range" min="0" max={player.duration || 0} step="0.1" value={shownT} disabled={!canPlay || !player.duration}
-        aria-label="Seek" aria-valuetext="{fmtTime(shownT * 1000)} of {fmtTime(player.duration * 1000)}" style="--pct:{pct}%"
+        aria-label={say('Seek')} aria-valuetext="{fmtTime(shownT * 1000)} / {fmtTime(player.duration * 1000)}" style="--pct:{pct}%"
         oninput={(e) => (dragT = Number(e.currentTarget.value))}
         onchange={(e) => { player.seek(Number(e.currentTarget.value)); dragT = null }} />
       <span class="t">{fmtTime(player.duration * 1000)}</span>
@@ -85,38 +89,38 @@
   </div>
 
   <div class="right">
-    {#if mode}<span class="badge" class:busy={mode.startsWith('Trans') || mode.startsWith('Conv')} title="How the server is sending this file">{mode}</span>{/if}
+    {#if mode}<span class="badge" class:busy={mode.startsWith('Trans') || mode.startsWith('Conv')} title={say('How the server is sending this file')}>{modeText}</span>{/if}
     {#if quals.length}
-      <BarMenu class="quality" label="Quality" title="Quality (lower uses less bandwidth; converted on the server)"
-        value={shownQuality(player.quality, quals)} options={quals.map((q) => ({ value: q, label: qualityLabel(q) }))}
+      <BarMenu class="quality" label={say('Quality')} title={say('Quality (lower uses less bandwidth; converted on the server)')}
+        value={shownQuality(player.quality, quals)} options={quals.map((q) => ({ value: q, label: say(qualityLabel(q)) }))}
         onpick={(v) => { if (isQuality(v)) player.setQuality(v) }} />
     {/if}
     {#if player.subs.length}
-      <BarMenu class="subs" on={!!player.subId} label={subWord} title={player.subError || subWord}
+      <BarMenu class="subs" on={!!player.subId} label={say(subWord)} title={say(player.subError || subWord)}
         value={player.subId ?? ''} options={subOptions} onpick={(v) => player.setSub(v || null)} />
     {/if}
-    <BarMenu class="speed" label="Playback speed" disabled={idle}
+    <BarMenu class="speed" label={say('Playback speed')} disabled={idle}
       value={player.rate} options={RATES.map((r) => ({ value: r, label: r + '×' }))} onpick={(v) => player.setRate(v)} />
-    <button class="iconbtn" aria-label={player.muted || player.volume === 0 ? 'Unmute' : 'Mute'} title="Mute (M)" onclick={() => player.toggleMute()}>
+    <button class="iconbtn" aria-label={say(player.muted || player.volume === 0 ? 'Unmute' : 'Mute')} title="{say('Mute')} (M)" onclick={() => player.toggleMute()}>
       {#if player.muted || player.volume === 0}
         <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM11.5 6l3 4M14.5 6l-3 4" /></svg>
       {:else}
         <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM11.5 5.5a3.5 3.5 0 010 5" /></svg>
       {/if}
     </button>
-    <input class="vol" type="range" min="0" max="1" step="0.01" value={player.muted ? 0 : player.volume} aria-label="Volume"
+    <input class="vol" type="range" min="0" max="1" step="0.01" value={player.muted ? 0 : player.volume} aria-label={say('Volume')}
       style="--pct:{(player.muted ? 0 : player.volume) * 100}%" oninput={(e) => player.setVolume(Number(e.currentTarget.value))} />
-    <button class="iconbtn bgplay" class:on={player.background} aria-pressed={player.background} aria-label="Play in background"
-      title={player.background ? 'Play in background: on (keeps playing when the screen is locked or the player is closed)' : 'Play in background: off'}
+    <button class="iconbtn bgplay" class:on={player.background} aria-pressed={player.background} aria-label={say('Play in background')}
+      title={player.background ? say('Play in background: on (keeps playing when the screen is locked or the player is closed)') : say('Play in background: off')}
       onclick={() => player.setBackground(!player.background)}>
       <svg viewBox="0 0 16 16"><path d="M3 10V8a5 5 0 0110 0v2M3 10h2v4H4a1 1 0 01-1-1zM13 10h-2v4h1a1 1 0 001-1z" /></svg>
     </button>
     <PlayerMore rates={RATES} />
-    <button class="iconbtn" aria-label={player.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen (F)" disabled={idle}
+    <button class="iconbtn" aria-label={say(player.fullscreen ? 'Exit fullscreen' : 'Fullscreen')} title="{say('Fullscreen')} (F)" disabled={idle}
       onclick={() => player.toggleFullscreen()}>
       <svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
     </button>
-    <button class="iconbtn" aria-label="Stop and close" title="Stop" disabled={idle} onclick={() => player.stop()}>
+    <button class="iconbtn stopbtn" aria-label={say('Stop and close')} title={say('Stop')} disabled={idle} onclick={() => player.stop()}>
       <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
     </button>
   </div>
@@ -185,8 +189,8 @@
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, var(--safe-right)) max(6px, var(--safe-bottom)) max(10px, var(--safe-left)); }
-    .buttons .iconbtn[aria-label$='seconds'] { display: none; }
+    .buttons .ten { display: none; }
     .right :global(.subs) { max-width: 92px; }
-    .right .iconbtn[aria-label='Stop and close'] { display: inline-grid; }
+    .right .stopbtn { display: inline-grid; }
   }
 </style>

@@ -22,7 +22,7 @@ type Bridge = {
   videoSubs?(path: string, json: string): void // subtitle files of a video waiting in its queue
   nowPlaying(json: string): void
   takeEvents(): string // JSON list of what happened since the last call
-  fullscreen(on: boolean, landscape: boolean): void
+  fullscreen(on: boolean, landscape: boolean): void // on and not landscape: held upright (from app 1.1.1)
   changeServer(): void // asks for another server address
 }
 declare global {
@@ -36,7 +36,7 @@ export const native: Bridge | null = typeof window !== 'undefined' && window.MEA
 // What the app sends back: where MX Player stopped, or a button on the notification.
 export type NativeEvent =
   | { type: 'mx'; path: string; positionMs: number; durationMs: number; finished: boolean; error?: string }
-  | { type: 'video'; path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }
+  | { type: 'video'; path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }
   | { type: 'media'; action: 'play' | 'pause' | 'next' | 'prev' | 'stop' | 'seek'; positionMs?: number }
 // The app keeps events until they are taken, so a result still arrives when Android threw this page
 // away while MX Player was open.

@@ -24,11 +24,14 @@
     <string name="fit_whole">Whole picture</string>
     <string name="fit_crop">Crop</string>
     <string name="fit_stretch">Stretch</string>
+    <string name="rotate">Rotate</string>
     <string name="lock">Lock</string>
     <string name="unlock">Unlock</string>
     <string name="more">More</string>
     <string name="off">Off</string>
     <string name="sleep">Sleep timer</string>
+    <string name="seconds">%1$d s</string>
+    <string name="minutes">%1$d min</string>
     <string name="after_file">After this file</string>
     <string name="louder">Louder</string>
     <string name="background_on">Play with the screen off: on</string>
@@ -36,4 +39,8 @@
     <string name="open_mx">Open in MX Player</string>
     <string name="page_player">Use the converted version</string>
     <string name="read_failed">The video could not be read. The drive or the network may be away.</string>
+    <!-- The button that changes the player's language: the other one, in that language. mx_missing and
+         mx_failed stay in English: the page knows them by their English words. -->
+    <string name="other_language">中文</string>
+    <string name="other_language_help">播放器改用繁體中文</string>
 </resources>

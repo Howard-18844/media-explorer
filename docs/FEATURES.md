@@ -52,6 +52,9 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 60 | Equaliser presets and custom, A-B loop | Not started | |
 | 61 | Full screen: everything fades after 3 s, stays while paused; subtitle size, colour, position | Partly | Fading done; looks not yet |
 | 62 | Hearing test, left/right correction, comfort range, volume matched per work | Not started | |
+| 67 | MKVs the phone can't decode (10-bit) play with picture, not only sound | Partly | App 1.1.1 switches to a converted picture; works on an emulator, not checked on the ZX707 yet |
+| 68 | Videos start horizontal; only a Rotate button makes them vertical, not turning the phone | Partly | App 1.1.1; works on an emulator, not checked on the ZX707 yet |
+| 69 | Button in the player to switch its words between traditional Chinese and English | Partly | Website and app 1.1.1, one shared choice; works on an emulator, not checked on the ZX707 yet |
 
 ## Search
 

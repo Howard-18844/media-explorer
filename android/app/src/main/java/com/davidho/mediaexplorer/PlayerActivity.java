@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.media.audiofx.LoudnessEnhancer;
@@ -18,6 +19,7 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -37,7 +39,6 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
-import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DefaultHttpDataSource;
@@ -46,6 +47,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -55,6 +57,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -79,16 +82,17 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private final List<JSONObject> items = new ArrayList<>();
     private ExoPlayer player;
     private PlayerView view;
+    private Context ui; // this screen with its words in the chosen language, whatever the phone's is
     private Gestures gestures;
     private LinearLayout top;
     private TextView title, hud, unlock;
     private AudioManager audio;
     private LoudnessEnhancer louder;
     PlaybackService.Buttons pageButtons; // who gets the notification's buttons afterwards
-    private boolean background, quiet, closed, locked, scrubbing, resumeAfterScrub;
+    private boolean background, quiet, closed, locked, vertical, chinese, scrubbing, resumeAfterScrub;
     private float brightness = -1, rate = 1;
     private int boost = 100, fit;
-    private long sleepAt, jumpedAt;
+    private long sleepAt, jumpedAt, startAt; // startAt: where a file just come to is about to go on
     private final Runnable hideHud = () -> hud.setVisibility(View.GONE);
     private final Runnable hideUnlock = () -> unlock.setVisibility(View.GONE);
     private final Runnable sleep = () -> {
@@ -124,6 +128,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         background = r.optBoolean("background");
         quiet = r.optBoolean("privacy");
         rate = (float) r.optDouble("rate", 1);
+        chinese = "zh".equals(r.optString("lang"));
         build();
         start(r, list);
         pageButtons = PlaybackService.buttons;
@@ -247,7 +252,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             named();
             // The next one goes on where it was left, like in the page.
             long at = ended ? items.get(to.mediaItemIndex).optLong("positionMs") : 0;
+            startAt = at;
             if (at > 0) handler.post(() -> {
+                if (closed) return; // given to the page meanwhile, with startAt
+                startAt = 0;
                 if (player.getCurrentMediaItemIndex() == to.mediaItemIndex) player.seekTo(at);
             });
         }
@@ -264,12 +272,11 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         }
 
         @Override public void onTracksChanged(Tracks t) {
-            for (int type : new int[]{C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO}) {
-                if (t.containsType(type) && !t.isTypeSupported(type, true)) {
-                    fallBack(); // e.g. DTS sound: this phone would play it silently
-                    return;
-                }
-            }
+            if (t.isEmpty()) return;
+            // Strictly: what only exceeds the decoder, like 10-bit video, plays with sound and a black
+            // or wrong picture, and no error. A format the file reader skips leaves no video track at all.
+            if (!t.isTypeSupported(C.TRACK_TYPE_VIDEO, false)) end(false, "video");
+            else if (t.containsType(C.TRACK_TYPE_AUDIO) && !t.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) fallBack(); // e.g. DTS sound
         }
 
         @Override public void onRenderedFirstFrame() {
@@ -293,11 +300,6 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             tell();
         }
 
-        @Override public void onVideoSizeChanged(VideoSize s) {
-            if (s.width > 0 && s.height > 0) setRequestedOrientation(s.width >= s.height
-                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-        }
-
         @Override public void onAudioSessionIdChanged(int id) {
             boost(boost);
         }
@@ -305,11 +307,13 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         @Override public void onPlayerError(PlaybackException e) {
             boolean reading = e.errorCode >= 2000 && e.errorCode < 3000;
             if (!reading) {
-                fallBack();
+                boolean video = e instanceof ExoPlaybackException && ((ExoPlaybackException) e).rendererFormat != null
+                    && MimeTypes.isVideo(((ExoPlaybackException) e).rendererFormat.sampleMimeType);
+                end(false, video ? "video" : "page");
                 return;
             }
             if (isFinishing() || isDestroyed()) return;
-            new AlertDialog.Builder(PlayerActivity.this).setMessage(R.string.read_failed).setCancelable(false)
+            new AlertDialog.Builder(ui).setMessage(R.string.read_failed).setCancelable(false)
                 .setPositiveButton(R.string.retry, (d, w) -> {
                     player.prepare();
                     player.play();
@@ -328,17 +332,17 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             o.put("positionMs", finished || pos < 10_000 || (dur > 0 && pos > dur * 0.95) ? 0 : pos);
             Events.post(this, new JSONObject().put("type", "video").put("path", o.optString("path")).put("positionMs", Math.max(0, pos))
                 .put("durationMs", dur).put("finished", finished).put("closed", last)
-                .put("fallback", "page".equals(then)).put("mx", "mx".equals(then))
+                .put("fallback", "page".equals(then) || "video".equals(then)).put("noPicture", "video".equals(then)).put("vertical", vertical).put("lang", chinese ? "zh" : "en").put("mx", "mx".equals(then))
                 .put("sleepMs", sleepAt > 0 ? Math.max(1, sleepAt - System.currentTimeMillis()) : 0)
                 .put("sleepTrack", player.getPauseAtEndOfMediaItems()));
         } catch (JSONException ignored) { }
     }
 
-    /** @param then who goes on with the file: "page", "mx" or nobody ("") */
+    /** @param then who goes on with the file: "page", "video" (the page, with the picture converted), "mx" or nobody ("") */
     private void end(boolean finished, String then) {
         if (closed) return;
         closed = true;
-        report(player.getCurrentMediaItemIndex(), player.getCurrentPosition(), finished, true, then);
+        report(player.getCurrentMediaItemIndex(), startAt > 0 ? startAt : player.getCurrentPosition(), finished, true, then);
         PlaybackService.buttons = pageButtons;
         if (live == this) live = null;
         PlaybackService.update(this, null);
@@ -389,7 +393,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     }
 
     private TextView label(String text, int size) {
-        TextView t = new TextView(this);
+        TextView t = new TextView(ui);
         t.setText(text);
         t.setTextColor(Color.WHITE);
         t.setTextSize(size);
@@ -398,7 +402,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     }
 
     private TextView button(int text, Runnable does) {
-        TextView t = label(getString(text), 14);
+        TextView t = label(ui.getString(text), 14);
         t.setMinWidth(dp(48));
         t.setMinHeight(dp(48));
         t.setPadding(dp(10), 0, dp(10), 0);
@@ -408,10 +412,15 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     @SuppressWarnings("ClickableViewAccessibility")
     private void build() {
+        Configuration c = new Configuration();
+        c.setLocale(chinese ? Locale.TRADITIONAL_CHINESE : Locale.ENGLISH);
+        ContextThemeWrapper words = new ContextThemeWrapper(this, R.style.AppTheme);
+        words.applyOverrideConfiguration(c);
+        ui = words;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
-        view = new PlayerView(this);
+        view = new PlayerView(ui);
         view.setControllerShowTimeoutMs(3000); // stays while paused
         view.setControllerAutoShow(true);
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
@@ -424,13 +433,13 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         // Reached only by touches no button or the seek bar took.
         view.setOnTouchListener((v, e) -> gestures.touch(e, v.getWidth(), v.getHeight()));
 
-        top = new LinearLayout(this);
+        top = new LinearLayout(ui);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(4), dp(8), dp(4));
         top.setBackgroundColor(0x99000000);
         TextView back = button(R.string.back_arrow, () -> close(false));
         back.setTextSize(22);
-        back.setContentDescription(getString(R.string.close));
+        back.setContentDescription(ui.getString(R.string.close));
         top.addView(back);
         title = label("", 16);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -438,7 +447,11 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         title.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
         top.addView(button(R.string.fit, this::nextFit));
+        top.addView(button(R.string.rotate, () -> turn(!vertical)));
         top.addView(button(R.string.lock, () -> lock(true)));
+        TextView other = button(R.string.other_language, this::switchLanguage);
+        other.setContentDescription(ui.getString(R.string.other_language_help));
+        top.addView(other);
         top.addView(button(R.string.more, this::menu));
         root.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> top.setVisibility(locked ? View.GONE : v));
@@ -494,12 +507,33 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         title.setText(items.get(player.getCurrentMediaItemIndex()).optString("title"));
     }
 
+    private static final int[] FITS = {AspectRatioFrameLayout.RESIZE_MODE_FIT, AspectRatioFrameLayout.RESIZE_MODE_ZOOM, AspectRatioFrameLayout.RESIZE_MODE_FILL};
+
+    /** The controls read their words only once, so the screen is built again around the same player. */
+    private void switchLanguage() {
+        chinese = !chinese;
+        handler.removeCallbacks(hideHud);
+        gestures.destroy();
+        view.setPlayer(null);
+        build();
+        view.setResizeMode(FITS[fit]);
+        view.setPlayer(player);
+        named();
+        view.showController();
+        report(player.getCurrentMediaItemIndex(), player.getCurrentPosition(), false, false, ""); // the page remembers it
+    }
+
     private void nextFit() {
-        int[] modes = {AspectRatioFrameLayout.RESIZE_MODE_FIT, AspectRatioFrameLayout.RESIZE_MODE_ZOOM, AspectRatioFrameLayout.RESIZE_MODE_FILL};
         int[] names = {R.string.fit_whole, R.string.fit_crop, R.string.fit_stretch};
-        fit = (fit + 1) % modes.length;
-        view.setResizeMode(modes[fit]);
-        hud(getString(names[fit]), true);
+        fit = (fit + 1) % FITS.length;
+        view.setResizeMode(FITS[fit]);
+        hud(ui.getString(names[fit]), true);
+    }
+
+    /** Only the button turns the picture upright; held either way round, horizontal stays horizontal. */
+    private void turn(boolean upright) {
+        vertical = upright;
+        setRequestedOrientation(upright ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     private void lock(boolean on) {
@@ -513,28 +547,28 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private void menu() {
         List<String> names = new ArrayList<>();
         List<Runnable> does = new ArrayList<>();
-        names.add(getString(R.string.sleep) + (sleepAt > 0 ? " · " + Gestures.time(sleepAt - System.currentTimeMillis()) : ""));
+        names.add(ui.getString(R.string.sleep) + (sleepAt > 0 ? " · " + Gestures.time(sleepAt - System.currentTimeMillis()) : ""));
         does.add(this::sleepMenu);
-        names.add(getString(R.string.louder) + " · " + boost + " %");
+        names.add(ui.getString(R.string.louder) + " · " + boost + " %");
         does.add(this::boostMenu);
-        names.add(getString(background ? R.string.background_on : R.string.background_off));
+        names.add(ui.getString(background ? R.string.background_on : R.string.background_off));
         does.add(() -> background = !background);
         if (req.optBoolean("mx")) {
-            names.add(getString(R.string.open_mx));
+            names.add(ui.getString(R.string.open_mx));
             does.add(() -> end(false, "mx"));
         }
-        names.add(getString(R.string.page_player));
+        names.add(ui.getString(R.string.page_player));
         does.add(this::fallBack);
-        new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), (d, i) -> does.get(i).run()).show();
+        new AlertDialog.Builder(ui).setItems(names.toArray(new String[0]), (d, i) -> does.get(i).run()).show();
     }
 
     private void sleepMenu() {
         int[] min = {0, 15, 30, 45, 60, 90};
         String[] names = new String[min.length + 1];
-        names[0] = getString(R.string.off);
-        for (int i = 1; i < min.length; i++) names[i] = min[i] + " min";
-        names[min.length] = getString(R.string.after_file);
-        new AlertDialog.Builder(this).setTitle(R.string.sleep).setItems(names, (d, i) -> {
+        names[0] = ui.getString(R.string.off);
+        for (int i = 1; i < min.length; i++) names[i] = ui.getString(R.string.minutes, min[i]);
+        names[min.length] = ui.getString(R.string.after_file);
+        new AlertDialog.Builder(ui).setTitle(R.string.sleep).setItems(names, (d, i) -> {
             player.setPauseAtEndOfMediaItems(i == min.length);
             sleepIn(i < min.length ? min[i] * 60_000L : 0);
         }).show();
@@ -548,8 +582,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     private void boostMenu() {
         int[] levels = {100, 150, 200, 300};
-        String[] names = {getString(R.string.off), "150 %", "200 %", "300 %"};
-        new AlertDialog.Builder(this).setTitle(R.string.louder).setItems(names, (d, i) -> boost(levels[i])).show();
+        String[] names = {ui.getString(R.string.off), "150 %", "200 %", "300 %"};
+        new AlertDialog.Builder(ui).setTitle(R.string.louder).setItems(names, (d, i) -> boost(levels[i])).show();
     }
 
     private void boost(int percent) {
@@ -652,6 +686,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         if (on) rate = player.getPlaybackParameters().speed;
         player.setPlaybackParameters(new PlaybackParameters(on ? 2 : rate));
     }
+
+    @Override public String seconds(int n) { return ui.getString(R.string.seconds, n); }
 
     @Override public void hud(String text, boolean linger) {
         handler.removeCallbacks(hideHud);
