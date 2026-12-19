@@ -60,6 +60,8 @@ type Deps struct {
 	Services *services.Store
 	// Translator translates names; nil: none.
 	Translator Translator
+	// Checker tries the proxy and the services; nil: none.
+	Checker Checker
 }
 
 type server struct {

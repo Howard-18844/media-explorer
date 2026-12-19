@@ -14,6 +14,11 @@ import (
 	"github.com/davidho/media-explorer/internal/services"
 )
 
+// Checker tells whether the proxy ("proxy") or a service works.
+type Checker interface {
+	Check(ctx context.Context, service string) (string, error)
+}
+
 // Translator turns names into traditional Chinese.
 type Translator interface {
 	Translate(ctx context.Context, names []string) ([]string, error)
@@ -23,6 +28,7 @@ func (s *server) registerServices(mux *http.ServeMux) {
 	admin := func(h http.HandlerFunc) http.Handler { return s.Auth.RequireAdmin(h) }
 	mux.Handle("GET /api/services", admin(s.getServices))
 	mux.Handle("PUT /api/services", admin(s.putServices))
+	mux.Handle("POST /api/services/check", admin(s.checkService))
 	mux.HandleFunc("POST /api/work/by-cover", s.workByCover)
 	mux.HandleFunc("GET /api/work/guesses", s.workGuesses)
 	mux.HandleFunc("POST /api/translate", s.translate)
@@ -109,6 +115,45 @@ func (s *server) putServices(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.getServices(w, r)
+}
+
+// checkService tries the proxy or a service with the saved settings.
+func (s *server) checkService(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Service string `json:"service"`
+	}
+	if !decodeBody(w, r, &in, true) {
+		return
+	}
+	if s.Checker == nil {
+		writeErr(w, http.StatusConflict, metaOff)
+		return
+	}
+	switch in.Service {
+	case "proxy", services.NVIDIA, services.Gemini, services.Vision:
+	default:
+		writeErr(w, http.StatusBadRequest, "unknown service")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	detail, err := s.Checker.Check(ctx, in.Service)
+	out := map[string]any{"ok": err == nil, "detail": detail, "at": time.Now().UnixMilli()}
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case errors.Is(err, services.ErrNoKey):
+			msg = "no key is saved"
+		case errors.Is(err, services.ErrNoProxy) && s.Services != nil && s.Services.ProxySet():
+			msg = "the saved proxy address is not valid"
+		case errors.Is(err, services.ErrNoProxy):
+			msg = "Google's services are only used through the proxy: set and save it first"
+		case errors.Is(err, context.DeadlineExceeded):
+			msg = "no answer in time"
+		}
+		out["detail"] = msg
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // coverLinks makes the covers of results addresses of this server.

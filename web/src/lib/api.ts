@@ -110,6 +110,7 @@ export type PlayInfo = {
   url: string
   durationMs: number
   reason?: string
+  video?: string // the picture's codec, when the file is known to have one
   videoCopy?: boolean // transcode: true when only the audio is converted
   qualities?: string[] // videos: 'original' plus lower heights the server can convert to
 }
@@ -213,6 +214,7 @@ export const api = {
   workByCover: (path: string) => call<CoverSearch>('POST', '/api/work/by-cover', { path }),
   workGuesses: (path: string) => call<{ guesses: GuessWork[]; hasPicture: boolean }>('GET', '/api/work/guesses?path=' + q(path)),
   services: () => call<ServiceSettings>('GET', '/api/services'),
+  checkService: (service: 'proxy' | ServiceUsage['service']) => call<{ ok: boolean; detail: string; at: number }>('POST', '/api/services/check', { service }),
   saveServices: (c: ServiceChange) => call<ServiceSettings>('PUT', '/api/services', c),
   translate: (names: string[]) => call<{ names: Record<string, string>; problem: string }>('POST', '/api/translate', { names }),
   setTags: (path: string, tags: string[]) => call<void>('PUT', '/api/tags', { path, tags }),

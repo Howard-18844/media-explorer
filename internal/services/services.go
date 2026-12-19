@@ -403,6 +403,14 @@ func (s *Store) RestFor(service string, d time.Duration, why string) {
 	s.note(service, why)
 }
 
+// Unrest lets a service be asked again at once (after a test the user ran
+// on purpose, whose failure should not keep the service resting).
+func (s *Store) Unrest(service string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.blocked, service)
+}
+
 // Note keeps the last problem a service had, for the settings page.
 func (s *Store) Note(service, why string) {
 	s.mu.Lock()
