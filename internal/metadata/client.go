@@ -26,6 +26,7 @@ type Work struct {
 	Released           string // YYYY-MM-DD
 	Rating             float64
 	Terms              []Term
+	Facts              Facts
 }
 
 // Term is one tag or credit of a work.
@@ -232,6 +233,7 @@ type dlProduct struct {
 	Translation struct {
 		Lang string `json:"lang"`
 	} `json:"translation_info"`
+	facts Facts
 }
 
 func (c *Client) dlProduct(ctx context.Context, code, locale string) (dlProduct, error) {
@@ -250,6 +252,7 @@ func (c *Client) dlProduct(ctx context.Context, code, locale string) (dlProduct,
 	if len(list) == 0 || list[0].Workno == "" {
 		return dlProduct{}, ErrNotFound
 	}
+	list[0].facts = dlFacts(b)
 	return list[0], nil
 }
 
@@ -259,7 +262,7 @@ func (c *Client) ASMRByCode(ctx context.Context, code string) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	w := Work{Source: "dlsite", Code: ja.Workno, Title: ja.Name, Released: day(ja.Released)}
+	w := Work{Source: "dlsite", Code: ja.Workno, Title: ja.Name, Released: day(ja.Released), Facts: ja.facts}
 	var stars float64
 	if err := json.Unmarshal([]byte(strings.Trim(string(ja.Stars), `"`)), &stars); err == nil {
 		w.Rating = stars / 10

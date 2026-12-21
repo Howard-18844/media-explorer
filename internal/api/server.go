@@ -54,6 +54,9 @@ type Deps struct {
 	TranscodeLimit int
 	// Meta looks up details of ASMR and JAV works; nil: turned off.
 	Meta *metadata.Service
+	// AdultFolders are words (lower case) in the names of folders of ASMR and
+	// JAV works, for SFW mode.
+	AdultFolders []string
 	// Idle is told when someone uses the app; nil: nothing waits for that.
 	Idle *idle.Gate
 	// Services holds the proxy and the keys of outside services; nil: none.
@@ -120,6 +123,7 @@ func (s *server) handler() http.Handler {
 	s.registerMarks(in)
 	s.registerLists(in)
 	s.registerWorks(in)
+	s.registerSearch(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

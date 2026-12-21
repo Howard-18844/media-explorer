@@ -155,47 +155,14 @@ type termCount struct {
 
 // terms lists what the search can filter on: tags (the user's own and the
 // looked-up ones together), people, circles and series, most used first, and
-// the years and months works were released in, latest first.
+// the years and months works were released in, latest first; also the age
+// ratings and languages there are. Works with a blocked tag are not counted.
 func (s *server) terms(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.Store.DB.QueryContext(r.Context(), `SELECT kind, name, MAX(alt), COUNT(DISTINCT root || char(0) || rel) FROM (
-				SELECT root, rel, kind, iif(kind='tag' AND alt<>'', alt, name) COLLATE NOCASE name, iif(kind='tag' AND alt<>'', name, alt) alt FROM work_terms) wt
-			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=wt.root AND f.rel=wt.rel) GROUP BY kind, name
-		UNION ALL SELECT 'tag', t.name, '', COUNT(*) FROM tags t JOIN file_tags ft ON ft.tag_id=t.id
-			WHERE EXISTS(SELECT 1 FROM files f WHERE f.root=ft.root AND f.rel=ft.rel) GROUP BY t.id
-		UNION ALL SELECT 'month', substr(w.released, 1, 4), '', COUNT(*) FROM works w WHERE w.state='ok' AND w.released<>''
-			AND EXISTS(SELECT 1 FROM files f WHERE f.root=w.root AND f.rel=w.rel) GROUP BY 2
-		UNION ALL SELECT 'month', substr(w.released, 1, 7), '', COUNT(*) FROM works w WHERE w.state='ok' AND w.released<>''
-			AND EXISTS(SELECT 1 FROM files f WHERE f.root=w.root AND f.rel=w.rel) GROUP BY 2`)
+	lists, err := s.termCounts(r.Context(), userID(r))
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	defer rows.Close()
-	lists := map[string][]termCount{"month": {}}
-	for _, k := range metadata.Kinds {
-		lists[k] = []termCount{}
-	}
-	at := map[string]int{}
-	for rows.Next() {
-		var kind string
-		var t termCount
-		if err := rows.Scan(&kind, &t.Name, &t.Alt, &t.Count); err != nil {
+		if r.Context().Err() == nil {
 			writeErr(w, http.StatusInternalServerError, "internal error")
-			return
 		}
-		k := kind + "\x00" + strings.ToLower(t.Name)
-		if i, seen := at[k]; seen {
-			lists[kind][i].Count += t.Count
-			if lists[kind][i].Alt == "" {
-				lists[kind][i].Alt = t.Alt
-			}
-			continue
-		}
-		at[k] = len(lists[kind])
-		lists[kind] = append(lists[kind], t)
-	}
-	if rows.Err() != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	for kind, l := range lists {
@@ -215,7 +182,8 @@ func (s *server) terms(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tags": lists[metadata.KindTag], "actors": lists[metadata.KindActor],
 		"makers": lists[metadata.KindMaker], "series": lists[metadata.KindSeries], "authors": lists[metadata.KindAuthor],
-		"scenarios": lists[metadata.KindScenario], "illusts": lists[metadata.KindIllust], "musics": lists[metadata.KindMusic], "months": lists["month"]})
+		"scenarios": lists[metadata.KindScenario], "illusts": lists[metadata.KindIllust], "musics": lists[metadata.KindMusic], "months": lists["month"],
+		"ages": lists["age"], "langs": lists["lang"]})
 }
 
 func (s *server) metadataStatus(w http.ResponseWriter, r *http.Request) {
@@ -348,10 +316,11 @@ func (s *server) putWork(w http.ResponseWriter, r *http.Request) {
 
 // ---- search conditions ----
 
-// termCond matches rows (aliased f) that carry one of the given names as a
-// term of kind, in either language. Tags also match the ones added by hand.
+// termCond matches rows (aliased f) that carry at least one of the given names
+// as a term of kind, in either language. Tags also match the ones added by hand.
 // With inside set, what is in a folder that carries it matches as well.
-func termCond(kind, name string, inside bool) (string, []any) {
+func termCond(kind string, names []string, inside bool) (string, []any) {
+	list, _ := json.Marshal(names)
 	// The row itself and what is below it are separate selects: joined with
 	// OR, SQLite would read every file of the root for each match.
 	ons := []string{`x.root=h.root AND x.rel=h.rel`}
@@ -361,11 +330,12 @@ func termCond(kind, name string, inside bool) (string, []any) {
 	var parts []string
 	var args []any
 	for _, on := range ons {
-		parts = append(parts, `SELECT x.id FROM work_terms h CROSS JOIN files x ON `+on+` WHERE h.kind=? AND (h.name=? OR h.alt=?)`)
-		args = append(args, kind, name, name)
+		parts = append(parts, `SELECT x.id FROM work_terms h CROSS JOIN files x ON `+on+` WHERE h.kind=? AND h.name IN `+idSet)
+		parts = append(parts, `SELECT x.id FROM work_terms h CROSS JOIN files x ON `+on+` WHERE h.kind=? AND h.alt IN `+idSet)
+		args = append(args, kind, string(list), kind, string(list))
 		if kind == metadata.KindTag {
-			parts = append(parts, `SELECT x.id FROM tags t JOIN file_tags h ON h.tag_id=t.id CROSS JOIN files x ON `+on+` WHERE t.name=?`)
-			args = append(args, name)
+			parts = append(parts, `SELECT x.id FROM tags t JOIN file_tags h ON h.tag_id=t.id CROSS JOIN files x ON `+on+` WHERE t.name IN `+idSet)
+			args = append(args, string(list))
 		}
 	}
 	return `f.id IN (` + strings.Join(parts, ` UNION ALL `) + `)`, args
@@ -373,33 +343,15 @@ func termCond(kind, name string, inside bool) (string, []any) {
 
 var releasedRe = regexp.MustCompile(`^\d{4}(-\d{2}(-\d{2})?)?$`)
 
-// releasedCond matches rows (aliased f) of works released in a year, in a
-// month or on a day; with inside set, what is in their folders too.
-func releasedCond(when string, inside bool) (string, []any) {
-	const from = `SELECT x.id FROM works h CROSS JOIN files x ON `
-	const is = ` WHERE h.state='ok' AND h.released >= ? AND h.released < ?`
-	q, args := from+`x.root=h.root AND x.rel=h.rel`+is, []any{when, when + "~"} // "~" sorts after every digit and dash
+// workCond matches rows (aliased f) of works (aliased h, their facts k) for
+// which every one of conds holds; with inside set, what is in their folders too.
+func workCond(conds []string, args []any, inside bool) (string, []any) {
+	const from = `SELECT x.id FROM works h LEFT JOIN work_facts k ON k.code=h.code CROSS JOIN files x ON `
+	is := ` WHERE h.state='ok' AND ` + strings.Join(conds, ` AND `)
+	q := from + `x.root=h.root AND x.rel=h.rel` + is
 	if inside {
 		q += ` UNION ALL ` + from + `x.root=h.root AND x.rel > h.rel || '/' AND x.rel < h.rel || '0'` + is
-		args = append(args, args...)
+		args = append(append([]any{}, args...), args...)
 	}
 	return `f.id IN (` + q + `)`, args
-}
-
-// watchedFilter returns a check of a row against ?watched=yes|no. A folder is
-// watched when everything in it is.
-func (d *Deps) watchedFilter(uid int64, want bool) (func(index.FileRow) bool, error) {
-	m, err := d.userMarks(uid)
-	if err != nil {
-		return nil, err
-	}
-	return func(f index.FileRow) bool {
-		k := pathKey(f.Root, f.Rel)
-		seen := m.watched[k]
-		if f.IsDir && m.below[k] > 0 {
-			t, err := d.mediaTotals([]int64{f.ID})
-			seen = err == nil && m.below[k] >= t[f.ID]
-		}
-		return seen == want
-	}, nil
 }
