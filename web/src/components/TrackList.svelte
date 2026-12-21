@@ -105,6 +105,8 @@
   .file { content-visibility: auto; contain-intrinsic-size: auto 59px; }
   .row { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 58px; padding: 8px 10px 8px 4px; border: 0; background: transparent; color: inherit; text-align: left; }
   .row:focus-visible, .line :global(.m:focus-visible) { outline-offset: -2px; }
+  .line :global(.m[aria-pressed='false']) { color: var(--muted); }
+  .line :global(.m[aria-pressed='false']:hover) { color: var(--text); }
   .line:hover { background: var(--hover); }
   .line.hl { background: var(--accent-soft); }
   .lead { flex: none; display: grid; place-items: center; width: 28px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }

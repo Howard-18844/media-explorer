@@ -9,6 +9,7 @@
   let { path, onOpen }: { path: string; onOpen: (e: Entry) => void } = $props()
   let list = $state.raw<SimilarWorks | null>(null)
   let failed = $state(false)
+  let width = $state(1024)
   let again = $state(0)
 
   $effect(() => {
@@ -26,11 +27,13 @@
   })
 </script>
 
+<svelte:window bind:innerWidth={width} />
+
 {#if list?.entries.length}
   <section aria-labelledby="similar-title">
     <h2 id="similar-title">Similar works</h2>
     <ul>
-      {#each list.entries as e (e.path)}<li><WorkCard entry={e} why={whyText(list.why[e.path])} {onOpen} /></li>{/each}
+      {#each list.entries as e (e.path)}<li><WorkCard entry={e} why={whyText(list.why[e.path])} small={width < 768} {onOpen} /></li>{/each}
     </ul>
   </section>
 {:else if failed}

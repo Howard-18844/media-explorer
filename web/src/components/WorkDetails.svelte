@@ -39,8 +39,8 @@
   const rows = (kinds: TermKind[]) => kinds.map((kind) => ({ kind, list: (work?.terms ?? []).filter((t) => t.kind === kind) })).filter((r) => r.list.length)
   const first = $derived(rows(FIRST))
   const rest = $derived(rows(REST))
-  // A title in another language than the one on screen.
-  const others = $derived(!work ? [] : [work.original ?? (tr(work.title) !== work.title ? work.title : ''), work.altTitle ?? ''].filter((t) => t && t !== shown))
+  // Its titles that are not on screen.
+  const others = $derived(!work ? [] : [page ? work.title : '', work.original ?? (tr(work.title) !== work.title ? work.title : ''), work.altTitle ?? ''].filter((t, i, all) => t && t !== shown && all.indexOf(t) === i))
 
   let finding = $state(false)
   // The value, not the prop: that also changes when the same folder is merely loaded again, which
@@ -80,7 +80,7 @@
     {#if cards.more}
       <div class="rest">
         {#if others.length}
-          <div class="row"><span class="lab">Also titled</span><span class="alts">{#each others as t (t)}<span class="alt" lang={t === work.altTitle ? 'en' : 'ja'}>{t}</span>{/each}</span></div>
+          <div class="row"><span class="lab">Also titled</span><span class="alts">{#each others as t (t)}<span class="alt" lang={t === work.altTitle ? 'en' : t === work.original || !work.original ? 'ja' : 'zh'}>{t}</span>{/each}</span></div>
         {/if}
         {@render names(rest)}
         {#if own}<button class="btn fix" onclick={() => (finding = true)}>Wrong details? Find the right ones</button>{/if}

@@ -20,11 +20,11 @@ export function treeOf(list: Entry[]): TreeNode[] {
   return top
 }
 
-// openAtFirst: what is open on a first visit. A lone folder says nothing closed, and with nothing
-// but folders the first one is what is played first.
+// openAtFirst: what is open on a first visit. A work whose tracks are all in folders (a trailer
+// beside them does not count) shows the first of them, which is also what plays first.
 export function openAtFirst(nodes: TreeNode[]): string[] {
-  const n = nodes[0]
-  return n && n.entry.kind === 'dir' ? [n.entry.path, ...openAtFirst(n.children)] : []
+  const dir = nodes.some((n) => n.entry.kind === 'audio') ? undefined : nodes.find((n) => n.entry.kind === 'dir')
+  return dir ? [dir.entry.path, ...openAtFirst(dir.children)] : []
 }
 
 // foldersAbove: the folders to open so that path is seen.

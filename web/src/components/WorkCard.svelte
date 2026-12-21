@@ -10,9 +10,10 @@
   import WorkWords from './WorkWords.svelte'
 
   // A work as a card on its own, for rows of works. It fills the width it is given.
-  let { entry, why = '', onOpen }: {
+  let { entry, why = '', small = false, onOpen }: {
     entry: Entry
     why?: string // why it is offered, in place of its tags
+    small?: boolean // under 150 px wide
     onOpen: (e: Entry) => void
   } = $props()
   const card = $derived(cardOf(entry, tr(entry.label ?? entry.name)))
@@ -22,7 +23,7 @@
 <button class="wc" class:off={entry.offline} data-go={entry.offline || entry.kind !== 'dir' ? undefined : itemLoc(entry.path)} title={card.title} onclick={() => onOpen(entry)}>
   <span class="pic" data-cover={entry.kind === 'dir' ? entry.path : undefined}>
     {#if art}<ThumbImg url={art} kind={entry.kind} iconSize={40} />{:else}<KindIcon kind={entry.kind} size={40} />{/if}
-    {#if card.code}<CoverBadge code={card.code} age={card.age} />{/if}
+    {#if card.code}<CoverBadge code={card.code} age={card.age} {small} />{/if}
     {#if entry.offline}<span class="b">Offline</span>{:else if card.playMs}<span class="b">{fmtTime(card.playMs)}</span>{/if}
   </span>
   <span class="t">{card.title}</span>
@@ -38,5 +39,5 @@
   .wc:active .t { color: var(--muted); }
   .off .pic { opacity: 0.45; }
   .b { position: absolute; left: 6px; bottom: 6px; padding: 0 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.66); color: #fff; font-size: 10.5px; font-weight: 500; line-height: 20px; font-variant-numeric: tabular-nums; }
-  .t { margin-top: 8px; padding: 0 2px; font-size: 13px; font-weight: 500; line-height: 17px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .t { margin-top: 8px; padding: 0 4px; font-size: 13px; font-weight: 500; line-height: 17px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 </style>

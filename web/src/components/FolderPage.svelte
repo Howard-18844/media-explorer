@@ -112,11 +112,10 @@
           {#if tracks.length || data.folders?.length}<button class="iconbtn" aria-label="Add to playlist" title="Add to playlist" onclick={() => (actions.addTo = [data.entry])}><Icon name="plus" /></button>{/if}
           <span class="yours"><span aria-hidden="true">Your rating</span><Stars entry={data.entry} /></span>
         </div>
+        <div class="wd">
+          <WorkDetails {work} path={data.entry.path} {own} page shown={name.title} editions={data.editions} {onTerm} onChanged={onWork} onOpen={onOpenWork} />
+        </div>
       </div>
-    </div>
-
-    <div class="wd">
-      <WorkDetails {work} path={data.entry.path} {own} page shown={data.title} editions={data.editions} {onTerm} onChanged={onWork} onOpen={onOpenWork} />
     </div>
 
     <div class="bar">
@@ -155,8 +154,8 @@
   .bg { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -2; background-size: cover; background-position: center 20%; -webkit-mask-image: linear-gradient(#000 45%, transparent 85%); mask-image: linear-gradient(#000 45%, transparent 85%); }
   .bg { animation: me-fade 0.6s 0.36s var(--ease) backwards; } /* after the cover has landed */
   .bg.video { width: 100%; object-fit: cover; object-position: center 20%; pointer-events: none; }
-  .bg.blur { filter: blur(28px) saturate(1.2); transform: scale(1.15); opacity: 0.6; }
-  .shade { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -1; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 30%, transparent) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 45%, var(--bg) 85%); }
+  .bg.blur { filter: blur(28px) saturate(1.2); transform: scale(1.15); opacity: 0.38; }
+  .shade { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -1; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 56%, transparent) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 45%, var(--bg) 85%); }
   .page:not(.has-bg) .shade { background: radial-gradient(900px 400px at 10% 0%, var(--accent-soft), transparent 70%); }
   .content { --gutter: clamp(16px, 4vw, 48px); position: relative; padding: clamp(24px, 5vh, 48px) var(--gutter) 40px; max-width: 1100px; }
   .hero { display: flex; gap: 28px; align-items: flex-start; margin-bottom: 24px; flex-wrap: wrap; }
@@ -172,6 +171,7 @@
   .meta { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 10px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
   .actions .iconbtn { width: 36px; height: 36px; border-radius: 999px; color: inherit; }
+  .actions :global(.marks.compact) { gap: 8px; }
   .yours { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--muted); font-size: 13px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
   .kinds { margin: 0 4px 0 6px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -186,14 +186,15 @@
   .fname { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
   .seen { color: var(--ok); font-weight: 600; }
   .part { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .wd { margin: 0 0 28px; max-width: 860px; user-select: text; -webkit-user-select: text; }
+  .wd { margin-top: 22px; user-select: text; -webkit-user-select: text; }
   .none { color: var(--muted); }
   @media (max-width: 767px) {
     .hero { gap: 18px; margin-bottom: 20px; }
     .poster { height: 168px; }
     h1 { font-size: 23px; }
     .info { min-width: 100%; }
-    .yours { width: 100%; }
+    .yours { margin-left: 0; width: 100%; }
+    .kinds { display: none; }
   }
   @media (pointer: coarse) { .actions .btn { height: 42px; } .actions :global(.m), .actions .iconbtn { width: 42px; height: 42px; } .toggle { height: 40px; } }
 </style>

@@ -33,7 +33,7 @@
 
 <style>
   .eds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-  .ed { position: relative; display: inline-flex; align-items: baseline; gap: 8px; min-height: 28px; max-width: 100%; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text); font-size: 13px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+  .ed { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 28px; max-width: 100%; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text); font-size: 13px; font-weight: 500; line-height: 18px; white-space: nowrap; }
   .now { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
   button.ed:hover { background: var(--hover); border-color: var(--faint); }
   button.ed:active { background: var(--selected); }

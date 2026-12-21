@@ -21,12 +21,12 @@
 {/if}
 
 <style>
-  .l { flex: none; padding: 0 2px; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .l { flex: none; padding: 0 4px; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cast { display: flex; align-items: center; gap: 4px; }
   .cast span { overflow: hidden; text-overflow: ellipsis; }
   .why { color: var(--faint); }
   /* What does not fit in the row wraps out of sight. */
-  .pills { flex: none; display: flex; flex-wrap: wrap; gap: 4px; height: 18px; margin-top: 6px; padding: 0 1px; overflow: hidden; }
+  .pills { flex: none; display: flex; flex-wrap: wrap; gap: 4px; height: 18px; margin-top: 6px; padding: 0 4px; overflow: hidden; }
   .pills span { max-width: 100%; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mine { box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text); font-weight: 500; }
 </style>
