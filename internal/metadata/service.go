@@ -18,7 +18,7 @@ import (
 
 const (
 	retryNone = 30 * 24 * time.Hour // a name without a match is tried again after this
-	details   = 2                   // raised when more is kept of a DLsite work, so the ones saved before are looked up again
+	details   = 3                   // raised when more is kept of a DLsite work, so the ones saved before are looked up again
 	maxDepth  = 3                   // folders below an ASMR folder that may be named after a work
 	firstWait = time.Minute         // after the site refused; doubles up to maxWait
 	maxWait   = 6 * time.Hour
@@ -432,6 +432,11 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 	for i, t := range w.Terms {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO work_terms(root, rel, kind, name, alt, pos) VALUES(?,?,?,?,?,?)`,
 			root, rel, t.Kind, t.Name, t.Alt, i); err != nil {
+			return err
+		}
+	}
+	if w.Facts != nil && w.Code != "" {
+		if err := storeFacts(tx, w.Code, w.Facts); err != nil {
 			return err
 		}
 	}
