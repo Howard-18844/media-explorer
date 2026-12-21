@@ -14,6 +14,7 @@ import (
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/idle"
+	"github.com/davidho/media-explorer/internal/volumes"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -42,6 +43,7 @@ type Watcher struct {
 
 	treeMu sync.Mutex         // serialises addTree walks; guards addFn
 	addFn  func(string) error // resolved in Run; nil while Run is not active
+	fsw    *fsnotify.Watcher  // guarded by treeMu; nil while Run is not active
 
 	scanMu   sync.Mutex // serialises every scan (event-driven and periodic)
 	inflight map[dirKey]bool
@@ -135,7 +137,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 		fsw = nil
 	}
 	w.treeMu.Lock()
-	w.addFn = w.add
+	w.addFn, w.fsw = w.add, fsw
 	if w.addFn == nil && fsw != nil {
 		w.addFn = fsw.Add
 	}
@@ -178,7 +180,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 	w.mu.Unlock()
 	w.wg.Wait()
 	w.treeMu.Lock()
-	w.addFn = nil
+	w.addFn, w.fsw = nil, nil
 	w.treeMu.Unlock()
 	if fsw != nil {
 		fsw.Close()
@@ -206,6 +208,36 @@ func (w *Watcher) WatchTree(path string) {
 	defer w.treeMu.Unlock()
 	if w.addFn != nil {
 		w.addTree(path)
+	}
+}
+
+// Unwatch stops watching path and everything below it, and forgets changes
+// seen there that have not been scanned yet. Call it before moving a folder:
+// Windows refuses while a folder below is watched, and Linux would go on
+// reporting changes under the old name. WatchTree starts again.
+func (w *Watcher) Unwatch(path string) {
+	w.treeMu.Lock()
+	if w.fsw != nil {
+		for _, p := range w.fsw.WatchList() {
+			if p == path || strings.HasPrefix(p, path+string(filepath.Separator)) {
+				_ = w.fsw.Remove(p)
+			}
+		}
+	}
+	w.treeMu.Unlock()
+	root, rel, ok := w.locate(path)
+	if !ok || rel == "" {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for k, e := range w.pending {
+		if k.root == root.Name && (k.rel == rel || strings.HasPrefix(k.rel, rel+"/")) {
+			if e.timer != nil {
+				e.timer.Stop()
+			}
+			delete(w.pending, k)
+		}
 	}
 }
 
@@ -298,6 +330,11 @@ func (w *Watcher) addTree(dir string) {
 		if p != dir && w.hiddenSkipped(d.Name()) {
 			return filepath.SkipDir
 		}
+		if strings.EqualFold(d.Name(), volumes.TrashDir) {
+			if root, rel, ok := w.locate(p); ok && volumes.InTrash(root, rel) {
+				return filepath.SkipDir
+			}
+		}
 		addOne(p)
 		return nil
 	})
@@ -364,7 +401,7 @@ func (w *Watcher) handleEvent(ev fsnotify.Event) {
 		return
 	}
 	root, rel, ok := w.locate(ev.Name)
-	if !ok || rel == "" {
+	if !ok || rel == "" || volumes.InTrash(root, rel) {
 		return
 	}
 	for _, seg := range strings.Split(rel, "/") {

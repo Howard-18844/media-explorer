@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -33,6 +34,10 @@ type Scanner struct {
 	// Gate, when set, keeps offline volumes out of scans. nil means every
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
+	// Moving, when set, is held while one folder is read and written to the
+	// index. Whoever renames or moves files holds it too, so a scan never sees
+	// a change half made.
+	Moving *sync.Mutex
 
 	// pause, when set, is called between the folders of a full scan, which
 	// holds nothing at that point. Only Watcher.ScanAll sets it.
@@ -233,9 +238,11 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !s.online(root, rel) {
+	if !s.online(root, rel) || volumes.InTrash(root, rel) {
 		return nil
 	}
+	unlock := s.hold()
+	defer unlock()
 	log := slog.Default()
 	guard := s.guarded(root)
 	volTop := guard && isVolumeTop(root, rel)
@@ -274,7 +281,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 
 	for _, ent := range entries {
 		name := ent.Name()
-		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) {
+		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) || volumes.InTrash(root, joinRel(rel, name)) {
 			continue
 		}
 		info, err := s.info(ent) // lstat-based
@@ -430,6 +437,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	}
 
 	if recursive {
+		unlock()
 		for _, sub := range subdirs {
 			if s.pause != nil {
 				if err := s.pause(ctx); err != nil {
@@ -442,6 +450,15 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		}
 	}
 	return nil
+}
+
+// hold takes Moving and returns what lets go of it (at most once).
+func (s *Scanner) hold() func() {
+	if s.Moving == nil {
+		return func() {}
+	}
+	s.Moving.Lock()
+	return sync.OnceFunc(s.Moving.Unlock)
 }
 
 func (s *Scanner) info(ent fs.DirEntry) (fs.FileInfo, error) {
