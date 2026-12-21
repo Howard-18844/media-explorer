@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 
 // The app's version, only set here (scripts/release-app.ps1 changes it). Android compares the
 // number made from it: 1.2.3 is 10203, so each part after the first stays below 100.
-def appVersion = '1.1.1'
+def appVersion = '1.2.0'
 def parts = appVersion.tokenize('.')*.toInteger()
 
 android {
