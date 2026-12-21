@@ -13,7 +13,8 @@ func moveFile(from, to string) error {
 	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EOPNOTSUPP) {
 		// A file system (NTFS through FUSE, some network drives) that has no
-		// such promise: look first.
+		// such promise: look first. Another program making a file of that name
+		// in the same instant is the one gap left.
 		if _, lerr := os.Lstat(to); lerr == nil {
 			return errTaken
 		} else if !errors.Is(lerr, os.ErrNotExist) {
@@ -27,12 +28,18 @@ func moveFile(from, to string) error {
 	return err
 }
 
-// syncDir makes a rename in dir last through a power cut, where it can.
-func syncDir(dir string) {
-	if f, err := os.Open(dir); err == nil {
-		_ = f.Sync()
-		f.Close()
+// syncDir makes a rename in dir last through a power cut, where the file system
+// can. It fails only when the drive does.
+func syncDir(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
 	}
+	defer f.Close()
+	if err := f.Sync(); errors.Is(err, unix.EIO) || errors.Is(err, unix.ENXIO) || errors.Is(err, unix.ENODEV) {
+		return err
+	}
+	return nil
 }
 
 func inUse(err error) bool      { return errors.Is(err, syscall.EBUSY) }

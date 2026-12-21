@@ -17,7 +17,7 @@ func moveFile(from, to string) error {
 	return os.Rename(from, to)
 }
 
-func syncDir(string) {}
+func syncDir(string) error { return nil }
 
 func inUse(err error) bool      { return errors.Is(err, syscall.EBUSY) }
 func readOnly(err error) bool   { return errors.Is(err, syscall.EROFS) }

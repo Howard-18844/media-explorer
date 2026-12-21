@@ -35,6 +35,8 @@ func (r Refusal) Error() string { return string(r) }
 const errTaken = Refusal("Something there already has that name.")
 
 const (
+	unanswered = Refusal("The drive stopped answering. What was cut off is put right when it is back.")
+
 	notThere  = Refusal("It is no longer there.")
 	isOffline = Refusal("Its drive is not connected.")
 )
@@ -290,12 +292,19 @@ func (s *Service) step(root config.Root, o op) error {
 	}
 	if err != nil {
 		s.watch(src, o.isDir)
-		s.drop(o.id)
+		// A drive that is failing may have done it all the same: look.
+		if serr := s.settle(root, o); serr != nil {
+			return unanswered
+		}
+		var made bool
+		if qerr := s.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM file_ops WHERE id=? AND state='done')`, o.id).Scan(&made); qerr == nil && made {
+			return nil
+		}
 		return err
 	}
-	syncDir(dstDir)
-	if srcDir != dstDir {
-		syncDir(srcDir)
+	if err := errors.Join(syncDir(dstDir), syncDir(srcDir)); err != nil {
+		slog.Error("fileops: the drive did not confirm a change", "op", o.id, "err", err)
+		return unanswered // stays 'started': the drive says later which it was
 	}
 	if err := s.record(o); err != nil {
 		// Nothing was stored, so the disk goes back too. If even that fails
@@ -305,7 +314,9 @@ func (s *Service) step(root config.Root, o op) error {
 			return err
 		}
 		s.watch(src, o.isDir)
-		s.drop(o.id)
+		if errors.Join(syncDir(srcDir), syncDir(dstDir)) == nil {
+			s.drop(o.id)
+		}
 		return err
 	}
 	if !volumes.InTrash(root, o.to) {
@@ -398,6 +409,12 @@ func (s *Service) recoverOne(root config.Root, o op) error {
 		s.Scan.Moving.Lock()
 		defer s.Scan.Moving.Unlock()
 	}
+	return s.settle(root, o)
+}
+
+// settle asks the disk whether an open change was made, and finishes or drops
+// it. An error means there is no telling yet, and it stays open.
+func (s *Service) settle(root config.Root, o op) error {
 	// look: the entry spelled exactly so (nil: none).
 	look := func(rel string) (fs.FileInfo, error) {
 		dir, err := s.folder(root, parentOf(rel))
@@ -420,6 +437,12 @@ func (s *Service) recoverOne(root config.Root, o op) error {
 	to, err := look(o.to)
 	if err != nil {
 		return err
+	}
+	if from == nil && to == nil {
+		// A drive that is away leaves an empty folder behind.
+		if entries, err := os.ReadDir(filepath.Join(root.Path, top(root, o.from))); err != nil || len(entries) == 0 {
+			return isOffline
+		}
 	}
 	same := func(fi fs.FileInfo) bool {
 		return fi != nil && fi.IsDir() == o.isDir && fi.ModTime().UnixMilli() == o.mtime && (o.isDir || fi.Size() == o.size)

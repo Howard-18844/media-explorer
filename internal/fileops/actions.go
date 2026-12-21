@@ -133,7 +133,8 @@ func (s *Service) Rename(ctx context.Context, items []NewName, beside bool) *Res
 }
 
 // beside lists the subtitles and lyrics that belong to a video or song by
-// their name: "Film.srt" and "Film.en.ass" to "Film.mkv".
+// their name: "Film.srt" and "Film.en.ass" to "Film.mkv", but not
+// "Film.Extended.srt" when there is a "Film.Extended.mkv".
 func (s *Service) beside(f index.FileRow) ([]index.FileRow, error) {
 	if f.Kind != media.KindVideo && f.Kind != media.KindAudio {
 		return nil, nil
@@ -143,9 +144,18 @@ func (s *Service) beside(f index.FileRow) ([]index.FileRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	var longer []string
+	for _, c := range all {
+		if c.Kind == media.KindVideo || c.Kind == media.KindAudio {
+			if st, _ := splitName(c.Name, false); strings.HasPrefix(st, stem+".") {
+				longer = append(longer, st+".")
+			}
+		}
+	}
 	var out []index.FileRow
 	for _, c := range all {
-		if c.Kind == media.KindSubtitle && strings.HasPrefix(c.Name, stem+".") {
+		if c.Kind == media.KindSubtitle && strings.HasPrefix(c.Name, stem+".") &&
+			!slices.ContainsFunc(longer, func(l string) bool { return strings.HasPrefix(c.Name, l) }) {
 			out = append(out, c)
 		}
 	}
@@ -286,6 +296,11 @@ func (s *Service) Undo(ctx context.Context, batch int64) *Result {
 		case volumes.InTrash(root, o.to) && o.kind != kindDelete:
 			r.fail(p, Refusal("It is in Delete now. Put it back first."))
 			continue
+		case volumes.InTrash(root, o.from) && o.kind != kindRestore:
+			// The folder it came from has been deleted since: back "there"
+			// would be inside Delete, where nobody would find it.
+			r.fail(p, Refusal("The folder it was in is in Delete. Put that one back first."))
+			continue
 		}
 		if !s.ready(root, r) {
 			continue
@@ -293,6 +308,8 @@ func (s *Service) Undo(ctx context.Context, batch int64) *Result {
 		back := op{batch: next, kind: kindUndo, undoes: o.id, isDir: o.isDir}
 		if o.kind == kindRestore { // back to Delete, under any free name
 			err = s.undoRestore(root, o, back, r)
+		} else if err = s.present(root, o.to); err != nil {
+			// Gone, or its drive is: no folders are made for it.
 		} else if err = s.mkParents(root, parentOf(o.from), r); err == nil {
 			back.from, back.to = o.to, o.from
 			if err = s.step(root, back); err == nil {
@@ -308,7 +325,20 @@ func (s *Service) Undo(ctx context.Context, batch int64) *Result {
 	return s.finish(ctx, r)
 }
 
+// present checks that rel is on the disk.
+func (s *Service) present(root config.Root, rel string) error {
+	dir, err := s.folder(root, parentOf(rel))
+	if err != nil {
+		return err
+	}
+	_, err = os.Lstat(filepath.Join(dir, path.Base(rel)))
+	return err
+}
+
 func (s *Service) undoRestore(root config.Root, o, back op, r *Result) error {
+	if err := s.present(root, o.to); err != nil {
+		return err
+	}
 	dirRel, abs, err := s.trashDir(root, o.to, true)
 	if err != nil {
 		return err

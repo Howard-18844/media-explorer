@@ -174,6 +174,13 @@ func (s *Service) apply(tx *sql.Tx, o op) error {
 	if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
 		return err
 	}
+	// Whatever an earlier change put at the new place was taken away outside
+	// the app, or this one could not go there. Undoing that change would now
+	// move the wrong thing.
+	if err := exec(tx, stmt{`UPDATE file_ops SET state='gone' WHERE state='done' AND id<>? AND root=? AND (to_rel=? OR (to_rel>=? AND to_rel<?))`,
+		append([]any{o.id}, treeArgs(o.root, o.to)...)}); err != nil {
+		return err
+	}
 	in, out := volumes.InTrash(root, o.to), volumes.InTrash(root, o.from)
 	if in {
 		// The name is new in there: whatever is stored about it is of

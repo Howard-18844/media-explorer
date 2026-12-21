@@ -217,14 +217,17 @@ func (w *Watcher) WatchTree(path string) {
 // reporting changes under the old name. WatchTree starts again.
 func (w *Watcher) Unwatch(path string) {
 	w.treeMu.Lock()
-	if w.fsw != nil {
-		for _, p := range w.fsw.WatchList() {
+	fsw := w.fsw
+	w.treeMu.Unlock()
+	// Without the lock: on Windows Remove waits for events to be read, and
+	// reading them may take it.
+	if fsw != nil {
+		for _, p := range fsw.WatchList() {
 			if p == path || strings.HasPrefix(p, path+string(filepath.Separator)) {
-				_ = w.fsw.Remove(p)
+				_ = fsw.Remove(p)
 			}
 		}
 	}
-	w.treeMu.Unlock()
 	root, rel, ok := w.locate(path)
 	if !ok || rel == "" {
 		return

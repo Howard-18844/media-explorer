@@ -178,7 +178,7 @@ func (s *Service) restore(root config.Root, batch int64, t *trashRow, r *Result)
 	if err := s.DB.QueryRow(`SELECT from_rel FROM trash WHERE id=?`, t.ID).Scan(&t.fromRel); err != nil {
 		return err
 	}
-	if _, err := s.folder(root, parentOf(t.rel)); err != nil {
+	if err := s.present(root, t.rel); err != nil {
 		return err
 	}
 	if err := s.mkParents(root, parentOf(t.fromRel), r); err != nil {

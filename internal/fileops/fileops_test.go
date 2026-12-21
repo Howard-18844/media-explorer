@@ -651,3 +651,92 @@ func TestScansMeanwhile(t *testing.T) {
 	e.scan()
 	e.same("as before", before, e.state())
 }
+
+// Undoing an old change never puts anything inside a deleted folder.
+func TestUndo_IntoADeletedFolder(t *testing.T) {
+	e := library(t)
+	up := e.ok(e.s.MoveUp(ctx, []string{"M/作品/音声"}, false))
+	del := e.ok(e.s.Delete(ctx, []string{"M/作品"}))
+	e.refused(e.s.Undo(ctx, up.Batch), "is in Delete")
+	e.exists("M/音声/02.mp3", true)
+	e.ok(e.s.Undo(ctx, del.Batch))
+	e.ok(e.s.Undo(ctx, up.Batch))
+
+	// The folder can't come back (its name is taken): what was in it stays.
+	up = e.ok(e.s.MoveUp(ctx, []string{"R/D1/a"}, true))
+	e.write("R/D1/a/other.mp3")
+	r := e.s.Undo(ctx, up.Batch)
+	if len(r.Failed) != 3 || len(r.Done) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	e.exists("R/D1/b/c.mp3", true)
+}
+
+// A drive that went away leaves an empty folder: nothing is made in it, and
+// the index keeps its rows.
+func TestUndo_DriveGone(t *testing.T) {
+	e := library(t)
+	r := e.ok(e.s.Delete(ctx, []string{"R/D1/a/b"}))
+	rows := e.index()
+	os.Rename(e.abs("R/D1"), e.abs("away"))
+	os.Mkdir(e.abs("R/D1"), 0o755)
+	if u := e.s.Undo(ctx, r.Batch); len(u.Failed) != 1 {
+		t.Fatalf("%+v", u)
+	}
+	if left, _ := os.ReadDir(e.abs("R/D1")); len(left) != 0 {
+		t.Fatal(left)
+	}
+	e.same("index", rows, e.index())
+}
+
+func TestRecover_DriveGone(t *testing.T) {
+	e := library(t)
+	e.s.commit = func(*sql.Tx) error { return errors.New("x") }
+	n := 0
+	e.s.move = func(a, b string) error { // done, but can't be put back
+		if n++; n > 1 {
+			return syscall.EACCES
+		}
+		return moveFile(a, b)
+	}
+	e.s.Rename(ctx, []NewName{{"R/D1/a", "neu"}}, false)
+	e.s.commit, e.s.move = nil, nil
+	os.Rename(e.abs("R/D1"), e.abs("away"))
+	os.Mkdir(e.abs("R/D1"), 0o755)
+	e.s.Recover()
+	e.same("waits", []string{"started"}, e.strs(`SELECT state FROM file_ops`))
+	os.Remove(e.abs("R/D1"))
+	os.Rename(e.abs("away"), e.abs("R/D1"))
+	e.s.Recover()
+	e.same("rating moved", []string{"D1/neu", "D1/neu/b/c.mp3"}, e.strs(`SELECT rel FROM ratings WHERE rel LIKE 'D1/%' ORDER BY rel`))
+}
+
+// The error came although the drive had done it.
+func TestRename_DoneInSpiteOfAnError(t *testing.T) {
+	e := library(t)
+	before := e.marks()
+	e.s.move = func(a, b string) error { moveFile(a, b); return syscall.EIO }
+	e.ok(e.s.Rename(ctx, []NewName{{"M/作品", "neu"}}, false))
+	e.same("marks", swap(before, "M/作品", "M/neu"), e.marks())
+}
+
+func TestUndo_NotAnotherOfThatName(t *testing.T) {
+	e := library(t)
+	e.write("M/作品2/Film.mkv")
+	e.scan()
+	first := e.ok(e.s.Delete(ctx, []string{"M/Film.mkv"}))
+	os.Remove(e.abs("M/Delete/Film.mkv"))
+	e.ok(e.s.Delete(ctx, []string{"M/作品2/Film.mkv"}))
+	e.refused(e.s.Undo(ctx, first.Batch), "no longer be undone")
+	e.exists("M/Film.mkv", false)
+}
+
+func TestBeside_NotOfALongerName(t *testing.T) {
+	e := library(t)
+	e.write("M/Film.Extended.mkv", "M/Film.Extended.srt", "M/Film.srt")
+	e.scan()
+	a, _ := e.s.About("M/Film.mkv")
+	if !reflect.DeepEqual(a.Beside, []string{"Film.en.srt", "Film.srt"}) {
+		t.Fatal(a.Beside)
+	}
+}
