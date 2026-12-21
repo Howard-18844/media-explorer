@@ -44,6 +44,9 @@
   --space-6: 32px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* How light and how strong the colours of tags and people are; the hue is the name's own. */
+  --tint-fill: 0.28 0.028;
+  --tint-ink: 0.84 0.055;
   --bar-h: 80px;
   color-scheme: dark;
 }
@@ -65,6 +68,8 @@
     --hover: rgba(30, 26, 16, 0.05);
     --selected: rgba(30, 26, 16, 0.1);
     --edge: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+    --tint-fill: 0.9 0.03;
+    --tint-ink: 0.38 0.07;
     --danger: #b3322b;
     --ok: #2d7443;
     --shadow-sm: 0 1px 2px rgba(30, 26, 16, 0.1);
@@ -128,6 +133,9 @@ h1, h2, h3 { text-wrap: balance; }
   border-radius: 999px; background: var(--selected); color: var(--text); font-size: 12px; font-weight: 500;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+
+/* A tag or a person: --h is its hue (lib/works.ts). */
+.tinted { background: oklch(var(--tint-fill) var(--h)); color: oklch(var(--tint-ink) var(--h)); }
 
 /* Sliders: a thin line filled up to --pct, with a knob that appears on use. */
 input[type='range'] { -webkit-appearance: none; appearance: none; height: 18px; margin: 0; background: transparent; cursor: pointer; }

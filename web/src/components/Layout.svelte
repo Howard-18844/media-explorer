@@ -19,6 +19,7 @@
   import { native } from '../lib/native'
   import { watchActivity } from '../lib/active'
   import { playable } from '../lib/playlist'
+  import { tracksOf } from '../lib/tree'
   import { debounce } from '../lib/debounce'
   import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, searchActive, searchParams, type Filters } from '../lib/search'
   import { affectsLibrary, defaultSort, inVolume, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
@@ -172,7 +173,7 @@
     const at = current
     if (fromMemory && !(await refresh(true))) return
     const d = folderData
-    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(0)
+    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(d.tracks[0])
   }
   // The page of a work was opened: have its drive awake and the first seconds read before play is pressed.
   let warmed = ''
@@ -181,19 +182,18 @@
     if (!d || d.entry.path === warmed) return
     warmed = d.entry.path
     const at = (e: Entry) => player.progressFor(e)?.positionMs ?? 0
-    const list = playable(d.tracks)
+    const list = playable(tracksOf(d))
     const t = list.find((e) => at(e) > 0) ?? list.find((e) => !e.watched) ?? list[0]
     if (t) api.warm(t.id, untrack(() => at(t))).catch(() => {})
   })
-  // playFolder: play the open folder page's tracks from `index` (startMs undefined = resume).
-  function playFolder(index: number, startMs?: number) {
+  // playFolder: play the open folder page's tracks from t (startMs undefined = resume).
+  function playFolder(t: Entry, startMs?: number) {
     const d = folderData
     if (!d) return
-    const t = d.tracks[index]
-    const queue = playable(d.tracks)
-    const i = queue.findIndex((x) => x.path === t?.path)
+    const queue = playable(tracksOf(d))
+    const i = queue.findIndex((x) => x.path === t.path)
     if (i < 0) {
-      if (t?.offline) offlineToast(t.location || t.path.split('/')[0])
+      if (t.offline) offlineToast(t.location || t.path.split('/')[0])
       return
     }
     player.play(queue, i, { folder: folderOf(current), title: d.work?.title || d.title || d.entry.name, poster: d.poster, backdrop: d.backdrop, coverVideo: d.coverVideo }, { startMs })
@@ -207,6 +207,13 @@
     const where = parentOf(e.path) ?? ''
     const title = searching ? 'Search results' : isLibrary(current) ? libName : isFavorites(current) ? 'Favourites' : folderName(where)
     player.play(queue, i, { folder: searching || isLibrary(current) || isFavorites(current) ? '' : where, title })
+  }
+  // openWork: a work offered on another's page; one that is a single file is pointed out in its folder.
+  function openWork(e: Entry) {
+    const folder = parentOf(e.path) ?? ''
+    if (e.offline) offlineToast(e.path.split('/')[0])
+    else if (e.kind === 'dir') go(itemLoc(e.path))
+    else go(folder.includes('/') ? itemLoc(folder) : folder, e.path)
   }
   function previewPlay(e: Entry) {
     if (e.kind === 'dir' && e.item) openFolder(e)
@@ -303,7 +310,7 @@
   let tagFor = $state<Entry | null>(null)
   let listPage: ReturnType<typeof ListPage> | undefined = $state()
   const patchFolder = (d: FolderData, change: (e: Entry) => Entry): FolderData =>
-    ({ ...d, entry: change(d.entry), tracks: d.tracks.map(change), folders: (d.folders ?? []).map(change) })
+    ({ ...d, entry: change(d.entry), tracks: d.tracks.map(change), folders: (d.folders ?? []).map(change), tree: d.tree?.map(change) })
   // patchEntries: change every shown or remembered copy of some entries.
   function patchEntries(change: (e: Entry) => Entry) {
     entries = entries.map(change)
@@ -826,7 +833,7 @@
           if (typeof data === 'string') invalidateMains(data)
           const hit = isLibrary(current)
             ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
-            : affectsListing(data, current)
+            : affectsListing(data, current) || (!!folderData?.tree && typeof data === 'string' && data.startsWith(folderOf(current) + '/'))
           if (hit) scheduleRefresh()
         } else if (type === 'volume' || type === 'library') {
           pages.clear() // a drive came or went
@@ -915,7 +922,7 @@
         <ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} />
       {:else if isItemPage(current) && folderData}
         <FolderPage data={folderData} {highlight} onPlay={playFolder} onBrowse={() => go(folderOf(current))}
-          onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} />
+          onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} onOpenWork={openWork} />
       {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
           onMark={mark} {toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
