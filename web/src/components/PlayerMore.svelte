@@ -99,12 +99,13 @@
   .on { color: var(--accent); }
   .panel {
     position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 70; width: min(340px, calc(100vw - 24px)); max-height: min(480px, calc(100vh - 150px));
-    overflow-y: auto; padding: 6px 14px 14px; background: #1c1c1e; color: #fff; border: 1px solid rgba(255, 255, 255, 0.14);
+    overflow-y: auto; padding: 6px 14px 14px; transform-origin: 85% 100%; animation: me-open 0.2s var(--ease-out); --accent: #d8b57a; --accent-strong: #ebcf9f; --accent-fg: #1d1609; background: #262624; color: #fff; border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: var(--radius); box-shadow: var(--shadow-lg);
   }
-  h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.65); }
+  h3 { margin: 12px 0 6px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.65); }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pills button { min-height: 34px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 999px; background: transparent; color: inherit; font-size: 13px; }
+  .pills button { min-height: 34px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 999px; background: transparent; color: inherit; font-size: 13px; transition: background-color 0.15s, color 0.15s, scale 0.25s var(--ease-out); }
+  .pills button:active { scale: 0.95; transition-duration: 0.06s; }
   .pills button:hover { background: rgba(255, 255, 255, 0.1); }
   .pills button[aria-pressed='true'] { background: var(--accent); border-color: transparent; color: var(--accent-fg); font-weight: 600; }
   @media (max-width: 767px) { .panel { position: fixed; right: 12px; bottom: 132px; } }

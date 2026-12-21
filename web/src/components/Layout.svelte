@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
+  import { Kept, keptLists } from '../lib/kept'
+  import { coverOf, fly, look, turnPage } from '../lib/motion'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
   import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, HISTORY, PLAYLISTS, isListPage } from '../lib/nav'
   import { actions } from '../lib/actions.svelte'
@@ -39,7 +41,7 @@
   let current = $state('')
   let canBack = $state(false)
   let canForward = $state(false)
-  let entries = $state<Entry[]>([])
+  let entries = $state.raw<Entry[]>([]) // always replaced, never changed in place
   let pathError = $state('')
   let treeOpen = $state(false)
   let previewOpen = $state(false)
@@ -67,6 +69,7 @@
   let browser: { snapshot: () => { scrollTop: number; path: string | null } } | undefined = $state()
   const isBrowseLoc = (loc: string) => !isHome(loc) && !isItemPage(loc) && !isListPage(loc)
   function remember() {
+    if (current && current !== goneAt && !isHome(current) && !isListPage(current)) pages.put(current, listing())
     if (!searching && browser && isBrowseLoc(current)) memo.set(current, browser.snapshot())
   }
   // arrive: restore the view of a folder we were in before, or, coming up out of a subfolder,
@@ -128,14 +131,48 @@
   }
 
   // Folder pages: the open page's data, and a track to point out (from Continue watching).
-  let folderData = $state<FolderData | null>(null)
+  let folderData = $state.raw<FolderData | null>(null)
   let highlight = $state<string | null>(null)
+  // The cover on its way: seen before the page changes, sent off once the new page stands.
+  let main: HTMLElement | undefined = $state()
+  const worksOf = (...locs: string[]) => locs.filter((l) => l && isItemPage(l)).map(folderOf)
+  function seen(...locs: string[]) {
+    for (const path of worksOf(...locs)) {
+      const c = look(coverOf(path))
+      if (c) return { path, c }
+    }
+    return null
+  }
+  async function pageTurned(from: ReturnType<typeof seen>, back: boolean) {
+    await tick()
+    const page = main?.querySelector(':scope > :not(.stage)')
+    turnPage(page, from ? 0 : back ? -14 : 14)
+    if (!from) return
+    // A list first fits its columns and goes back to where it was scrolled: two frames.
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    if (page?.isConnected) fly(from.c, coverOf(from.path))
+  }
+  // The player opens out of the bar's cover, or the page's, and goes back into the bar.
+  let wasOpen = false
+  $effect.pre(() => {
+    const open = player.viewOpen && player.active
+    if (open === wasOpen) return
+    wasOpen = open
+    const bar = () => document.querySelector<HTMLElement>('footer.bar button.th')
+    const art = () => document.querySelector<HTMLElement>('.stage.audio .art:not(.vid)')
+    const from = untrack(() => (open ? look(isItemPage(current) ? coverOf(folderOf(current)) : null) ?? look(bar()) : look(art())))
+    void tick().then(() => fly(from, open ? art() : bar(), true))
+  })
   const folderName = (p: string) => p.slice(p.lastIndexOf('/') + 1) || p
   // An item folder opens its page; one with a single video starts playing at once.
   async function openFolder(e: Entry) {
     if (!(await go(itemLoc(e.path)))) return
+    if (e.item?.mainKind !== 'video') return
+    // Where it was left off may have changed since the page was last here.
+    const at = current
+    if (fromMemory && !(await refresh(true))) return
     const d = folderData
-    if (d && e.item?.mainKind === 'video' && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(0)
+    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(0)
   }
   // The page of a work was opened: have its drive awake and the first seconds read before play is pressed.
   let warmed = ''
@@ -265,14 +302,17 @@
   // Tags: the dialog (from the context menu), and keeping every copy of an entry in step.
   let tagFor = $state<Entry | null>(null)
   let listPage: ReturnType<typeof ListPage> | undefined = $state()
-  // patchEntries: change every shown copy of some entries.
+  const patchFolder = (d: FolderData, change: (e: Entry) => Entry): FolderData =>
+    ({ ...d, entry: change(d.entry), tracks: d.tracks.map(change), folders: (d.folders ?? []).map(change) })
+  // patchEntries: change every shown or remembered copy of some entries.
   function patchEntries(change: (e: Entry) => Entry) {
     entries = entries.map(change)
+    coming.clear()
+    pages.update((l) => ({ ...l, entries: l.entries.map(change), folder: l.folder && patchFolder(l.folder, change) }))
+    keptLists.update((v) => (v && typeof v === 'object' && 'entries' in v ? { ...v, entries: (v.entries as Entry[]).map(change) } : v))
     results = results.map(change)
     if (previewEntry) previewEntry = change(previewEntry)
-    if (folderData) {
-      folderData = { ...folderData, entry: change(folderData.entry), tracks: folderData.tracks.map(change), folders: (folderData.folders ?? []).map(change) }
-    }
+    if (folderData) folderData = patchFolder(folderData, change)
     player.patchAll(change)
     listPage?.patch(change)
   }
@@ -289,6 +329,7 @@
     const folders = list.filter((e) => e.kind === 'dir').map((e) => e.path + '/')
     const before = new Map<string, Entry>()
     refreshSeq++ // an answer already on its way predates this
+    if (kind === 'favorite') pages.drop(FAVORITES)
     patchEntries((e) => {
       const inside = kind === 'watched' && folders.some((f) => e.path.startsWith(f))
       if (!exact.has(e.path) && !inside) return e
@@ -317,7 +358,7 @@
     const set = (n: number | undefined) => patchEntries((e) => (e.path === entry.path ? { ...e, stars: n || undefined } : e))
     refreshSeq++
     set(stars)
-    markQueue = markQueue.then(() => api.setRating(entry.path, stars)).then(() => { if (searching && filters.stars) searchNonce++ }, () => {
+    markQueue = markQueue.then(() => api.setRating(entry.path, stars)).then(() => { if (searching && filters.stars) searchNonce++; scheduleRefresh() }, () => {
       toast = 'Could not save that. Try again.'
       set(before)
     })
@@ -385,7 +426,7 @@
     if (id === null || v === libView) return
     libViews[id] = v
     try { localStorage.setItem(libViewKey(id), v) } catch { /* storage unavailable */ }
-    await navLoad(current)
+    await navLoad(current, true)
   }
   let libsSeq = 0
   async function loadLibs() {
@@ -458,21 +499,64 @@
     libView = l.view
     folderData = l.folder ?? null
   }
+  const listing = (): Listing => ({ entries, lib: currentLib, view: libView, folder: folderData ?? undefined })
   // Only the latest load's result is applied: 'ok', 'fail' or 'stale' (superseded).
   // A folder on an offline drive keeps the previous listing and says so in a toast.
   let loadSeq = 0
-  async function load(path: string): Promise<'ok' | 'fail' | 'stale'> {
+  // A page seen before shows at once and is checked right after (recheck); one whose button is
+  // just being pressed is already on its way (ahead).
+  const pages = new Kept<Listing>()
+  const coming = new Map<string, Promise<Listing>>()
+  let fromMemory = false // the open page is as it was last seen, not checked yet
+  let goneAt = '' // the open page, once it turned out to be no longer there
+  let recheckError = false // the message shown is recheck's
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined
+  function ahead(path: string) {
+    if (path === current || pages.get(path) || coming.has(path) || isHome(path) || isListPage(path)) return
+    const p = fetchListing(path)
+    coming.set(path, p)
+    p.then((l) => { if (l.folder?.poster) new Image().src = l.folder.poster }, () => coming.delete(path))
+    setTimeout(() => { if (coming.get(path) === p) coming.delete(path) }, 3000) // pressed, but not opened
+  }
+  function pressed(e: PointerEvent) {
+    const t = e.target as Element
+    const el = e.button === 0 && t.closest?.<HTMLElement>('[data-go]')
+    if (!el) return
+    const button = t.closest('button')
+    if (button && button !== el && el.contains(button)) return // one with a job of its own
+    if (el.dataset.go) ahead(el.dataset.go)
+  }
+  function recheck(path: string) {
+    clearTimeout(recheckTimer)
+    // After the page has arrived: filling it anew would hold the movement up.
+    recheckTimer = setTimeout(() => { if (path === current) void refresh(true) }, 500)
+  }
+  async function load(path: string, fresh = false): Promise<'ok' | 'fail' | 'stale'> {
     const seq = ++loadSeq
+    clearTimeout(recheckTimer)
+    const kept = fresh ? undefined : pages.get(path)
+    if (kept) {
+      apply(kept)
+      pathError = goneAt = ''
+      fromMemory = true
+      recheck(path)
+      return 'ok'
+    }
     try {
-      const l = await fetchListing(path)
+      const early = fresh ? undefined : coming.get(path)
+      const l = await (early ?? fetchListing(path))
+      coming.delete(path)
       if (seq !== loadSeq) return 'stale'
       apply(l)
-      pathError = ''
+      pathError = goneAt = ''
+      fromMemory = false
+      if (early) recheck(path)
       return 'ok'
     } catch (e) {
       if (seq !== loadSeq) return 'stale'
       if (isOffline(e)) offlineToast(e.volume || path.split('/')[0])
-      else pathError = (e as Error).message
+      else { pathError = (e as Error).message; recheckError = false }
+      if (current) recheck(current) // the page we stay on may have been waiting for its own
       return 'fail'
     }
   }
@@ -487,25 +571,41 @@
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(refresh, 300)
   }
-  async function refresh() {
+  // told: the user just came here and what they see is from memory, so a failure is said.
+  async function refresh(told = false): Promise<boolean> {
     const path = current
-    if (!path || isHome(path) || isListPage(path)) return
-    if (navLoads > 0) { scheduleRefresh(); return } // the navigation may fail and leave this folder
+    if (!path || isHome(path) || isListPage(path)) return false
+    if (navLoads > 0) { scheduleRefresh(); return false } // the navigation may fail and leave this folder
     const nav0 = loadSeq
     const seq = ++refreshSeq
     try {
       const l = await fetchListing(path)
-      if (seq !== refreshSeq || nav0 !== loadSeq || navLoads > 0 || path !== current) return
-      apply(l)
+      if (seq !== refreshSeq || nav0 !== loadSeq || navLoads > 0 || path !== current) return false
+      fromMemory = false
+      goneAt = ''
+      if (recheckError) { pathError = ''; recheckError = false }
+      // The same again (nearly always): nothing to draw anew.
+      if (JSON.stringify(l) !== JSON.stringify(listing())) apply(l)
       // The details panel shows its own copy of an entry.
       const shownPath = previewEntry?.path
       const fresh = shownPath ? [...l.entries, ...(l.folder?.tracks ?? []), ...(l.folder?.folders ?? [])].find((e) => e.path === shownPath) : undefined
       if (fresh) previewEntry = fresh
-    } catch { /* keep the current listing */ }
+      return true
+    } catch (e) { // otherwise keep the current listing
+      if (!told || path !== current || nav0 !== loadSeq) return false
+      pages.drop(path)
+      if (isOffline(e)) offlineToast(e.volume || path.split('/')[0])
+      else if (e instanceof ApiError) {
+        pathError = e.message
+        recheckError = true
+        if (e.status === 404) { goneAt = path; apply({ entries: [], lib: currentLib, view: libView }) }
+      }
+      return false
+    }
   }
-  async function navLoad(path: string) {
+  async function navLoad(path: string, fresh = false) {
     navLoads++
-    try { return await load(path) } finally { navLoads-- }
+    try { return await load(path, fresh) } finally { navLoads-- }
   }
   // Navigation commits to history, hash and tree only after a successful load. It reports whether
   // the location is now `path`; hl is a track for the folder page to point out.
@@ -525,12 +625,14 @@
     const prev = current
     const edits = searchEdits
     remember()
+    const from = seen(path, prev)
     if ((await navLoad(path)) !== 'ok') return false
     settlePop()
     nav.go(path)
     highlight = hl
     commit(replace ? 'replace' : 'push', edits)
     arrive(prev)
+    void pageTurned(from, false)
     return true
   }
   async function move(target: string | null, apply: () => void) {
@@ -538,12 +640,14 @@
     const prev = current
     const edits = searchEdits
     remember()
+    const from = seen(target, prev)
     if ((await navLoad(target)) !== 'ok') return
     settlePop()
     apply()
     highlight = null
     commit('push', edits)
     arrive(prev)
+    void pageTurned(from, true) // only used to go up
   }
   // Every app location is its own browser history entry, so the mouse's back/forward buttons,
   // the browser's buttons and a phone's back gesture all step through folders, not out of the app.
@@ -633,6 +737,7 @@
     const edits = searchEdits
     remember()
     pendingPop = s
+    const from = seen(s.loc, prev)
     const r = await navLoad(s.loc)
     if (r === 'stale') return
     if (pendingPop === s) pendingPop = null
@@ -641,6 +746,7 @@
     highlight = null
     commit('none', edits)
     arrive(prev)
+    void pageTurned(from, delta < 0)
   }
   // From a library: go to the entry's real folder and select it there.
   async function openLocation(e: Entry) {
@@ -682,6 +788,7 @@
   onMount(() => player.startNative())
   onMount(() => () => { if (player.fullscreen) player.exitFullscreen() }) // signed out: the login page is not a full screen
   onMount(() => watchActivity(api.active))
+  onMount(() => () => { clearTimeout(recheckTimer); keptLists.clear() })
   onMount(() => {
     let closeEvents = () => {}
     let alive = true
@@ -714,6 +821,7 @@
       navReady = true
       if (!alive) return
       closeEvents = api.events((type, data) => {
+        if (type === 'dir' || type === 'volume' || type === 'library') coming.clear()
         if (type === 'dir') {
           if (typeof data === 'string') invalidateMains(data)
           const hit = isLibrary(current)
@@ -721,6 +829,7 @@
             : affectsListing(data, current)
           if (hit) scheduleRefresh()
         } else if (type === 'volume' || type === 'library') {
+          pages.clear() // a drive came or went
           scheduleLibs()
           const vol = type === 'volume' && data && typeof data.root === 'string' ? data : null
           // A library, or a folder on the volume that changed (its root, or under its label).
@@ -751,6 +860,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="app" class:inapp={!!native && !player.fullscreen} class:fs={player.fullscreen} class:hidectl={player.controlsHidden}
+  onpointerdowncapture={pressed}
   onpointermove={(e) => { if (player.fullscreen && e.pointerType === 'mouse') player.poke() }}>
   <Toolbar path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} {canBack} {canForward} canUp={parentOf(current) !== null}
     onBack={back} onForward={forward} onUp={up} onGo={(p) => go(p)} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
@@ -787,7 +897,7 @@
     <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
-    <main>
+    <main bind:this={main}>
       {#if searching}
         <div class="col">
           <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {truncated} loading={searchLoading} error={searchErr}
@@ -815,7 +925,7 @@
       {/if}
       {#if player.active}<PlayerStage visible={player.viewOpen} onMark={mark} />{/if}
     </main>
-    <aside class="preview" class:open={previewOpen} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+    <aside class="preview" class:open={previewOpen} class:spare={!searching && !player.viewOpen && (isHome(current) || isListPage(current) || isItemPage(current))} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
       {#if player.viewOpen}
         <Playlist />
       {:else}
@@ -855,23 +965,30 @@
   /* Clipped so the off-screen side panels on phones never widen or lengthen the page. */
   /* clip (not just hidden) so scrollIntoView inside a closed panel can't slide the page sideways either. */
   .body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; overflow: clip; }
-  .tree { width: var(--tree-w); flex: none; overflow: auto; background: var(--surface); padding: 10px 6px; }
-  .mainnav { padding: 0 2px 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .tree { width: var(--tree-w); flex: none; overflow: auto; padding: 6px 6px 16px 10px; }
+  .mainnav { padding: 0 0 18px; display: grid; gap: 1px; }
   .navbtn {
     width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left;
-    background: transparent; border: 0; border-radius: var(--radius-sm); font-weight: 600; color: var(--muted);
+    background: transparent; border: 0; border-radius: var(--radius-sm); font-weight: 500; color: var(--muted);
   }
-  .navbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+  .navbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .navbtn[aria-current='page'] svg { color: var(--accent); }
   .navbtn:hover { background: var(--hover); color: var(--text); }
   .navbtn[aria-current='page'] { background: var(--selected); color: var(--text); }
-  .section { padding: 6px 10px 4px; font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
-  .split { width: 5px; flex: none; cursor: col-resize; background: var(--border); background-clip: content-box; border: 2px solid transparent; border-width: 0 2px; }
+  .section { padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .split { width: 7px; flex: none; cursor: col-resize; background: transparent; background-clip: content-box; border: 2px solid transparent; border-width: 40px 2px; border-radius: 8px; }
   .split:hover, .split:focus-visible { background-color: var(--accent); }
-  main { flex: 1; min-width: 0; overflow: hidden; background: var(--surface-2); position: relative; }
+  main { flex: 1; min-width: 0; overflow: hidden; background: var(--surface-2); position: relative; border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--border); }
+  /* The hairline lies over whatever fills the panel. */
+  main::after { content: ''; position: absolute; inset: 0; z-index: 31; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
+  .app.fs main { border-radius: 0; box-shadow: none; }
+  .app.fs main::after { display: none; }
   .col { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .grow { flex: 1; min-height: 0; }
   /* The right panel keeps its width whatever is (or is not) selected, so the layout never jumps. */
-  .preview { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--surface); overflow: hidden; }
+  .preview { width: 300px; flex: none; overflow: hidden; }
+  /* Pages where nothing can be selected use the whole width. */
+  @media (min-width: 768px) { .preview.spare { width: 12px; visibility: hidden; } }
   .preview { user-select: text; -webkit-user-select: text; }
   .app.fs { position: fixed; inset: 0; z-index: 50; }
   /* Fullscreen: the bar floats over the bottom of the video on a dark fade and hides when idle. */
@@ -893,17 +1010,22 @@
   }
   @media (max-width: 767px) {
     .split { display: none; }
+    main { border-radius: 0; box-shadow: none; background: var(--bg); }
+    main::after { display: none; }
+    .tree, .preview { background: var(--surface); }
+    .tree { padding: 14px 10px 24px; }
+    .navbtn { padding: 11px 12px; font-size: 15px; }
     .tree, .preview {
       position: absolute; top: 0; bottom: 0; z-index: 40; transform: translateX(-100%);
-      transition: transform 0.18s var(--ease), visibility 0s 0.18s; border-right: 1px solid var(--border); width: min(300px, 85vw);
+      transition: transform 0.2s var(--ease), visibility 0s 0.2s; border-right: 1px solid var(--border); width: min(300px, 85vw);
       box-shadow: var(--shadow-lg); visibility: hidden;
     }
-    .tree.open, .preview.open { visibility: visible; transition: transform 0.18s var(--ease); }
+    .tree.open, .preview.open { visibility: visible; transition: transform 0.32s var(--ease-out); }
     /* With the idle player bar hidden, keep the last row clear of the phone's home indicator. */
     .app:has(> :global(footer.bar.idle)) { padding-bottom: var(--safe-bottom); }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
     .tree.open, .preview.open { transform: none; }
     .app.fs:not(.hidectl) :global(.stage .cc) { bottom: 168px; }
-    .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.45); }
+    .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.6); animation: me-fade 0.25s var(--ease); }
   }
 </style>

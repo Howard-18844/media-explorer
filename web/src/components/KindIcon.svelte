@@ -19,8 +19,5 @@
 
 <style>
   .ki { fill: none; stroke: currentColor; stroke-width: 1; stroke-linejoin: round; stroke-linecap: round; flex: none; color: var(--muted); }
-  .ki.dir { color: #d9a400; fill: rgba(217, 164, 0, 0.25); }
-  .ki.image { color: #2e8b57; }
-  .ki.video { color: #8a5cd0; }
-  .ki.audio { color: #d0507a; }
+  .ki.dir { fill: var(--hover); }
 </style>

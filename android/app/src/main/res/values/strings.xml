@@ -19,7 +19,6 @@
     <string name="download_allow">Allow storage access, then tap download again.</string>
     <string name="mx_failed">MX Player could not play this file.</string>
     <string name="close">Close</string>
-    <string name="back_arrow">\u2190</string>
     <string name="fit">Fit</string>
     <string name="fit_whole">Whole picture</string>
     <string name="fit_crop">Crop</string>

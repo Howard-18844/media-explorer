@@ -5,6 +5,8 @@
   import { player } from '../lib/player.svelte'
   import { playable } from '../lib/playlist'
   import { fmtTime } from '../lib/time'
+  import { untrack } from 'svelte'
+  import { keptLists } from '../lib/kept'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
 
@@ -17,16 +19,21 @@
   } = $props()
 
   let lists = $state<PlaylistInfo[]>([])
-  let entries = $state<Entry[]>([])
+  let entries = $state.raw<Entry[]>([])
   let title = $state('')
   let gone = $state(0) // files of the playlist that can't be found right now
   let ready = $state(false)
   let error = $state('')
   let newName = $state('')
   const id = $derived(playlistId(loc))
+  type Shown = { lists: PlaylistInfo[]; entries: Entry[]; title: string; gone: number }
+  let shownAt = $state('') // the location the lists above belong to
+  $effect(() => { if (shownAt) keptLists.put(shownAt, { lists, entries, title, gone } satisfies Shown) })
   let seq = 0
+  let during: ((e: Entry) => Entry)[] = [] // changes made while a list is on its way
   async function load(at: string) {
     const s = ++seq
+    during = []
     const pl = playlistId(at)
     try {
       if (at === PLAYLISTS) {
@@ -35,11 +42,11 @@
       } else {
         const r = pl !== null ? await api.playlist(pl) : { name: 'History', count: 0, ...(await api.history()) }
         if (s !== seq) return
-        entries = r.entries
+        entries = during.reduce((l, change) => l.map(change), r.entries)
         title = r.name
         gone = Math.max(0, r.count - r.entries.length)
       }
-      if (s === seq) error = ''
+      if (s === seq) { error = ''; shownAt = at }
     } catch (e) {
       if (s === seq) error = (e as Error).message || 'Could not load this list.'
     }
@@ -47,16 +54,25 @@
   }
   $effect(() => {
     const at = loc
-    ready = false
-    entries = []
-    title = ''
-    error = ''
+    const k = keptLists.get(at) as Shown | undefined
+    untrack(() => {
+      shownAt = ''
+      ready = !!k
+      lists = k?.lists ?? []
+      entries = k?.entries ?? []
+      title = k?.title ?? ''
+      gone = k?.gone ?? 0
+      error = ''
+    })
     void load(at)
   })
 
   // For Layout: a file was added somewhere, or an entry changed.
   export function reload() { void queue.then(() => load(loc)) }
-  export function patch(change: (e: Entry) => Entry) { entries = entries.map(change) }
+  export function patch(change: (e: Entry) => Entry) {
+    during.push(change)
+    entries = entries.map(change)
+  }
 
   const tracks = $derived(playable(entries))
   const total = $derived(entries.reduce((n, e) => n + (e.durationMs ?? 0), 0))
@@ -75,10 +91,13 @@
     if (id === null) return
     const to = id
     entries = next
-    queue = queue.then(() => api.setPlaylist(to, change)).catch(() => {
-      onToast('Could not save that. Try again.')
-      if (id === to) void load(playlistLoc(to))
-    })
+    const s = ++seq // a list still on its way predates this
+    queue = queue.then(() => api.setPlaylist(to, change)).then(
+      () => { if (s === seq) void load(playlistLoc(to)) },
+      () => {
+        onToast('Could not save that. Try again.')
+        if (id === to) void load(playlistLoc(to))
+      })
   }
   function move(i: number, by: number) {
     const next = [...entries]
@@ -174,7 +193,7 @@
 
 <style>
   .page { height: 100%; overflow: hidden auto; padding: 28px clamp(16px, 4vw, 40px) 40px; }
-  h1 { margin: 0 0 8px; font: 700 28px/1.15 var(--font-display); letter-spacing: -0.02em; word-break: break-word; }
+  h1 { margin: 0 0 8px; font: 600 28px/1.2 var(--font-display); letter-spacing: -0.022em; word-break: break-word; }
   .sub { margin: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   form, .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; max-width: 480px; }
   form .field { flex: 1; min-width: 160px; }

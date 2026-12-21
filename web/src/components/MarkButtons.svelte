@@ -27,6 +27,8 @@
 </div>
 
 <style>
+  .m svg { transition: scale 0.35s var(--ease-out), fill 0.2s; }
+  .m:active svg { scale: 0.7; transition-duration: 0.06s; }
   .marks { display: flex; flex-wrap: wrap; gap: 8px; }
   .m {
     display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px; font-weight: 600;

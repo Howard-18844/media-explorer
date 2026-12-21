@@ -16,10 +16,12 @@
 </div>
 
 <style>
+  svg { transition: scale 0.35s var(--ease-out), fill 0.2s; }
+  button:active svg { scale: 0.7; transition-duration: 0.06s; }
   .stars { display: inline-flex; align-items: center; }
   button { width: 32px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--faint); }
   button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
-  button.on { color: #f5b942; }
+  button.on { color: var(--accent); }
   button.on svg { fill: currentColor; }
-  button:hover { color: #f5b942; }
+  button:hover { color: var(--accent-strong); }
 </style>

@@ -147,7 +147,7 @@
       <dt>Path</dt><dd class="path">{entry.path}</dd>
     </dl>
     {#if offline}<p class="warn" role="status">{offlineMessage(entry.location || entry.path.split('/')[0])}</p>{/if}
-    {#if entry.broken}<p class="warn" role="alert">⚠ {entry.broken}</p>{/if}
+    {#if entry.broken}<p class="warn" role="alert">{entry.broken}</p>{/if}
     <h3>Tags</h3>
     <TagEditor path={entry.path} tags={entry.tags ?? []} disabled={offline} onChanged={(t) => onTagsChanged(entry!.path, t)} />
     {#if isItem && mains.length}
@@ -176,9 +176,10 @@
   .own { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
   .pane { width: 100%; min-width: 0; padding: 16px; overflow: auto; height: 100%; user-select: text; -webkit-user-select: text; }
   .visual { display: grid; gap: 10px; margin-bottom: 14px; }
-  .art { position: relative; width: 100%; aspect-ratio: 1; max-height: 268px; border-radius: var(--radius); overflow: hidden; background: var(--surface-3); display: grid; place-items: center; }
+  .art { position: relative; width: 100%; min-height: 120px; max-height: 320px; border-radius: var(--radius); overflow: hidden; background: var(--surface-3); display: grid; place-items: center; box-shadow: var(--shadow); }
   .art.wide { aspect-ratio: 16 / 9; }
   .art :global(img) { object-fit: contain; }
+  .art:not(.wide) :global(img) { height: auto; max-height: 320px; }
   .play {
     position: absolute; width: 52px; height: 52px; border-radius: 50%; border: 0; display: grid; place-items: center;
     background: rgba(0, 0, 0, 0.55); color: #fff; backdrop-filter: blur(6px); opacity: 0; transition: opacity 0.15s, transform 0.15s;
@@ -187,13 +188,13 @@
   .play:hover { transform: scale(1.06); }
   .play svg { width: 20px; height: 20px; fill: currentColor; margin-left: 2px; }
   .wide-btn { justify-content: center; }
-  .title { margin: 0 0 10px; font: 700 16px/1.3 var(--font-display); word-break: break-word; }
+  .title { margin: 0 0 10px; font: 600 17px/1.35 var(--font-display); letter-spacing: -0.01em; word-break: break-word; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
   dt { color: var(--muted); white-space: nowrap; }
   dd { margin: 0; word-break: break-word; }
   .path { color: var(--muted); font-size: 12px; }
   .warn { color: var(--danger); font-size: 13px; margin: 12px 0 0; }
-  h3 { font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; margin: 20px 0 8px; }
+  h3 { font-size: 13px; font-weight: 500; color: var(--faint); margin: 22px 0 8px; }
   .mains { list-style: none; margin: 0; padding: 0; font-size: 13px; display: grid; gap: 4px; }
   .mains li { display: flex; gap: 8px; justify-content: space-between; }
   .mname { word-break: break-word; }

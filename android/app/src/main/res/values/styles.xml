@@ -1,11 +1,24 @@
 <resources>
+    <!-- The same graphite and champagne as the page: web/src/app.css. -->
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/surface</item>
-        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
     </style>
-    <color name="bg">#0e0f13</color>
-    <color name="surface">#15171c</color>
-    <color name="accent">#7c8cff</color>
+    <style name="AppDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+    </style>
+    <color name="bg">#111110</color>
+    <color name="raised">#262624</color>
+    <color name="text">#f2f0eb</color>
+    <color name="muted">#aba79f</color>
+    <color name="accent">#d8b57a</color>
+    <color name="accent_fg">#1d1609</color>
 </resources>

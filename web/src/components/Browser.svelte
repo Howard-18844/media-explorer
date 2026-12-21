@@ -13,6 +13,7 @@
   import { isLibrary } from '../lib/nav'
   import { actions, canQueue } from '../lib/actions.svelte'
   import { SORT_LABELS, sortEntries, type SortBy } from '../lib/sort'
+  import { splitCode } from '../lib/code'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
   import ContextMenu from './ContextMenu.svelte'
@@ -79,6 +80,9 @@
     })
   })
   const sorted = $derived(sortEntries(entries, sortBy, order, !inLibrary))
+
+  // Works show their code on a line of its own under the title.
+  const coded = $derived(sorted.some((e) => splitCode(e.label ?? e.name).code))
 
   // Selection is held as indices into `sorted` (what the lib operates on) and
   // re-mapped by entry path whenever the sorted list changes (re-sort or reload),
@@ -260,7 +264,7 @@
   </div>
   {#if entries.length === 0}<p class="empty">{emptyText}</p>{/if}
   {#if view === 'grid'}
-    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {tileSize} label="Files" onOpen={open}
+    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {tileSize} labelH={coded ? 60 : 44} label="Files" onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
       {#snippet tile(e: Entry, size: number)}
         <Tile entry={e} {size} {inLibrary} hovering={hoverId === e.id} hoverSound={settings.hoverSound}
@@ -282,14 +286,14 @@
 
 <style>
   .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); background: var(--surface); }
-  .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); }
+  .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 12px 14px 16px; }
   .sortbar { flex-wrap: wrap; }
-  .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .toggle:hover { background: var(--hover); }
-  .toggle[aria-pressed='true'] { background: var(--selected); color: var(--text); border-color: transparent; }
+  .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
   .count { flex: 1; color: var(--muted); font-size: 12px; font-weight: 600; }
-  .sortby { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .sortby { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
   .sortby select { height: 30px; font-size: 13px; font-weight: 500; }
   @media (max-width: 479px) { .sortby span { display: none; } }
   .empty { position: absolute; top: 120px; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; }

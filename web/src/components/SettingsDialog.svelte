@@ -106,14 +106,14 @@
           <div class="item">
             <label class="txt" for="s-delay"><span class="name">Wait before playing</span><span class="hint">How long the pointer rests first.</span></label>
             <div class="ctl">
-              <input type="range" min="0" max="2000" step="50" aria-label="Wait before playing" value={settings.hoverDelayMs} oninput={(e) => setDelay(e.currentTarget.value)} />
+              <input type="range" min="0" max="2000" step="50" aria-label="Wait before playing" style="--pct:{settings.hoverDelayMs / 20}%" value={settings.hoverDelayMs} oninput={(e) => setDelay(e.currentTarget.value)} />
               <span class="unit"><input id="s-delay" class="num" type="number" min="0" max="2000" step="50" value={settings.hoverDelayMs} onchange={(e) => setDelay(e.currentTarget.value)} /> ms</span>
             </div>
           </div>
           <div class="item">
             <label class="txt" for="s-vol"><span class="name">Preview volume</span></label>
             <div class="ctl">
-              <input id="s-vol" type="range" min="0" max="1" step="0.05" value={settings.hoverVolume} oninput={(e) => setVolume(e.currentTarget.value)} />
+              <input id="s-vol" type="range" style="--pct:{settings.hoverVolume * 100}%" min="0" max="1" step="0.05" value={settings.hoverVolume} oninput={(e) => setVolume(e.currentTarget.value)} />
               <span class="unit">{Math.round(settings.hoverVolume * 100)}%</span>
             </div>
           </div>
@@ -179,7 +179,7 @@
   .win { display: grid; grid-template-columns: 200px 1fr; height: 100%; }
 
   .side { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 20px 12px; background: var(--surface-2); border-right: 1px solid var(--border); }
-  h2 { margin: 0 10px; font: 700 18px/1.2 var(--font-display); }
+  h2 { margin: 0 10px; font: 600 18px/1.2 var(--font-display); }
   .tabs { display: flex; flex-direction: column; gap: 2px; }
   [role='tab'] { text-align: left; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 14px; font-weight: 600; }
   [role='tab']:hover { background: var(--hover); color: var(--text); }
@@ -188,7 +188,7 @@
 
   .pane { overflow: auto; padding: 22px 28px 28px; user-select: text; }
   header { margin-bottom: 18px; }
-  h3 { margin: 0; font: 700 20px/1.25 var(--font-display); }
+  h3 { margin: 0; font: 600 20px/1.25 var(--font-display); }
   header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 60ch; }
   .group { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 18px; }
   h4 { margin: 0; padding: 12px 16px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -211,11 +211,11 @@
 
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
   .stats div { display: grid; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); }
-  .stats b { font: 700 24px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .stats b { font: 600 24px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
   .stats span { color: var(--muted); font-size: 13px; }
   .ok { color: var(--ok); font-weight: 600; font-size: 13px; }
   .bad { color: var(--danger); font-weight: 600; font-size: 13px; }
-  .btn { flex: none; padding: 6px 14px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-weight: 600; }
+  .btn { flex: none; padding: 6px 14px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: 999px; font-weight: 500; }
   .btn:hover { background: var(--hover); }
   .btn.danger { color: var(--danger); }
 

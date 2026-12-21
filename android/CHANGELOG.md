@@ -2,6 +2,12 @@
 
 The newest is at the top. `scripts/release-app.ps1` uses a version's section as its release notes.
 
+## 1.2.0
+
+- A new look: graphite and champagne gold, a new icon, and a player with clearer buttons and a lighter bar over the picture.
+- Held upright, the player shows the file name above its buttons.
+- The player opens, closes and shows its buttons with short, soft movements. "Remove animations" in Android settings is followed.
+
 ## 1.1.1
 
 - Videos no longer play with sound but a black or wrong picture. What this phone's decoder can't fully handle, such as 10-bit video, is now converted by the server.

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
+  import { itemLoc } from '../lib/nav'
+  import { splitCode } from '../lib/code'
   import { tr } from '../lib/translate.svelte'
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
@@ -80,13 +83,14 @@
     clearTimeout(pressTimer)
     onLeave(entry.id)
   })
+  const name = $derived(splitCode(tr(entry.label ?? entry.name)))
 </script>
 
-<div class="tile" class:offline={badges.offline} role="presentation" onpointerenter={enter} onpointerleave={leave} onpointermove={move}
+<div class="tile" data-go={entry.kind !== 'dir' || entry.offline ? undefined : isItem ? itemLoc(entry.path) : entry.path} class:offline={badges.offline} role="presentation" onpointerenter={enter} onpointerleave={leave} onpointermove={move}
   onpointerdown={down} onpointerup={up} onpointercancel={up} oncontextmenu={ctx}>
-  <div class="thumb" style="height:{size}px" bind:this={frame}>
+  <div class="thumb" data-cover={entry.kind === 'dir' ? entry.path : undefined} style="height:{size}px" bind:this={frame}>
     {#if entry.kind !== 'dir' && entry.broken}
-      <div class="broken" title={entry.broken}><span aria-hidden="true">⚠</span></div>
+      <div class="broken" title={entry.broken}><Icon name="warn" size={30} /></div>
     {:else if isItem}
       {#if entry.item!.tile}
         <ThumbImg url={entry.item!.tile + '&v=' + v} kind={itemKind} {iconSize} />
@@ -129,28 +133,34 @@
       </div>
     {/if}
     <button class="more" aria-label="More for {entry.name}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
-      ondblclick={(e) => e.stopPropagation()} onclick={more}>⋮</button>
+      ondblclick={(e) => e.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
     {#if showProg}<div class="prog" aria-hidden="true"><span style="width:{fraction(prog) * 100}%"></span></div>{/if}
     {#if isItem || badges.location || badges.offline}
       <div class="badges">
         {#if isItem}<span class="badge" aria-hidden="true"><KindIcon kind="dir" size={16} /></span>{/if}
         {#if badges.location}<span class="badge text loc">{badges.location}</span>{/if}
-        {#if badges.offline}<span class="badge text off">💾 offline</span>{/if}
+        {#if badges.offline}<span class="badge text off"><Icon name="drive" size={12} />Offline</span>{/if}
       </div>
     {/if}
   </div>
-  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{tr(entry.label ?? entry.name)}</div>
+  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{name.title}</div>
+  {#if name.code}<div class="code">{name.code}</div>{/if}
 </div>
 
 <style>
   .tile { height: 100%; display: flex; flex-direction: column; -webkit-touch-callout: none; }
-  .thumb { flex: none; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; width: 100%; border-radius: var(--radius-sm); }
+  .thumb { flex: none; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; width: 100%; border-radius: var(--radius); }
+  /* A hairline keeps the edge of a dark cover visible. */
+  .thumb::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--edge); pointer-events: none; }
+  .code { padding: 0 2px; margin-top: 2px; color: var(--faint); font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
   .mosaic { width: 100%; height: 100%; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 2px; background: var(--border); }
   .mosaic.one { grid-template: 1fr / 1fr; }
   .mcell { overflow: hidden; min-width: 0; min-height: 0; background: var(--surface); display: grid; }
   .broken { display: grid; place-items: center; width: 100%; height: 100%; font-size: 32px; color: var(--danger); }
   .tile.offline { opacity: 0.45; }
-  .thumb { background: var(--surface-3); transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease); }
+  .thumb { background: var(--surface-3); transition: box-shadow 0.2s var(--ease); }
+  .thumb :global(> img) { transition: transform 0.45s var(--ease), opacity 0.25s; }
+  @media (hover: hover) { .tile:hover .thumb :global(> img) { transform: scale(1.035); } }
   .tile:hover .thumb { box-shadow: var(--shadow); }
   .tags { position: absolute; top: 5px; left: 5px; right: 5px; display: flex; gap: 4px; pointer-events: none; }
   .tag { min-width: 0; max-width: 100%; padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; backdrop-filter: blur(4px); }
@@ -158,22 +168,23 @@
   .tags + .marks { top: 28px; }
   .mk { display: grid; place-items: center; height: 22px; min-width: 22px; border-radius: 999px; background: rgba(0, 0, 0, 0.7); color: #fff; }
   .mk svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .mk.fav { color: #ff6b81; }
+  .mk.fav { color: #ebcf9f; }
   .mk.fav svg { fill: currentColor; }
-  .mk.seen { background: #1f9d63; }
-  .mk.part { padding: 0 8px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .mk.seen { background: rgba(0, 0, 0, 0.7); color: #a9dab4; }
+  .mk.part { padding: 0 8px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .more { display: none; position: absolute; right: 2px; bottom: 6px; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 18px; line-height: 1; }
   @media (pointer: coarse) {
     .more { display: grid; place-items: center; }
   }
-  .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.25); pointer-events: none; }
-  .prog span { display: block; height: 100%; background: var(--accent); }
+  .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(0, 0, 0, 0.55); pointer-events: none; z-index: 1; }
+  .prog span { display: block; height: 100%; background: #e2bf83; }
   .badges { position: absolute; left: 5px; bottom: 8px; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: none; }
   @media (pointer: coarse) { .badges { right: 40px; } }
-  .badge { display: grid; flex: none; background: rgba(0, 0, 0, 0.6); border-radius: 6px; padding: 2px; color: #fff; }
-  .badge.text { flex: 0 1 auto; min-width: 0; padding: 1px 5px; color: #fff; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { display: grid; flex: none; background: rgba(0, 0, 0, 0.6); border-radius: 6px; padding: 3px; color: #fff; }
+  .badge :global(.ki) { color: #fff; }
+  .badge.text { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; padding: 2px 7px; color: #fff; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .label {
-    padding: 6px 4px 0; font-size: 12.5px; font-weight: 500; line-height: 16px; text-align: center; word-break: break-word;
+    padding: 0 2px; margin-top: 8px; font-size: 13px; font-weight: 500; line-height: 17px; word-break: break-word;
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
 </style>

@@ -171,7 +171,7 @@
   dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(2px); }
   .body { height: 100%; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
   .head { display: flex; align-items: center; justify-content: space-between; }
-  h2 { margin: 0; font: 700 18px/1.2 var(--font-display); }
+  h2 { margin: 0; font: 600 18px/1.2 var(--font-display); }
   p { margin: 0; }
   .name { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   form { display: flex; gap: 8px; }
@@ -194,7 +194,7 @@
   .bycover .note { padding: 0; }
   .bycover .btn { flex: none; }
   .guesses { padding-bottom: 14px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
-  .same { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 700; }
+  .same { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; }
   @media (max-width: 519px) {
     .body { padding: 14px; }
     ul { grid-template-columns: 1fr; }

@@ -40,6 +40,8 @@
   onpointerleave={release} onpointercancel={release}
   onfocusin={() => (player.focusHold = true)}
   onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { player.focusHold = false; player.poke() } }}>
+  <!-- The cover lights the bar, like a lamp behind it. -->
+  {#if thumb}<div class="amb" aria-hidden="true"><ThumbImg url={thumb} quiet fade /></div>{/if}
   <div class="now">
     {#if idle}
       <span class="th empty"><KindIcon kind="audio" size={20} /></span>
@@ -130,26 +132,35 @@
   .bar {
     /* The right group takes the width it needs (auto), so it can never slide under the middle controls. */
     flex: none; height: var(--bar-h); display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 2fr) auto;
-    align-items: center; gap: 16px; padding: 0 16px; background: var(--surface); border-top: 1px solid var(--border);
+    align-items: center; gap: 16px; padding: 0 16px; position: relative; z-index: 32;
     padding-left: max(16px, var(--safe-left)); padding-right: max(16px, var(--safe-right));
     padding-bottom: var(--safe-bottom); box-sizing: content-box;
   }
+  .amb {
+    position: absolute; inset: 0; z-index: -1; overflow: hidden; opacity: 0.38; pointer-events: none;
+    -webkit-mask-image: linear-gradient(90deg, #000, rgba(0, 0, 0, 0.35) 45%, transparent 85%); mask-image: linear-gradient(90deg, #000, rgba(0, 0, 0, 0.35) 45%, transparent 85%);
+  }
+  .amb :global(img) { filter: blur(40px) saturate(1.5); transform: scale(1.3); }
+  :global(.app.fs) .amb { display: none; }
   .now { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .th { flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--surface-3); display: grid; place-items: center; color: var(--muted); }
+  .th { flex: none; width: 54px; height: 54px; padding: 0; border: 0; border-radius: 9px; box-shadow: var(--shadow-sm); overflow: hidden; background: var(--surface-3); display: grid; place-items: center; color: var(--muted); }
   .th :global(img) { object-fit: cover; }
   button.th:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
   .txt { display: grid; min-width: 0; }
-  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { font-weight: 600; letter-spacing: -0.005em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name.muted { color: var(--muted); }
   .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mid { display: grid; gap: 2px; justify-items: center; min-width: 0; }
   .buttons { display: flex; align-items: center; gap: 6px; }
   .iconbtn :global(.fill) { fill: currentColor; }
   .play {
-    width: 38px; height: 38px; border-radius: 50%; border: 0; display: grid; place-items: center;
+    width: 42px; height: 42px; border-radius: 50%; border: 0; display: grid; place-items: center;
     background: var(--text); color: var(--bg);
   }
-  .play:hover:not(:disabled) { transform: scale(1.06); }
+  .play { transition: transform 0.2s var(--ease-out); }
+  .play svg { animation: me-pop 0.18s var(--ease-out); }
+  .play:hover:not(:disabled) { transform: scale(1.05); }
+  .play:active:not(:disabled) { transform: scale(0.96); }
   .play svg { width: 16px; height: 16px; fill: currentColor; }
   .seek { width: 100%; display: flex; align-items: center; gap: 10px; }
   .t { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 44px; }
@@ -158,24 +169,16 @@
   .right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
   .vol { width: 90px; }
   .badge {
-    flex: none; margin-right: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
-    color: var(--muted); background: var(--surface-3); border: 1px solid var(--border);
+    flex: none; margin-right: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap;
+    color: var(--muted); background: var(--hover);
   }
-  .badge.busy { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .badge.busy { color: var(--accent); }
   .bgplay.on { color: var(--accent); }
   .right :global(.subs) { max-width: 120px; }
-  input[type='range'] {
-    -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer;
-  }
-  input[type='range']::-webkit-slider-runnable-track {
-    height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--pct, 0%), var(--border-strong) var(--pct, 0%));
-  }
-  input[type='range']::-moz-range-track { height: 4px; border-radius: 4px; background: var(--border-strong); }
-  input[type='range']::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--accent); }
-  input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--text); border: 0; opacity: 0; transition: opacity 0.12s; }
-  input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--text); border: 0; }
-  input[type='range']:hover::-webkit-slider-thumb, input[type='range']:focus-visible::-webkit-slider-thumb { opacity: 1; }
-  input[type='range']:disabled { cursor: default; opacity: 0.5; }
+  .bar { transition: opacity 0.25s var(--ease); }
+  .seek input::-webkit-slider-thumb { opacity: 0; transition: opacity 0.12s; }
+  .seek input:hover::-webkit-slider-thumb, .seek input:focus-visible::-webkit-slider-thumb { opacity: 1; }
+  @media (pointer: coarse) { .seek input::-webkit-slider-thumb { opacity: 1; } }
   /* Landscape phones and small windows: drop the extras so the controls keep their room. */
   @media (max-width: 1100px) {
     .vol, .badge { display: none; }
@@ -186,6 +189,8 @@
   @media (max-width: 767px) {
     /* Small screens need the room for the files; the bar appears once something plays. */
     .bar.idle { display: none; }
+    .bar { border-top: 1px solid var(--border); }
+    .amb { -webkit-mask-image: none; mask-image: none; }
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, var(--safe-right)) max(6px, var(--safe-bottom)) max(10px, var(--safe-left)); }

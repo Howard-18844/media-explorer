@@ -50,9 +50,10 @@
 
 <style>
   .menu {
-    position: fixed; z-index: 100; min-width: 180px; padding: 4px; background: var(--surface-2);
-    border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    transform-origin: 0 0; animation: me-open 0.16s var(--ease-out);
+    position: fixed; z-index: 100; min-width: 200px; padding: 6px; background: var(--surface-3);
+    border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg);
   }
-  button { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 6px 10px; border-radius: var(--radius-sm); }
+  button { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 12px; border-radius: var(--radius-sm); }
   button:hover:not(:disabled), button:focus-visible { background: var(--hover); outline: none; }
 </style>

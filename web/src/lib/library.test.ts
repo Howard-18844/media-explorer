@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { affectsLibrary, defaultSort, visibleEntries, TYPE_ICONS, libViewKey, tileBadges, offlineMessage, inVolume, togglePick, formatBytes } from './library'
+import { affectsLibrary, defaultSort, visibleEntries, libViewKey, tileBadges, offlineMessage, inVolume, togglePick, formatBytes } from './library'
 import type { Library, Entry } from './api'
 
 const lib = (rel: string, root = 'media'): Library => ({
@@ -35,12 +35,6 @@ describe('visibleEntries', () => {
     const seen = es.map((e, i) => ({ ...e, watched: i === 1 }))
     expect(visibleEntries(seen, false, true).map((e) => e.name)).toEqual(['a'])
     expect(visibleEntries(seen, true, true)).toEqual([])
-  })
-})
-
-describe('TYPE_ICONS', () => {
-  it('covers every type', () => {
-    expect(Object.keys(TYPE_ICONS).sort()).toEqual(['mixed', 'movies', 'music', 'photos', 'tv'])
   })
 })
 

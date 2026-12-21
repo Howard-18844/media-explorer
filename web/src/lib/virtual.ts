@@ -27,6 +27,12 @@ export function fitTile(width: number, tile: number, gap = 8): number {
   return Math.max(1, Math.floor(width / cols) - gap)
 }
 
+// On a wide grid the tiles grow a little from the chosen size, so every row ends flush.
+export function fillTile(width: number, tile: number, gap: number): number {
+  const cols = Math.max(1, Math.floor((width + gap) / (tile + gap)))
+  return Math.floor((width + gap) / cols) - gap
+}
+
 /** Half-open [start, end) item index range, clamped to [0, count]. */
 export function visibleRange(l: Layout, scrollTop: number, viewportH: number, overscanRows = 2): [number, number] {
   const first = Math.max(0, Math.floor(scrollTop / l.rowH) - overscanRows)

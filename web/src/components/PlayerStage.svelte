@@ -31,6 +31,40 @@
     }
   })
 
+  // A converted video starts anew at every jump, and the element is black until it arrives. The last
+  // picture stays in front meanwhile.
+  let still: HTMLCanvasElement
+  let held = $state(false)
+  onMount(() => {
+    let turn = 0
+    const drop = () => (held = false)
+    // The first picture of the new spot is drawn a moment after "loadeddata".
+    const arrived = () => {
+      const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (f: () => void) => number }
+      const mine = turn
+      const shown = () => { if (mine === turn) drop() }
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(shown)
+      setTimeout(shown, 400) // no picture is reported, as may happen while paused
+    }
+    player.holdPicture = (on) => {
+      turn++
+      if (!on) { drop(); return }
+      if (held || document.hidden || !visible || !video.videoWidth || video.readyState < 2) return
+      still.width = video.videoWidth
+      still.height = video.videoHeight
+      still.getContext('2d')?.drawImage(video, 0, 0)
+      held = true
+    }
+    video.addEventListener('loadeddata', arrived)
+    video.addEventListener('playing', drop)
+    return () => {
+      player.holdPicture = null
+      video.removeEventListener('loadeddata', arrived)
+      video.removeEventListener('playing', drop)
+    }
+  })
+  $effect(() => { if (player.error || !visible) held = false })
+
   // Opening the view moves focus onto it, so list shortcuts behind it no longer fire.
   let backBtn: HTMLButtonElement | undefined = $state()
   $effect(() => {
@@ -200,7 +234,10 @@
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video bind:this={video} playsinline preload="auto" class:hidden={isAudio}
     style:object-fit={fit} style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}
+    poster={!isAudio && cur?.thumb && !player.error ? cur.thumb + '&v=512' : undefined}
     onclick={videoClick} ondblclick={videoDbl}></video>
+  <canvas class="still" class:held bind:this={still} aria-hidden="true" style:object-fit={fit}
+    style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}></canvas>
   {#if dim < 1}<div class="dim" style="opacity:{1 - dim}" aria-hidden="true"></div>{/if}
   {#if hud}
     <div class="hud" class:left={hud.side === 'left'} class:right={hud.side === 'right'} aria-hidden="true">
@@ -282,35 +319,44 @@
   .stage {
     position: absolute; inset: 0; z-index: 30; background: #000; color: #fff; display: grid; place-items: center;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    visibility: hidden; opacity: 0; transform: scale(0.985); transition: opacity 0.2s var(--ease), transform 0.2s var(--ease), visibility 0s 0.2s;
+    visibility: hidden; opacity: 0; transition: opacity 0.22s var(--ease), transform 0.22s var(--ease), visibility 0s 0.22s;
   }
   /* The gestures own every touch on the picture; the lyrics still scroll. */
   .stage { touch-action: none; overflow: hidden; }
   .lyrics { touch-action: pan-y; }
   .titles { margin-right: auto; }
-  .fit { flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 13px; font-weight: 600; }
+  .fit { flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 13px; font-weight: 500; }
+  .fit:hover { background: rgba(255, 255, 255, 0.24); }
+  .fit[aria-pressed='true'] { background: #f2f0eb; color: #111110; }
   .dim { position: absolute; inset: 0; background: #000; pointer-events: none; z-index: 1; }
   .hud {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; display: grid; justify-items: center; gap: 8px; min-width: 120px;
-    padding: 14px 20px; border-radius: 16px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 18px; font-weight: 700;
+    padding: 14px 20px; border-radius: 16px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 18px; font-weight: 600;
     font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none;
   }
+  .hud, .lock, .msg { animation: me-fade 0.16s var(--ease); }
   .hud.left { left: 20%; }
   .hud.right { left: 80%; }
   .hud svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .lvl { width: 140px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
   .lvl span { display: block; height: 100%; background: var(--accent); }
   .lock svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  .lock { display: inline-flex; align-items: center; justify-content: center; gap: 8px; position: absolute; left: 20px; top: 50%; transform: translateY(-50%); z-index: 5; height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-weight: 700; }
+  .lock { display: inline-flex; align-items: center; justify-content: center; gap: 8px; position: absolute; left: 20px; top: 50%; transform: translateY(-50%); z-index: 5; height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-weight: 600; }
   .lock.round { width: 44px; padding: 0; }
   .stage.locked .top { visibility: hidden; }
   .topmarks { flex: none; }
-  .stage.visible { visibility: visible; opacity: 1; transform: none; transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
+  /* A song's cover travels by itself; a picture that moves comes up from the bar. */
+  .stage:not(.audio):not(.visible) { transform: translateY(28px); }
+  .stage.visible { visibility: visible; opacity: 1; transform: none; transition: opacity 0.3s var(--ease-out), transform 0.36s var(--ease-out); }
   .stage.audio { background: var(--bg); color: var(--text); }
   .stage.audio.fs { background: #000; color: #fff; --text: #fff; --hover: rgba(255, 255, 255, 0.12); }
   .bg { position: absolute; inset: 0; background-size: cover; background-position: center; filter: blur(40px) saturate(1.3) brightness(0.55); transform: scale(1.2); }
+  /* The glow lights up once the cover has landed: drawing it is work, and would hold the flight up. */
+  .stage.visible .bg { animation: me-fade 0.6s 0.36s var(--ease) backwards; }
   video { width: 100%; height: 100%; object-fit: contain; background: #000; grid-area: 1 / 1; }
   video.hidden { display: none; }
+  .still { grid-area: 1 / 1; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
+  .still.held { visibility: visible; }
   .audiobox { grid-area: 1 / 1; width: 100%; height: 100%; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 72px 24px 24px; min-height: 0; }
   /* Without lyrics the cover takes the whole stage, the way a video would. */
   .audiobox:not(.withlyrics) { container-type: size; }
@@ -329,7 +375,7 @@
   .lyrics::-webkit-scrollbar { display: none; }
   .line {
     display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 4px; border-radius: var(--radius-sm);
-    font-size: clamp(17px, 2.2vw, 26px); font-weight: 700; line-height: 1.35; color: var(--text); opacity: 0.38; white-space: pre-line;
+    font-size: clamp(17px, 2.2vw, 26px); font-weight: 600; line-height: 1.35; color: var(--text); opacity: 0.38; white-space: pre-line;
     transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); transform-origin: left center;
   }
   .line.past { opacity: 0.55; }
@@ -366,14 +412,14 @@
   .back:hover { background: rgba(255, 255, 255, 0.24); }
   .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .titles { display: grid; min-width: 0; }
-  .title { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title { font-weight: 600; font-size: 16px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .from { font-size: 12px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .msg {
     grid-area: 1 / 1; z-index: 1; max-width: 420px; margin: 16px; padding: 24px; text-align: center; display: grid; justify-items: center; gap: 6px;
     background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   }
   .msg p { margin: 0; color: var(--muted); }
-  .msg .mtitle { color: var(--text); font-weight: 700; font-size: 16px; margin-top: 6px; }
+  .msg .mtitle { color: var(--text); font-weight: 600; font-size: 16px; margin-top: 6px; }
   .mact { display: flex; gap: 8px; margin-top: 12px; }
   .mact a { text-decoration: none; }
   .spin { grid-area: 1 / 1; z-index: 1; width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.2); border-top-color: var(--accent); animation: spin 0.8s linear infinite; pointer-events: none; }

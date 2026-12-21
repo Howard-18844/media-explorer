@@ -7,6 +7,9 @@
   import { fraction, resumeAt } from '../lib/progress'
   import { fmtTime } from '../lib/time'
   import KindIcon from './KindIcon.svelte'
+  import Icon from './Icon.svelte'
+  import { itemLoc } from '../lib/nav'
+  import { splitCode } from '../lib/code'
   import ViewSwitch from './ViewSwitch.svelte'
   import MarkButtons, { type OnMark } from './MarkButtons.svelte'
   import Stars from './Stars.svelte'
@@ -62,6 +65,7 @@
     if (!h) return
     tick().then(() => list?.querySelector<HTMLElement>('[data-hl]')?.scrollIntoView({ block: 'center' }))
   })
+  const name = $derived(splitCode(data.title || data.entry.name))
 </script>
 
 <div class="page" class:has-bg={!!bg || !!data.backdropVideo}>
@@ -76,13 +80,14 @@
   <div class="content">
     <div class="hero">
       {#if data.poster}
-        <div class="poster"><ThumbImg url={data.poster} kind="dir" iconSize={56} /></div>
+        {#key data.entry.path}<div class="poster" data-cover={data.entry.path} data-shape="own"><ThumbImg url={data.poster} kind="dir" iconSize={56} /></div>{/key}
       {:else}
         <div class="poster icon"><KindIcon kind={tracks[0]?.kind ?? 'dir'} size={56} /></div>
       {/if}
       <div class="info">
-        <h1>{data.title || data.entry.name}</h1>
+        <h1>{name.title}</h1>
         <p class="meta">
+          {#if name.code}<span>{name.code}</span>{/if}
           {#if kinds}<span>{kinds}</span>{/if}
           {#if total}<span>{fmtTime(total)}</span>{/if}
           {#each data.entry.tags ?? [] as t (t)}<span class="chip">{t}</span>{/each}
@@ -119,10 +124,10 @@
         {#each folders as f (f.path)}
           {@const art = folderArt(f)}
           <li>
-            <button class="folder" class:off={tileBadges(f, false).offline} onclick={() => onOpenFolder(f)}>
-              <span class="fart">{#if art}<ThumbImg url={art + '&v=256'} kind="dir" iconSize={24} />{:else}<KindIcon kind="dir" size={24} />{/if}</span>
+            <button class="folder" data-go={f.offline ? undefined : itemLoc(f.path)} class:off={tileBadges(f, false).offline} onclick={() => onOpenFolder(f)}>
+              <span class="fart" data-cover={f.path}>{#if art}<ThumbImg url={art + '&v=256'} kind="dir" iconSize={24} />{:else}<KindIcon kind="dir" size={24} />{/if}</span>
               <span class="fname" title={f.name}>{tr(f.label ?? f.name)}</span>
-              {#if f.watched}<span class="seen" role="img" aria-label="Watched">✓</span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
+              {#if f.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" /></span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
             </button>
           </li>
         {/each}
@@ -135,8 +140,8 @@
           {@const p = player.progressFor(t)}
           {@const playing = player.current?.path === t.path}
           {#if !(hideWatched && t.watched && !playing)}
-          <li data-hl={highlight === t.path ? '' : undefined}>
-            <button class="track" class:hl={highlight === t.path} class:playing disabled={!!t.offline} onclick={() => onPlay(i)}
+          <li class:hl={highlight === t.path} data-hl={highlight === t.path ? '' : undefined}>
+            <button class="track" class:playing disabled={!!t.offline} onclick={() => onPlay(i)}
               aria-current={playing ? 'true' : undefined}>
               <span class="num">
                 {#if playing && !player.paused}
@@ -164,47 +169,52 @@
 
 <style>
   .page { position: relative; height: 100%; overflow: hidden auto; isolation: isolate; background: var(--bg); }
-  .bg { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -2; background-size: cover; background-position: center 20%; }
+  .bg { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -2; background-size: cover; background-position: center 20%; -webkit-mask-image: linear-gradient(#000 45%, transparent 85%); mask-image: linear-gradient(#000 45%, transparent 85%); }
+  .bg { animation: me-fade 0.6s 0.36s var(--ease) backwards; } /* after the cover has landed */
   .bg.video { width: 100%; object-fit: cover; object-position: center 20%; pointer-events: none; }
   .bg.blur { filter: blur(28px) saturate(1.2); transform: scale(1.15); opacity: 0.6; }
   .shade { position: absolute; inset: 0 0 auto; height: min(78vh, 720px); z-index: -1; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 30%, transparent) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 45%, var(--bg) 85%); }
   .page:not(.has-bg) .shade { background: radial-gradient(900px 400px at 10% 0%, var(--accent-soft), transparent 70%); }
   .content { position: relative; padding: clamp(24px, 6vh, 64px) clamp(16px, 4vw, 48px) 40px; max-width: 1100px; }
   .hero { display: flex; gap: 28px; align-items: flex-end; margin-bottom: 32px; flex-wrap: wrap; }
-  .poster { width: clamp(140px, 18vw, 220px); aspect-ratio: 2 / 3; overflow: hidden; object-fit: cover; border-radius: var(--radius); box-shadow: var(--shadow-lg); background: var(--surface-3); }
+  /* Covers keep their own shape: works are wide, films tall, albums square. */
+  .poster { position: relative; flex: none; height: clamp(190px, 21vw, 290px); min-width: 130px; max-width: min(420px, 84vw); overflow: hidden; border-radius: 12px; box-shadow: var(--shadow-lg); background: var(--surface-3); }
+  .poster :global(img) { width: auto; max-width: min(420px, 84vw); }
+  .poster::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--edge); }
   .poster.icon { display: grid; place-items: center; aspect-ratio: 1; }
   .info { flex: 1; min-width: 240px; }
-  h1 { margin: 0 0 10px; font: 800 clamp(26px, 3.4vw, 42px)/1.1 var(--font-display); letter-spacing: -0.02em; text-shadow: 0 2px 20px rgba(0, 0, 0, 0.35); word-break: break-word; }
-  .meta { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 18px; color: var(--muted); font-weight: 600; }
+  h1 { margin: 0 0 10px; font: 600 34px/1.18 var(--font-display); letter-spacing: -0.025em; word-break: break-word; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-  .toggle { height: 32px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; }
+  .toggle { height: 32px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; }
   .toggle:hover { background: var(--hover); }
-  .toggle[aria-pressed='true'] { background: var(--selected); color: var(--text); border-color: transparent; }
+  .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
   .folders { list-style: none; margin: 0 0 20px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px; }
-  .folder { width: 100%; display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; padding: 6px 12px 6px 6px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: inherit; }
-  .folder:hover { border-color: var(--border-strong); background: var(--surface-3); }
+  .folder { width: 100%; display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; padding: 8px 14px 8px 8px; text-align: left; background: var(--hover); border: 1px solid transparent; border-radius: var(--radius); color: inherit; }
+  .folder:hover { background: var(--selected); }
   .folder.off { opacity: 0.5; }
   .fart { width: 52px; height: 52px; display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--muted); }
   .fname { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
-  .seen { color: var(--ok); font-weight: 700; }
+  .seen { color: var(--ok); font-weight: 600; }
   .part { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .wd { margin: -8px 0 24px; max-width: 720px; user-select: text; -webkit-user-select: text; }
   .tracks li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .tracks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .tracks { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--border); }
+  .tracks li { border-bottom: 1px solid var(--border); }
   .track {
     width: 100%; display: grid; grid-template-columns: 36px 1fr auto auto auto; gap: 14px; align-items: center;
-    padding: 10px 12px; text-align: left; background: transparent; border: 0; border-radius: var(--radius-sm); color: inherit;
+    padding: 14px 10px; text-align: left; background: transparent; border: 0; color: inherit;
   }
-  .track:hover:not(:disabled) { background: var(--hover); }
-  .track.hl { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .tracks li:hover { background: var(--hover); }
+  .tracks li.hl { background: var(--accent-soft); }
   .track.playing .tname { color: var(--accent-strong); }
   .num { color: var(--muted); font-variant-numeric: tabular-nums; text-align: center; }
   .tname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .tprog { width: 80px; height: 4px; border-radius: 4px; background: var(--border-strong); overflow: hidden; }
   .tprog span { display: block; height: 100%; background: var(--accent); }
   .at, .dur { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .dur { min-width: 56px; text-align: right; }
+  .dur { grid-column: 5; min-width: 56px; text-align: right; }
   .none { color: var(--muted); }
   .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
   .eq i { width: 3px; background: var(--accent); border-radius: 1px; animation: eq 0.9s ease-in-out infinite; }
@@ -213,12 +223,13 @@
   @keyframes eq { 0%, 100% { height: 4px; } 50% { height: 14px; } }
   @media (max-width: 767px) {
     .hero { align-items: flex-start; }
-    .poster { width: 120px; }
+    .poster { height: 200px; }
     .tprog, .at { display: none; }
+    .dur { grid-column: 3; }
     .track { grid-template-columns: 24px 1fr auto; gap: 8px; padding: 10px 6px; }
     .tname { white-space: normal; word-break: break-word; }
     .hero { gap: 16px; margin-bottom: 24px; }
-    h1 { font-size: 22px; }
+    h1 { font-size: 25px; }
     .info { min-width: 200px; }
   }
 </style>

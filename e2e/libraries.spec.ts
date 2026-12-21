@@ -45,7 +45,7 @@ test('create library from two folders', async ({ page }) => {
   await expect(editor.getByText('media/Movies')).toBeVisible()
   await editor.getByRole('button', { name: 'Save' }).click()
   const nav = page.getByRole('navigation', { name: 'Libraries' })
-  await expect(nav.getByRole('button', { name: /🎬 Movies/ })).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'Movies', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/#\/l\/(\d+)$/)
   libId = Number(new URL(page.url()).hash.match(/\/l\/(\d+)/)![1])
 })
@@ -73,7 +73,7 @@ test('nested folder refused', async ({ page }) => {
   // The picker offers no way to pick a folder inside one already in the library.
   await page.goto('/#/l/' + libId)
   // The edit button only shows while the row is hovered.
-  await page.getByRole('navigation', { name: 'Libraries' }).getByRole('button', { name: /🎬 Movies/ }).hover()
+  await page.getByRole('navigation', { name: 'Libraries' }).getByRole('button', { name: 'Movies', exact: true }).hover()
   await page.getByRole('button', { name: 'Edit Movies' }).click()
   const editor = dialog(page, 'Edit library')
   await editor.getByRole('button', { name: 'Add folder' }).click()

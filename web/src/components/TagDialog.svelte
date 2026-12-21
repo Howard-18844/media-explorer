@@ -43,7 +43,7 @@
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(2px); }
   .body { padding: 22px; display: grid; gap: 12px; }
-  h2 { margin: 0; font: 700 18px/1.2 var(--font-display); }
+  h2 { margin: 0; font: 600 18px/1.2 var(--font-display); }
   .name { margin: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .actions { display: flex; justify-content: flex-end; }
 </style>

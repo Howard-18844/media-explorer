@@ -31,11 +31,18 @@
   $effect(() => {
     if (url === lastUrl) return
     lastUrl = url
-    n = 0; phase = 'ok'; loaded = false; tries = 0
+    n = 0; phase = 'ok'; loaded = false; late = false; tries = 0
     clearTimeout(timer)
     unwant?.()
     unwant = undefined
   })
+
+  // One that has to come over the network fades in; one at hand is simply there.
+  let late = $state(false)
+  function arriving(img: HTMLImageElement) {
+    const t = setTimeout(() => { if (!img.complete) late = true }, 50)
+    return { destroy: () => clearTimeout(t) }
+  }
 
   function retry() {
     if (!alive) return
@@ -73,7 +80,7 @@
 </script>
 
 {#if phase === 'ok'}
-  <img class:fade class:loaded class:probe {src} alt="" draggable="false" loading={quiet ? undefined : 'lazy'}
+  <img class:fade={fade || late} class:loaded class:probe {src} alt="" draggable="false" decoding="async" use:arriving
     onload={() => { loaded = true; onload?.() }} onerror={failed} />
 {:else if !quiet && phase === 'pending'}
   <div class="shimmer" aria-hidden="true"></div>

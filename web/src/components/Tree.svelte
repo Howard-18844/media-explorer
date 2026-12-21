@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { api, type TreeNode } from '../lib/api'
   import Tree from './Tree.svelte'
@@ -52,10 +53,10 @@
         {#if n.hasChildren}
           <!-- Expanding an offline drive only says so; one already expanded can still collapse. -->
           <button class="twist" aria-label={open[n.path] ? 'Collapse ' + n.name : 'Expand ' + n.name}
-            onclick={() => (offline(n) && !open[n.path] ? onOffline(n.name) : (open[n.path] = !open[n.path]))}>{open[n.path] ? '▾' : '▸'}</button>
+            onclick={() => (offline(n) && !open[n.path] ? onOffline(n.name) : (open[n.path] = !open[n.path]))}><span class="chev" class:down={open[n.path]}><Icon name="chevron" size={12} /></span></button>
         {:else}<span class="twist"></span>{/if}
-        <button class="name" class:offline={offline(n)} title={offline(n) ? 'Drive offline' : undefined}
-          onclick={() => (offline(n) ? onOffline(n.name) : onGo(n.path))}>{n.drive ? '💾 ' : ''}{n.name}</button>
+        <button class="name" class:offline={offline(n)} data-go={offline(n) ? undefined : n.path} title={offline(n) ? 'Drive offline' : undefined}
+          onclick={() => (offline(n) ? onOffline(n.name) : onGo(n.path))}>{#if n.drive}<Icon name="drive" size={15} />{/if}<span>{n.name}</span></button>
       </div>
       {#if open[n.path]}<Tree parent={n.path} {current} {onGo} {onOffline} {volume} {hideOffline} />{/if}
     </li>
@@ -69,8 +70,12 @@
   .row { display: flex; align-items: center; border-radius: var(--radius-sm); }
   .row:hover { background: var(--hover); }
   .row.sel { background: var(--selected); }
-  .twist { width: 18px; flex: none; background: transparent; border: 0; padding: 0; color: var(--muted); font-size: 11px; }
-  .name { flex: 1; min-width: 0; text-align: left; background: transparent; border: 0; padding: 4px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .twist { width: 18px; flex: none; background: transparent; border: 0; padding: 0; color: var(--faint); display: grid; place-items: center; height: 30px; }
+  .chev { display: block; transition: transform 0.15s var(--ease); }
+  .chev.down { transform: rotate(90deg); }
+  .name { flex: 1; min-width: 0; text-align: left; background: transparent; border: 0; padding: 5px 4px; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row:hover .name, .sel .name { color: var(--text); }
   .name.offline { opacity: 0.45; }
   .err { color: var(--danger); font-size: 12px; }
 </style>

@@ -5,19 +5,20 @@
 
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from 'svelte'
-  import { computeLayout, fitTile, visibleRange, indicesInRect, type Layout } from '../lib/virtual'
+  import { computeLayout, fillTile, fitTile, NARROW, visibleRange, indicesInRect, type Layout } from '../lib/virtual'
   import { click, clear, selectAll, moveFocus, rubberBand, type Sel } from '../lib/selection'
 
   // Generic virtual scroller with Explorer selection. Grid mode: wrapped tiles;
   // rows mode (Details): one column of fixed-height rows.
   let {
-    items, sel = $bindable(), dragging = $bindable(false), tileSize = 160, rowsMode = false, rowH = 28, headerH = 0, minWidth = 0,
+    items, sel = $bindable(), dragging = $bindable(false), tileSize = 160, labelH = 44, rowsMode = false, rowH = 28, headerH = 0, minWidth = 0,
     label, cell, header, onOpen, onContext, tile,
   }: {
     items: Entry[]
     sel: Sel
     dragging?: boolean
     tileSize?: number
+    labelH?: number // room for the words under a tile
     rowsMode?: boolean
     rowH?: number
     headerH?: number
@@ -30,21 +31,28 @@
     tile?: Snippet<[Entry, number, boolean]>
   } = $props()
 
-  const PAD = 8
+  const ROOMY = 16 // the space between tiles where there is room for it
   let box: HTMLDivElement
   let width = $state(800)
   let viewH = $state(600)
   let scrollTop = $state(0)
 
-  const pad = $derived(rowsMode ? 0 : PAD)
+  const pad = $derived(rowsMode ? 0 : width < 640 ? 8 : ROOMY)
   const innerW = $derived(Math.max(width, minWidth) - 2 * pad)
   const layout: Layout = $derived(
     rowsMode
       ? { cols: 1, tile: innerW, gap: 0, rowH, rows: items.length, totalH: items.length * rowH, count: items.length }
-      : computeLayout(items.length, innerW, fitTile(innerW, tileSize)),
+      : innerW < NARROW
+        ? computeLayout(items.length, innerW, fitTile(innerW, tileSize), 8, labelH)
+        : computeLayout(items.length, innerW + ROOMY, fillTile(innerW, tileSize, ROOMY), ROOMY, labelH),
   )
-  const range = $derived(visibleRange(layout, scrollTop, viewH))
-  const visible = $derived(items.slice(range[0], range[1]))
+  // The page comes first with what is in sight; the rows around it, for scrolling, a moment later.
+  let ready = $state(false)
+  const range = $derived(visibleRange(layout, scrollTop, viewH, !ready ? 0 : rowsMode ? 12 : 3))
+  // As numbers: scrolling within a row then changes nothing, and the tiles are left alone.
+  const start = $derived(range[0])
+  const end = $derived(range[1])
+  const visible = $derived(items.slice(start, end))
 
   function pos(i: number) {
     const r = Math.floor(i / layout.cols), c = i % layout.cols
@@ -59,7 +67,8 @@
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(box)
-    return () => ro.disconnect()
+    const t = setTimeout(() => (ready = true), 350)
+    return () => { ro.disconnect(); clearTimeout(t) }
   })
 
   // Keep the scroll position valid when the content shrinks (view switch, reload).
@@ -89,6 +98,7 @@
   }
 
   export function reveal(i: number) {
+    if (!box) return
     const top = Math.floor(i / layout.cols) * layout.rowH
     const bottom = top + layout.rowH
     if (top < box.scrollTop) box.scrollTop = top
@@ -193,15 +203,15 @@
 </script>
 
 <div class="box" bind:this={box} role="listbox" tabindex="0" aria-label={label} aria-multiselectable="true"
-  onscroll={() => (scrollTop = box.scrollTop)} onpointerdown={onPointerDown} ondblclick={onDblClick}
+  onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)} onpointerdown={onPointerDown} ondblclick={onDblClick}
   oncontextmenu={onContextMenu} onkeydown={onKeyDown}>
   {#if header}<div class="hdr" data-header style="height:{headerH}px; min-width:{minWidth}px">{@render header()}</div>{/if}
   <div class="content" style="height:{layout.totalH}px; min-width:{minWidth}px">
     {#each visible as e, k (e.path)}
-      {@const i = range[0] + k}
+      {@const i = start + k}
       {@const p = pos(i)}
       {@const selected = sel.selected.has(i)}
-      <div class="cell" class:selected class:focused={sel.focus === i} role="option" aria-selected={selected}
+      <div class="cell" class:rows={rowsMode} class:selected class:focused={sel.focus === i} role="option" aria-selected={selected}
         aria-disabled={e.offline ? 'true' : undefined} data-i={i} style="left:{p.left}px; top:{p.top}px; width:{p.w}px; height:{p.h}px">
         {#if cell}{@render cell({ entry: e, index: i, selected })}{:else if tile}{@render tile(e, layout.tile, selected)}{/if}
       </div>
@@ -212,12 +222,16 @@
 
 <style>
   .box { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; user-select: none; }
-  .box:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* Once a tile has the focus, the tile shows it. */
+  .box:focus-visible:not(:has(.focused)) { outline: 1px solid var(--faint); outline-offset: -1px; border-radius: var(--radius-sm); }
   .hdr { position: sticky; top: 0; z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+  @media (max-width: 767px) { .hdr { background: var(--bg); } }
   .content { position: relative; overflow: hidden; }
-  .cell { position: absolute; border-radius: var(--radius); overflow: hidden; }
-  .cell:hover { background: var(--hover); }
-  .cell.selected { background: var(--selected); }
-  .box:focus-visible .cell.focused { outline: 1px dotted var(--accent); outline-offset: -1px; }
-  .band { position: absolute; z-index: 1; pointer-events: none; border: 1px solid var(--accent); background: var(--selected); }
+  .cell { position: absolute; border-radius: var(--radius); }
+  .cell.rows:hover { background: var(--hover); }
+  .cell.selected { background: var(--accent-soft); }
+  .cell.selected:not(.rows)::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
+  .cell.rows { border-radius: var(--radius-sm); overflow: hidden; }
+  .box:focus-visible .cell.focused { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+  .band { position: absolute; z-index: 1; pointer-events: none; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 4px; }
 </style>

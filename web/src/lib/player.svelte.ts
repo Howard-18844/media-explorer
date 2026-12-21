@@ -94,6 +94,8 @@ class Player {
   }
   private lastSaved = 0
   private loadedPath = ''
+  // Set by the stage: keep the picture on screen while the element gets the same video from another spot (false: let it go).
+  holdPicture: ((on: boolean) => void) | null = null
   private loadSeq = 0
   // ready: the element is playing the current track at the right spot. Until then its events
   // belong to the previous track or to position 0 before the resume seek, so nothing is saved.
@@ -315,6 +317,7 @@ class Player {
     this.forced = !!opts.force
     const e = this.queue[index]
     if (this.loadedPath !== e.path) this.byHand = null
+    this.holdPicture?.(this.loadedPath === e.path)
     this.loadedPath = e.path
     // Stop the previous track first, so its events can't be saved as this one's position.
     this.ready = false
@@ -334,6 +337,7 @@ class Player {
     this.setMetadata(e)
     if (this.useMx && e.kind === 'video' && !opts.force && !opts.here) {
       this.loading = false
+      this.holdPicture?.(false)
       if (this.subsFor !== e.id) this.clearSubs() // the last file's; openMx asks for this one's
       this.tellNative()
       void this.openMx(startMs)
@@ -341,6 +345,7 @@ class Player {
     }
     if (this.canPhone && e.kind === 'video' && this.quality === 'original' && !opts.force && !opts.here && !document.hidden) { // Android lets no screen open from the background
       this.loading = false
+      this.holdPicture?.(false)
       if (this.subsFor !== e.id) this.clearSubs()
       void this.openPhone(seq, startMs)
       return
@@ -521,6 +526,7 @@ class Player {
         const resume = play || !el.paused
         this.offset = k
         this.time = k
+        this.holdPicture?.(true)
         el.src = withStart(info.url, k)
         el.playbackRate = this.rate
         if (resume) el.play().catch(() => {})

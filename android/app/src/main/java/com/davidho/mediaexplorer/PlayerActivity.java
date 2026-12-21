@@ -1,12 +1,14 @@
 package com.davidho.mediaexplorer;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.media.AudioManager;
 import android.media.audiofx.LoudnessEnhancer;
 import android.net.Uri;
@@ -26,7 +28,9 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.OptIn;
@@ -52,6 +56,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
 import java.io.File;
 import java.util.ArrayList;
@@ -74,6 +79,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     static String server, cookie;
     static PlayerActivity live; // main thread only
 
+    private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final long SAVE_MS = 10_000, CACHE_BYTES = 1L << 30, NEAR_US = 1_000_000;
     private JSONObject req;
     private static SimpleCache cache; // one per process: a second one on the same folder fails
@@ -84,7 +90,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private PlayerView view;
     private Context ui; // this screen with its words in the chosen language, whatever the phone's is
     private Gestures gestures;
-    private LinearLayout top;
+    private LinearLayout top, head, pills; // head: back and the title
     private TextView title, hud, unlock;
     private AudioManager audio;
     private LoudnessEnhancer louder;
@@ -93,8 +99,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private float brightness = -1, rate = 1;
     private int boost = 100, fit;
     private long sleepAt, jumpedAt, startAt; // startAt: where a file just come to is about to go on
-    private final Runnable hideHud = () -> hud.setVisibility(View.GONE);
-    private final Runnable hideUnlock = () -> unlock.setVisibility(View.GONE);
+    private final Runnable hideHud = () -> fade(hud, false);
+    private final Runnable hideUnlock = () -> fade(unlock, false);
     private final Runnable sleep = () -> {
         sleepAt = 0;
         player.pause();
@@ -110,7 +116,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         request = r;
         PlayerActivity.server = server;
         PlayerActivity.cookie = cookie;
-        from.startActivity(new Intent(from, PlayerActivity.class));
+        from.startActivity(new Intent(from, PlayerActivity.class),
+            ActivityOptions.makeCustomAnimation(from, android.R.anim.fade_in, android.R.anim.fade_out).toBundle());
     }
 
     @Override protected void onCreate(Bundle saved) {
@@ -348,6 +355,12 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         PlaybackService.update(this, null);
         player.stop();
         finish();
+        fadeAway();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void fadeAway() {
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
     private void close(boolean finished) {
@@ -401,11 +414,19 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         return t;
     }
 
+    /** A pill in the top bar; what surrounds it is touched as well. */
+    private void addPill(TextView t) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        p.setMargins(dp(4), dp(6), dp(4), dp(6));
+        pills.addView(t, p);
+    }
+
     private TextView button(int text, Runnable does) {
-        TextView t = label(ui.getString(text), 14);
+        TextView t = label(ui.getString(text), 13);
+        t.setTypeface(MEDIUM);
+        t.setBackgroundResource(R.drawable.pill);
         t.setMinWidth(dp(48));
-        t.setMinHeight(dp(48));
-        t.setPadding(dp(10), 0, dp(10), 0);
+        t.setPadding(dp(14), 0, dp(14), 0);
         t.setOnClickListener(v -> does.run());
         return t;
     }
@@ -428,41 +449,59 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         view.setTimeBarScrubbingEnabled(true);
         view.setKeepContentOnPlayerReset(true);
         root.addView(view, full());
+        DefaultTimeBar line = view.findViewById(androidx.media3.ui.R.id.exo_progress);
+        if (line != null) {
+            line.setPlayedColor(getColor(R.color.accent));
+            line.setScrubberColor(getColor(R.color.text));
+            line.setBufferedColor(0x66FFFFFF);
+            line.setUnplayedColor(0x33FFFFFF);
+        }
 
         gestures = new Gestures(this, getResources().getDisplayMetrics().density);
         // Reached only by touches no button or the seek bar took.
         view.setOnTouchListener((v, e) -> gestures.touch(e, v.getWidth(), v.getHeight()));
 
         top = new LinearLayout(ui);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(8), dp(4), dp(8), dp(4));
-        top.setBackgroundColor(0x99000000);
-        TextView back = button(R.string.back_arrow, () -> close(false));
-        back.setTextSize(22);
+        top.setPadding(dp(8), dp(4), dp(8), dp(20));
+        top.setBackgroundResource(R.drawable.top_fade);
+        ImageView back = new ImageView(ui);
+        back.setImageResource(R.drawable.ic_back);
+        back.setScaleType(ImageView.ScaleType.CENTER);
+        back.setOnClickListener(v -> close(false));
         back.setContentDescription(ui.getString(R.string.close));
-        top.addView(back);
+        head = new LinearLayout(ui);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        pills = new LinearLayout(ui);
+        head.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         title = label("", 16);
+        title.setTypeface(MEDIUM);
+        title.setPadding(dp(4), 0, dp(12), 0);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
-        top.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
-        top.addView(button(R.string.fit, this::nextFit));
-        top.addView(button(R.string.rotate, () -> turn(!vertical)));
-        top.addView(button(R.string.lock, () -> lock(true)));
+        head.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
+        addPill(button(R.string.fit, this::nextFit));
+        addPill(button(R.string.rotate, () -> turn(!vertical)));
+        addPill(button(R.string.lock, () -> lock(true)));
         TextView other = button(R.string.other_language, this::switchLanguage);
         other.setContentDescription(ui.getString(R.string.other_language_help));
-        top.addView(other);
-        top.addView(button(R.string.more, this::menu));
+        addPill(other);
+        addPill(button(R.string.more, this::menu));
+        top.addView(head);
+        top.addView(pills);
+        arrange(getResources().getConfiguration());
         root.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> top.setVisibility(locked ? View.GONE : v));
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> showTop(!locked && v == View.VISIBLE));
 
         hud = label("", 20);
-        hud.setBackgroundColor(0xB8000000);
+        hud.setTypeface(MEDIUM);
+        hud.setBackgroundResource(R.drawable.hud);
         hud.setPadding(dp(20), dp(12), dp(20), dp(12));
         hud.setVisibility(View.GONE);
         root.addView(hud, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         unlock = button(R.string.unlock, () -> lock(false));
-        unlock.setBackgroundColor(0xB8000000);
+        unlock.setBackgroundResource(R.drawable.hud);
+        unlock.setMinHeight(dp(48));
         unlock.setVisibility(View.GONE);
         root.addView(unlock, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
 
@@ -472,11 +511,45 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             getWindow().setAttributes(p);
             root.setOnApplyWindowInsetsListener((v, in) -> {
                 if (in.getDisplayCutout() != null) top.setPadding(dp(8) + in.getDisplayCutout().getSafeInsetLeft(),
-                    dp(4) + in.getDisplayCutout().getSafeInsetTop(), dp(8) + in.getDisplayCutout().getSafeInsetRight(), dp(4));
+                    dp(4) + in.getDisplayCutout().getSafeInsetTop(), dp(8) + in.getDisplayCutout().getSafeInsetRight(), dp(20));
                 return in;
             });
         }
         hideBars();
+    }
+
+    private static final DecelerateInterpolator SOFT = new DecelerateInterpolator(2);
+
+    /** Android's own setting for fewer animations is followed by itself. */
+    private static void fade(View v, boolean in) {
+        // Under a moving finger this comes many times a second: starting anew each time would never get anywhere.
+        if (in && v.getVisibility() == View.VISIBLE && v.getTag() == null) return;
+        v.setTag(in ? null : "leaving");
+        if (in && v.getVisibility() != View.VISIBLE) {
+            v.setAlpha(0);
+            v.setVisibility(View.VISIBLE);
+        }
+        v.animate().alpha(in ? 1 : 0).setDuration(in ? 180 : 140).setInterpolator(SOFT)
+            .withEndAction(in ? null : () -> v.setVisibility(View.GONE));
+    }
+
+    /** The upper bar slides in from the edge, together with the controls below. */
+    private void showTop(boolean in) {
+        if (in && top.getVisibility() != View.VISIBLE) top.setTranslationY(-dp(16));
+        fade(top, in);
+        top.animate().translationY(in ? 0 : -dp(16));
+    }
+
+    /** Held upright there is no room for the title beside the buttons: they go under it. */
+    private void arrange(Configuration c) {
+        boolean upright = c.orientation == Configuration.ORIENTATION_PORTRAIT;
+        top.setOrientation(upright ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        head.setLayoutParams(new LinearLayout.LayoutParams(upright ? ViewGroup.LayoutParams.MATCH_PARENT : 0, ViewGroup.LayoutParams.WRAP_CONTENT, upright ? 0 : 1));
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (top != null) arrange(c);
     }
 
     private static ViewGroup.LayoutParams full() {
@@ -540,7 +613,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         locked = on;
         unlock.setVisibility(View.GONE);
         view.setUseController(!on);
-        top.setVisibility(on ? View.GONE : View.VISIBLE);
+        showTop(!on);
         if (!on) view.showController();
     }
 
@@ -670,7 +743,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     @Override public void tap() {
         if (locked) {
-            unlock.setVisibility(View.VISIBLE);
+            fade(unlock, true);
             handler.removeCallbacks(hideUnlock);
             handler.postDelayed(hideUnlock, 2500);
         } else if (view.isControllerFullyVisible()) view.hideController();
@@ -693,7 +766,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         handler.removeCallbacks(hideHud);
         if (text != null) {
             hud.setText(text);
-            hud.setVisibility(View.VISIBLE);
+            fade(hud, true);
         }
         if (linger) handler.postDelayed(hideHud, 600);
     }

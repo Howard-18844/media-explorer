@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onMount, untrack } from 'svelte'
   import type { Entry } from '../lib/api'
   import { createViewer, imageSrc } from '../lib/viewer'
@@ -117,9 +118,9 @@
     <span class="title" title={cur.name}>{cur.name}</span>
     <span class="count">{snap.index + 1} / {images.length}</span>
     <button class="vb" aria-label="Toggle slideshow" aria-pressed={snap.running} onclick={() => { v.slideshow.toggle(); refocus() }}>
-      {snap.running ? '❚❚' : '▶'}
+      <Icon name={snap.running ? 'pause' : 'play'} />
     </button>
-    <button class="vb" aria-label="Close" onclick={onClose}>✕</button>
+    <button class="vb" aria-label="Close" onclick={onClose}><Icon name="close" /></button>
   </header>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="stage" bind:this={stage} use:wheelAction onpointerdown={down} onpointermove={move} onpointerup={up}
@@ -129,8 +130,8 @@
     </div>
   </div>
   {#if images.length > 1}
-    <button class="nav prev vb" aria-label="Previous image" onclick={() => { v.prev(); refocus() }}>‹</button>
-    <button class="nav next vb" aria-label="Next image" onclick={() => { v.next(); refocus() }}>›</button>
+    <button class="nav prev vb" aria-label="Previous image" onclick={() => { v.prev(); refocus() }}><Icon name="left" size={24} /></button>
+    <button class="nav next vb" aria-label="Next image" onclick={() => { v.next(); refocus() }}><Icon name="chevron" size={24} /></button>
   {/if}
 </div>
 
@@ -139,14 +140,14 @@
   header { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: linear-gradient(rgba(0, 0, 0, 0.6), transparent); }
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count { font-size: 12px; opacity: 0.8; }
-  .vb { background: rgba(255, 255, 255, 0.12); color: #fff; border: 0; border-radius: 6px; min-width: 36px; height: 36px; font-size: 16px; }
+  .vb { background: rgba(255, 255, 255, 0.12); color: #fff; border: 0; border-radius: 999px; min-width: 40px; height: 40px; display: grid; place-items: center; padding: 0; }
   .vb:hover { background: rgba(255, 255, 255, 0.25); }
   .vb[aria-pressed='true'] { background: var(--accent); color: var(--accent-fg); }
   .stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: default; }
   .stage.zoomed { cursor: grab; }
   .stage.zoomed:active { cursor: grabbing; }
   .xf { position: absolute; inset: 0; transform-origin: center; will-change: transform; }
-  .nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 44px; height: 64px; font-size: 32px; }
+  .nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 48px; height: 48px; }
   .prev { left: 12px; }
   .next { right: 12px; }
 </style>

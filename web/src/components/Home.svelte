@@ -2,13 +2,15 @@
   import { tr } from '../lib/translate.svelte'
   import { onMount } from 'svelte'
   import { api, type ContinueItem, type Library } from '../lib/api'
-  import { TYPE_ICONS } from '../lib/library'
   import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
   import { fraction } from '../lib/progress'
   import { player } from '../lib/player.svelte'
   import { fmtPair, fmtTime } from '../lib/time'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import Icon from './Icon.svelte'
+  import { keptLists } from '../lib/kept'
+  import { splitCode } from '../lib/code'
 
   let { libs, onOpen, onGo, onOffline }: {
     libs: Library[]
@@ -17,7 +19,7 @@
     onOffline: (location: string) => void
   } = $props()
 
-  let items = $state<ContinueItem[] | null>(null)
+  let items = $state.raw<ContinueItem[] | null>(null)
   let failed = $state(false)
   // A save made this session (e.g. the pause on the way here) may land after the fetch.
   const withLocal = (r: ContinueItem[]) =>
@@ -26,71 +28,92 @@
       return p && p.positionMs > 0 && c.entry.path in player.progress ? { ...c, positionMs: p.positionMs, durationMs: p.durationMs || c.durationMs } : c
     })
   onMount(() => {
-    api.continueWatching(20).then((r) => (items = withLocal(r ?? [])), () => { items = []; failed = true })
+    const known = keptLists.get('home') as ContinueItem[] | undefined
+    if (known) items = withLocal(known)
+    let alive = true // signed out meanwhile: the next user must not see it
+    api.continueWatching(20).then((r) => { if (!alive) return; keptLists.put('home', r ?? []); items = withLocal(r ?? []) }, () => { if (!known) { items = []; failed = true } })
+    return () => { alive = false }
   })
   const left = (c: ContinueItem) => fmtTime(Math.max(0, c.durationMs - c.positionMs))
+  const first = $derived(items?.[0])
+  const rest = $derived(items?.slice(1) ?? [])
+  const open = (c: ContinueItem) => (c.entry.offline ? onOffline(c.entry.location || c.entry.path.split('/')[0]) : onOpen(c))
 </script>
 
 <div class="home">
-  <header>
-    <h1>Welcome back</h1>
-    <p class="sub">Pick up where you left off.</p>
-    <div class="quick">
-      <button class="btn" onclick={() => onGo(FAVORITES)}>♥ Favourites</button>
-      <button class="btn" onclick={() => onGo(PLAYLISTS)}>Playlists</button>
-      <button class="btn" onclick={() => onGo(HISTORY)}>History</button>
-    </div>
-  </header>
+  {#if items === null}
+    <div class="lead" aria-hidden="true"><div class="cover wait"></div></div>
+  {:else if first}
+    {@const c = first}
+    <!-- What was playing last, as large as it deserves; its cover lights the page. -->
+    {#if c.entry.thumb}<div class="glow" aria-hidden="true"><ThumbImg url={c.entry.thumb + '&v=512'} quiet fade /></div>{/if}
+    <section class="lead" class:offline={c.entry.offline} aria-label="Continue">
+      <button class="cover" data-cover={c.folder} class:wide={c.entry.kind === 'video'} tabindex="-1" aria-hidden="true" onclick={() => open(c)}>
+        {#if c.entry.thumb}<ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={56} />{:else}<KindIcon kind={c.entry.kind} size={56} />{/if}
+      </button>
+      <div class="about">
+        <h1 title={c.entry.name}>{splitCode(tr(c.folderName)).title}</h1>
+        <p class="sub">{tr(c.entry.label ?? c.entry.name)}</p>
+        <div class="line" aria-hidden="true"><span style="width:{fraction(c) * 100}%"></span></div>
+        <div class="act">
+          <button class="btn primary" onclick={() => open(c)}><Icon name="play" fill />Resume</button>
+          <span class="where">{c.entry.offline ? 'Drive offline' : `${left(c)} left of ${fmtTime(c.durationMs)}`}</span>
+        </div>
+      </div>
+    </section>
+  {:else}
+    <section class="empty">
+      <h1>{failed ? 'Your history did not load' : 'Nothing in progress'}</h1>
+      <p>{failed ? 'The server did not answer. Reload the page to try again.' : 'Play a video or a song and it waits here, at the spot where you stopped.'}</p>
+    </section>
+  {/if}
 
-  <section aria-labelledby="cw-title">
-    <h2 id="cw-title">Continue watching</h2>
-    {#if items === null}
-      <div class="row">
-        {#each [0, 1, 2, 3] as i (i)}<div class="card skeleton" aria-hidden="true"></div>{/each}
-      </div>
-    {:else if items.length === 0}
-      <div class="empty">
-        <KindIcon kind="video" size={40} />
-        <p>{failed ? 'Could not load your history.' : 'Nothing in progress yet. Start a video or a song and it shows up here, with the exact spot you stopped.'}</p>
-      </div>
-    {:else}
+  <nav class="quick" aria-label="Your lists">
+    <button class="btn" onclick={() => onGo(FAVORITES)}>Favourites</button>
+    <button class="btn" onclick={() => onGo(PLAYLISTS)}>Playlists</button>
+    <button class="btn" onclick={() => onGo(HISTORY)}>History</button>
+  </nav>
+
+  {#if rest.length}
+    <section aria-labelledby="cw-title">
+      <h2 id="cw-title">Also in progress</h2>
       <ul class="row">
-        {#each items as c (c.entry.path)}
+        {#each rest as c (c.entry.path)}
           <li>
             <button class="card" class:offline={c.entry.offline}
-              aria-label="{c.entry.name}, stopped at {fmtPair(c.positionMs, c.durationMs)}"
-              onclick={() => (c.entry.offline ? onOffline(c.entry.location || c.entry.path.split('/')[0]) : onOpen(c))}>
-              <div class="thumb">
+              aria-label="{c.entry.name}, stopped at {fmtPair(c.positionMs, c.durationMs)}" onclick={() => open(c)}>
+              <div class="thumb" data-cover={c.folder}>
                 {#if c.entry.thumb}
                   <ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={40} />
                 {:else}
                   <KindIcon kind={c.entry.kind} size={40} />
                 {/if}
-                <span class="play" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg></span>
-                <span class="stamp">{fmtPair(c.positionMs, c.durationMs)}</span>
+                <span class="play" aria-hidden="true"><Icon name="play" size={18} fill /></span>
                 <span class="bar"><span style="width:{fraction(c) * 100}%"></span></span>
               </div>
               <div class="meta">
-                <span class="title" title={c.entry.name}>{tr(c.entry.label ?? c.entry.name)}</span>
-                <span class="where" title={c.folder}>{c.folderName}{c.entry.offline ? ' · offline' : ` · ${left(c)} left`}</span>
+                <span class="title" title={c.folder}>{splitCode(tr(c.folderName)).title}</span>
+                <span class="where" title={c.entry.name}>{tr(c.entry.label ?? c.entry.name)}</span>
+                <span class="where">{c.entry.offline ? 'Drive offline' : left(c) + ' left'}</span>
               </div>
             </button>
           </li>
         {/each}
       </ul>
-    {/if}
-  </section>
+    </section>
+  {/if}
 
   {#if libs.length}
     <section aria-labelledby="lib-title">
-      <h2 id="lib-title">Your libraries</h2>
+      <h2 id="lib-title">Libraries</h2>
       <ul class="libs">
         {#each libs as l (l.id)}
           <li>
-            <button class="lib" onclick={() => onGo('lib:' + l.id)}>
-              <span class="icon" aria-hidden="true">{l.icon || TYPE_ICONS[l.type]}</span>
+            <button class="lib" data-go={'lib:' + l.id} onclick={() => onGo('lib:' + l.id)}>
+              <span class="icon" aria-hidden="true">{#if l.icon}{l.icon}{:else}<Icon name={l.type} size={22} />{/if}</span>
               <span class="lname">{l.name}</span>
               <span class="lcount">{l.folders.length} {l.folders.length === 1 ? 'folder' : 'folders'}</span>
+              <Icon name="chevron" />
             </button>
           </li>
         {/each}
@@ -100,48 +123,67 @@
 </div>
 
 <style>
-  .home { height: 100%; overflow: auto; padding: 32px clamp(16px, 4vw, 40px) 40px; }
-  header { margin-bottom: 28px; }
-  .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  h1 { margin: 0; font: 700 28px/1.15 var(--font-display); letter-spacing: -0.02em; }
-  .sub { margin: 6px 0 0; color: var(--muted); }
-  section { margin-bottom: 36px; }
-  h2 { margin: 0 0 14px; font-size: 15px; font-weight: 700; }
-  .row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; }
-  .card { width: 100%; padding: 0; text-align: left; background: transparent; border: 0; border-radius: var(--radius); color: inherit; display: grid; gap: 10px; }
-  .card.skeleton { aspect-ratio: 16 / 9; background: var(--surface-3); animation: pulse 1.4s ease-in-out infinite; }
+  .home { position: relative; isolation: isolate; height: 100%; overflow: hidden auto; padding: 40px clamp(18px, 4vw, 48px) 48px; }
+  .glow {
+    position: absolute; inset: -60px -60px auto; height: 520px; z-index: -1; filter: blur(70px) saturate(1.35); opacity: 0.38; pointer-events: none;
+    -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent);
+  }
+  .lead { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 36px; align-items: center; margin-bottom: 52px; }
+  .cover {
+    position: relative; width: 100%; padding: 0; border: 0; aspect-ratio: 4 / 3; border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-3);
+    display: grid; place-items: center; box-shadow: var(--shadow-lg);
+  }
+  .cover.wide { aspect-ratio: 16 / 9; }
+  .cover::after, .thumb::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--edge); pointer-events: none; }
+  .wait { animation: pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.5; } }
-  .thumb {
-    position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; background: var(--surface-3);
-    display: grid; place-items: center; box-shadow: var(--shadow-sm); transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease);
+  .about { min-width: 0; }
+  h1 {
+    margin: 0; font: 600 34px/1.18 var(--font-display); letter-spacing: -0.025em; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   }
-  .thumb :global(img) { object-fit: cover; }
-  .card:hover .thumb, .card:focus-visible .thumb { transform: translateY(-2px); box-shadow: var(--shadow); }
-  .card.offline { opacity: 0.5; }
-  .play {
-    position: absolute; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
-    background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(6px); opacity: 0; transition: opacity 0.15s;
-  }
-  .play svg { width: 18px; height: 18px; fill: #fff; margin-left: 2px; }
+  .sub { margin: 10px 0 0; color: var(--muted); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .line { height: 3px; max-width: 380px; margin: 26px 0 20px; border-radius: 3px; background: var(--border-strong); overflow: hidden; }
+  .line span, .bar span { display: block; height: 100%; background: var(--accent); }
+  .act { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+  .act .btn { height: 44px; padding: 0 24px 0 20px; font-size: 15px; }
+  .offline { opacity: 0.5; }
+  /* The side panel has these; phones keep it closed. */
+  .quick { display: none; }
+  section { margin-bottom: 48px; }
+  h2 { margin: 0 0 18px; font: 600 19px/1.3 var(--font-display); letter-spacing: -0.015em; }
+  .row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 28px 20px; }
+  .card { width: 100%; padding: 0; text-align: left; background: transparent; border: 0; border-radius: var(--radius); color: inherit; display: grid; gap: 12px; }
+  .thumb { position: relative; aspect-ratio: 4 / 3; border-radius: var(--radius); overflow: hidden; background: var(--surface-3); display: grid; place-items: center; }
+  .thumb :global(img) { transition: transform 0.45s var(--ease), opacity 0.25s; }
+  .card:hover .thumb :global(img) { transform: scale(1.035); }
+  .play { position: absolute; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #f2f0eb; color: #111110; opacity: 0; transition: opacity 0.18s var(--ease); }
+  .play :global(svg) { margin-left: 2px; }
   .card:hover .play, .card:focus-visible .play { opacity: 1; }
-  .stamp {
-    position: absolute; right: 8px; bottom: 10px; padding: 2px 7px; border-radius: 6px;
-    background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(0, 0, 0, 0.55); z-index: 1; }
+  .bar span { background: #e2bf83; }
+  .meta { display: grid; gap: 3px; min-width: 0; }
+  .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .where { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty { max-width: 520px; padding: 24px 0 8px; }
+  .empty p { margin: 12px 0 0; color: var(--muted); font-size: 15px; line-height: 1.55; }
+  .libs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+  .libs li { border-bottom: 1px solid var(--border); }
+  .lib { width: 100%; display: grid; grid-template-columns: 28px 1fr auto 16px; gap: 14px; align-items: center; padding: 16px 8px; text-align: left; background: transparent; border: 0; color: inherit; }
+  .lib:hover { background: var(--hover); }
+  .lib :global(.ic) { color: var(--muted); }
+  .icon { display: grid; place-items: center; font-size: 20px; }
+  .icon :global(.ic) { color: var(--accent); }
+  .lname { font-weight: 500; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lcount { color: var(--muted); font-size: 13px; }
+  @media (max-width: 767px) {
+    .home { padding: 20px 18px 32px; }
+    .lead { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-bottom: 30px; }
+    h1 { font-size: 25px; }
+    .line { margin: 18px 0 16px; max-width: none; }
+    .quick { display: flex; gap: 8px; margin-bottom: 36px; }
+    .quick .btn { flex: 1; justify-content: center; padding: 0 8px; }
+    .row { grid-template-columns: 1fr 1fr; gap: 24px 14px; }
+    section { margin-bottom: 40px; }
   }
-  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.25); }
-  .bar span { display: block; height: 100%; background: var(--accent); }
-  .meta { display: grid; gap: 2px; min-width: 0; }
-  .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .where { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .empty { display: flex; gap: 16px; align-items: center; padding: 20px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); max-width: 640px; }
-  .empty p { margin: 0; }
-  .libs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
-  .lib {
-    width: 100%; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
-    padding: 14px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: inherit;
-  }
-  .lib:hover { border-color: var(--border-strong); background: var(--surface-3); }
-  .icon { grid-row: span 2; font-size: 26px; }
-  .lname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lcount { color: var(--muted); font-size: 12px; }
 </style>

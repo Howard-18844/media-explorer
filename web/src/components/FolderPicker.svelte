@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
   import { api, type TreeNode, type Volume } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
@@ -66,7 +67,7 @@
         <div class="row">
           {#if n.hasChildren && !isOffline(n)}
             <button class="twisty" aria-label={(open[n.path] ? 'Collapse ' : 'Expand ') + n.name}
-              aria-expanded={!!open[n.path]} onclick={() => toggleOpen(n)}>{open[n.path] ? '▾' : '▸'}</button>
+              aria-expanded={!!open[n.path]} onclick={() => toggleOpen(n)}><span class="chev" class:down={open[n.path]}><Icon name="chevron" size={12} /></span></button>
           {:else}
             <span class="twisty"></span>
           {/if}
@@ -74,7 +75,7 @@
             <input type="checkbox" checked={covered(n.path) || sel.includes(n.path) || inSel(n.path)}
               disabled={isOffline(n) || covered(n.path) || inSel(n.path)}
               onchange={() => (sel = togglePick(sel, n.path))} />
-            <span>{n.drive ? '💾 ' : ''}{n.name}{n.drive && n.online !== false ? driveInfo(n) : ''}{isOffline(n) ? ' (offline)' : ''}</span>
+            <span>{n.name}{n.drive && n.online !== false ? driveInfo(n) : ''}{isOffline(n) ? ' (offline)' : ''}</span>
           </label>
         </div>
         {#if open[n.path]}{@render list(n.path)}{/if}
@@ -100,6 +101,8 @@
 </dialog>
 
 <style>
+  .chev { display: inline-block; }
+  .chev.down { transform: rotate(90deg); }
   dialog {
     width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--border);
     border-radius: 8px; background: var(--surface-2); color: var(--text);

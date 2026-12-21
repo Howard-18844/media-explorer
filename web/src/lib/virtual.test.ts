@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeLayout, fitTile, visibleRange, indexAt, indicesInRect } from './virtual'
+import { computeLayout, fillTile, fitTile, visibleRange, indexAt, indicesInRect } from './virtual'
 
 describe('virtual', () => {
   it('computeLayout cols and rows', () => {
@@ -61,4 +61,15 @@ describe('fitTile', () => {
     expect(fitTile(500, 96)).toBe(96)
     expect(fitTile(590, 160)).toBe(160)
   })
+})
+
+describe('fillTile', () => {
+  it('fills the row and keeps the number of columns', () => {
+    const t = fillTile(1000, 160, 16)
+    const l = computeLayout(10, 1016, t, 16)
+    expect(l.cols).toBe(5)
+    expect(l.cols * (t + 16) - 16).toBeGreaterThan(994)
+    expect(l.cols * (t + 16) - 16).toBeLessThanOrEqual(1000)
+  })
+  it('never goes below one column', () => expect(fillTile(300, 384, 16)).toBe(300))
 })

@@ -302,14 +302,25 @@ public class MainActivity extends Activity {
         t.setText(getString(R.string.unreachable, server));
         t.setTextSize(17);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(40, 0, 40, 40);
+        t.setTextColor(getColor(R.color.text));
+        t.setPadding(40, 0, 40, 60);
         Button retry = new Button(this), change = new Button(this);
+        retry.setBackgroundResource(R.drawable.pill_accent);
+        retry.setTextColor(getColor(R.color.accent_fg));
+        change.setBackgroundResource(R.drawable.pill);
+        int side = (int) (28 * getResources().getDisplayMetrics().density);
+        for (Button b : new Button[]{retry, change}) {
+            b.setAllCaps(false);
+            b.setStateListAnimator(null);
+            b.setPadding(side, 0, side, 0);
+        }
         retry.setText(R.string.retry);
         retry.setOnClickListener(v -> openServer());
         change.setText(R.string.change_server);
         change.setOnClickListener(v -> askServer());
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         box.addView(t);
+        p.setMargins(0, 0, 0, side / 2);
         box.addView(retry, p);
         box.addView(change, p);
         root.addView(box, full());

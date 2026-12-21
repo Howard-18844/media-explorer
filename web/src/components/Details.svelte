@@ -15,6 +15,7 @@
 </script>
 
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { tr } from '../lib/translate.svelte'
   import type { Entry } from '../lib/api'
   import type { Sel } from '../lib/selection'
@@ -69,8 +70,8 @@
   {#snippet cell({ entry: e })}
     <div class="row" class:offline={e.offline} style="grid-template-columns:{COLS}">
       <span class="name" title={e.name}><KindIcon kind={e.kind} size={16} /><span class="t">{tr(e.label ?? e.name)}</span>
-        {#if e.favorite}<span class="fav" role="img" aria-label="Favourite">♥</span>{/if}
-        {#if e.watched}<span class="seen" role="img" aria-label="Watched">✓</span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}</span>
+        {#if e.favorite}<span class="fav" role="img" aria-label="Favourite"><Icon name="heart" size={13} fill /></span>{/if}
+        {#if e.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}</span>
       <span class="t">{type(e)}</span>
       <span class="t right">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>
       <span class="t">{new Date(e.mtime).toLocaleString()}</span>
@@ -83,15 +84,15 @@
 </Grid>
 
 <style>
-  .row { display: grid; align-items: center; height: 28px; padding: 0 8px; gap: 8px; font-size: 13px; }
+  .row { display: grid; align-items: center; height: 28px; padding: 0 12px; gap: 12px; font-variant-numeric: tabular-nums; font-size: 13px; }
   .row.offline { opacity: 0.45; }
   .h { background: transparent; border: 0; padding: 0; text-align: left; color: var(--muted); font-size: 12px; white-space: nowrap; }
   button.h:hover { color: var(--text); }
   .right { text-align: right; justify-self: end; }
   .arrow { margin-left: 4px; font-size: 9px; }
   .name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .fav { color: var(--danger); }
-  .seen { color: var(--ok); font-weight: 700; }
+  .fav { color: var(--accent); }
+  .seen { color: var(--ok); font-weight: 600; }
   .part { color: var(--muted); font-size: 11px; }
   .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 </style>

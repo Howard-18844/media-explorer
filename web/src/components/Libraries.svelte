@@ -1,7 +1,7 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import type { Library } from '../lib/api'
   import { libraryId } from '../lib/nav'
-  import { TYPE_ICONS } from '../lib/library'
 
   let { libs, current, isAdmin, onGo, onEdit, onReorder }: {
     libs: Library[]
@@ -40,7 +40,7 @@
   <div class="head">
     <span class="title">Libraries</span>
     {#if isAdmin}
-      <button class="iconbtn add" aria-label="Add library" title="Add library" onclick={() => onEdit(null)}>＋</button>
+      <button class="iconbtn add" aria-label="Add library" title="Add library" onclick={() => onEdit(null)}><Icon name="plus" /></button>
     {/if}
   </div>
   <ul>
@@ -53,13 +53,13 @@
             <button class="grip" draggable="true" aria-label="Move {l.name}" title="Drag to re-order"
               ondragstart={(e) => { dragFrom = i; e.dataTransfer?.setData('text/plain', String(l.id)) }}
               ondragend={() => { dragFrom = null; dropAt = null }}
-              onkeydown={(e) => handleKey(e, i)}>⠿</button>
+              onkeydown={(e) => handleKey(e, i)}><Icon name="grip" size={14} /></button>
           {/if}
-          <button class="name" aria-current={activeId === l.id ? 'page' : undefined} onclick={() => onGo('lib:' + l.id)}>
-            <span class="icon">{l.icon || TYPE_ICONS[l.type]}</span> {l.name}
+          <button class="name" data-go={'lib:' + l.id} aria-current={activeId === l.id ? 'page' : undefined} onclick={() => onGo('lib:' + l.id)}>
+            <span class="icon">{#if l.icon}{l.icon}{:else}<Icon name={l.type} size={17} />{/if}</span><span class="lname">{l.name}</span>
           </button>
           {#if isAdmin}
-            <button class="edit" aria-label="Edit {l.name}" title="Edit library" onclick={() => onEdit(l)}>✎</button>
+            <button class="edit" aria-label="Edit {l.name}" title="Edit library" onclick={() => onEdit(l)}><Icon name="edit" size={14} /></button>
           {/if}
         </div>
       </li>
@@ -68,20 +68,26 @@
 </nav>
 
 <style>
-  .libs { padding: 0 2px 6px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
-  .head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 2px 8px; }
-  .title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .libs { padding: 0; }
+  .head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 2px 10px; }
+  .title { font-size: 12px; font-weight: 500; color: var(--faint); }
   .add { width: 24px; height: 24px; font-size: 14px; color: var(--muted); }
-  ul { list-style: none; margin: 0; padding: 0 0 0 4px; }
+  ul { list-style: none; margin: 0; padding: 0; }
   li { border-top: 2px solid transparent; }
   li.drop { border-top-color: var(--accent); }
   .row { display: flex; align-items: center; border-radius: var(--radius-sm); }
   .row:hover { background: var(--hover); }
   .row.sel { background: var(--selected); }
-  .name { flex: 1; min-width: 0; text-align: left; background: transparent; border: 0; padding: 4px 4px 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { flex: 1; min-width: 0; text-align: left; background: transparent; border: 0; padding: 7px 4px 7px 10px; display: flex; align-items: center; gap: 10px; font-weight: 500; color: var(--muted); }
+  .lname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon { display: grid; place-items: center; width: 17px; flex: none; }
+  .row:hover .name, .sel .name { color: var(--text); }
+  .sel .icon { color: var(--accent); }
   .grip, .edit { flex: none; width: 18px; background: transparent; border: 0; padding: 0; color: var(--muted); font-size: 12px; }
-  .grip { cursor: grab; }
+  .grip, .edit { display: grid; place-items: center; height: 28px; }
+  .grip { cursor: grab; order: 3; opacity: 0; }
+  .row:hover .grip, .grip:focus-visible { opacity: 1; }
   .edit { width: 24px; visibility: hidden; }
   .row:hover .edit, .edit:focus-visible { visibility: visible; }
-  @media (hover: none) { .edit { visibility: visible; } }
+  @media (hover: none) { .edit { visibility: visible; } .grip { opacity: 1; } }
 </style>

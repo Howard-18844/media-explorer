@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
   import { api, type TermCount, type TermKind, type TermLists } from '../lib/api'
   import { fold, loadForms } from '../lib/fold'
@@ -67,7 +68,7 @@
 
   <div class="line">
     {#each picks as p (p.kind)}
-      <button class="pill drop" aria-expanded={open === p.kind} onclick={() => { open = open === p.kind ? null : p.kind; find = '' }}>{p.label} ▾</button>
+      <button class="pill drop" aria-expanded={open === p.kind} onclick={() => { open = open === p.kind ? null : p.kind; find = '' }}>{p.label}<span class="dn"><Icon name="chevron" size={11} /></span></button>
     {/each}
     <select class="field" aria-label="Watched" value={filters.watched} onchange={(e) => onChange({ ...filters, watched: e.currentTarget.value as Filters['watched'] })}>
       {#each WATCHED as w (w.v)}<option value={w.v}>{w.label}</option>{/each}
@@ -76,7 +77,7 @@
       <option value={0}>Any rating</option>
       {#each [5, 4, 3, 2, 1] as n (n)}<option value={n}>{'★'.repeat(n)}{n < 5 ? ' or more' : ''}</option>{/each}
     </select>
-    <button class="pill" aria-pressed={filters.favorite} onclick={() => onChange({ ...filters, favorite: !filters.favorite })}>♥ Favourites</button>
+    <button class="pill" aria-pressed={filters.favorite} onclick={() => onChange({ ...filters, favorite: !filters.favorite })}>Favourites</button>
     <button class="pill" aria-pressed={filters.here && !!here} disabled={!here} title={here ? 'Only ' + here + ' and its subfolders' : 'Open a folder to limit the search to it'}
       onclick={() => onChange({ ...filters, here: !filters.here })}>This folder only</button>
   </div>
@@ -110,10 +111,11 @@
 </div>
 
 <style>
+  .dn { display: inline-block; vertical-align: -1px; margin-left: 5px; transform: rotate(90deg); }
   .sbar { flex: none; display: grid; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--border); max-height: 65%; overflow: auto; }
   .head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; }
   .close { grid-column: 2; grid-row: 1 / span 2; }
-  h2 { margin: 0; font: 700 18px/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  h2 { margin: 0; font: 600 18px/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta, .hint { color: var(--muted); font-size: 12px; }
   .hint { margin: 0; }
   .err { color: var(--danger); }

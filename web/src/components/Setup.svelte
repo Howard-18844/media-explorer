@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Mark from './Mark.svelte'
   import { api } from '../lib/api'
   let { onDone }: { onDone: () => void } = $props()
   let username = $state('')
@@ -22,6 +23,7 @@
 
 <div class="center">
   <form class="card" onsubmit={submit}>
+    <Mark size={52} />
     <h1>Welcome to Media Explorer</h1>
     <p style="margin:0;color:var(--muted)">Create the administrator account to get started.</p>
     <label>Username <input bind:value={username} autocomplete="username" required /></label>

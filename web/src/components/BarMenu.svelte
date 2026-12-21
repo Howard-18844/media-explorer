@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string | number">
+  import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { player } from '../lib/player.svelte'
 
@@ -97,7 +98,7 @@
     <div class="list" role="menu" aria-label={label} bind:this={list}>
       {#each options as o (o.value)}
         <button role="menuitemradio" aria-checked={o.value === value} class:sel={o.value === value} onclick={() => pick(o.value)}>
-          <span class="tick" aria-hidden="true">{o.value === value ? '✓' : ''}</span>{o.label}
+          <span class="tick" aria-hidden="true">{#if o.value === value}<Icon name="check" size={14} />{/if}</span>{o.label}
         </button>
       {/each}
     </div>
@@ -108,17 +109,20 @@
   .menu { position: relative; flex: none; min-width: 0; }
   .mbtn {
     height: 30px; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 8px;
-    background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted); font-size: 12px;
+    background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font-size: 13px; font-weight: 500;
   }
-  .mbtn:hover:not(:disabled), .mbtn.open { color: var(--text); border-color: var(--border-strong); }
-  .mbtn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .mbtn:hover:not(:disabled), .mbtn.open { color: var(--text); background: var(--hover); }
+  .mbtn.on { color: var(--accent); }
   .mbtn:disabled { opacity: 0.5; }
   .cur { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mbtn svg { transition: rotate 0.2s var(--ease-out); }
+  .mbtn.open svg { rotate: 180deg; }
   .mbtn svg { width: 10px; height: 10px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .list {
     position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 70; width: max-content; min-width: 100%; max-width: min(320px, 90vw);
-    max-height: min(320px, 60vh); overflow-y: auto; padding: 4px; display: grid;
-    background: #1c1c1e; color: #fff; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--radius); box-shadow: var(--shadow-lg);
+    max-height: min(320px, 60vh); overflow-y: auto; padding: 4px; display: grid; transform-origin: 90% 100%; animation: me-open 0.18s var(--ease-out);
+    --accent: #d8b57a; --accent-strong: #ebcf9f; --accent-fg: #1d1609; 
+    background: #262624; color: #fff; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--radius); box-shadow: var(--shadow-lg);
   }
   .list button {
     display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px 8px 6px; border: 0; border-radius: var(--radius-sm);

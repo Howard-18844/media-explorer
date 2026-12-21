@@ -76,17 +76,17 @@
 
 <style>
   .wrap { position: relative; flex: 1; min-width: 0; }
-  .crumbs, .edit { width: 100%; height: 34px; padding: 0 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-  .crumbs:hover { border-color: var(--border-strong); }
+  .crumbs, .edit { width: 100%; height: 34px; padding: 0 6px; background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); }
+  .crumbs:hover { background: var(--hover); }
   .edit:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .crumbs { display: flex; align-items: center; gap: 2px; overflow-x: auto; overflow-y: hidden; white-space: nowrap; cursor: text; scrollbar-width: none; position: relative; }
   .crumbs::-webkit-scrollbar { display: none; }
   .edit[aria-invalid="true"] { border-color: var(--danger); }
   .crumbs.lib { cursor: default; }
-  .seg { flex: none; background: transparent; border: 0; padding: 3px 7px; border-radius: var(--radius-sm); font-weight: 500; }
+  .seg { flex: none; background: transparent; border: 0; padding: 3px 7px; border-radius: var(--radius-sm); font-weight: 500; color: var(--muted); font-size: 14px; }
   .seg:last-child { color: var(--text); font-weight: 600; }
   .seg:hover { background: var(--hover); }
-  .sep { color: var(--muted); }
+  .sep { color: var(--faint); }
   .crumbs.lib .seg:hover { background: transparent; }
   /* On a phone the path has a row of its own under the buttons (the toolbar wraps). */
   @media (max-width: 767px) {

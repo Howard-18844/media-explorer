@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import type { LibraryView } from '../lib/api'
   import Breadcrumb from './Breadcrumb.svelte'
   import { translations } from '../lib/translate.svelte'
@@ -60,9 +61,9 @@
   <Breadcrumb {path} bind:error {libName} {onGo} />
   <div class="search" role="search">
     <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-    <input bind:this={searchEl} type="search" placeholder="Search files and folders" aria-label="Search" value={search}
+    <input bind:this={searchEl} type="search" placeholder="Search" aria-label="Search" value={search}
       oninput={(e) => onSearch(e.currentTarget.value)} onkeydown={searchKey} spellcheck="false" autocomplete="off" />
-    {#if search}<button class="clear" aria-label="Clear search" onclick={() => { onSearchClear(); searchEl?.focus() }}>×</button>{/if}
+    {#if search}<button class="clear" aria-label="Clear search" onclick={() => { onSearchClear(); searchEl?.focus() }}><Icon name="close" size={12} /></button>{/if}
   </div>
   <button class="iconbtn" aria-label="Search filters" title="Search by tag, voice actor, circle…" aria-pressed={filtersOpen} onclick={onFilters}>
     <svg viewBox="0 0 16 16"><path d="M2 3.5h12L9.5 9v4l-3-1.5V9z" /></svg>
@@ -87,7 +88,7 @@
     {/if}
   </button>
   <input class="size" type="range" min="96" max="384" step="8" aria-label="Thumbnail size"
-    value={tileSize} disabled={view !== 'grid'} oninput={(e) => onSize(Number(e.currentTarget.value))} />
+    value={tileSize} style="--pct:{((tileSize - 96) / 288) * 100}%" disabled={view !== 'grid'} oninput={(e) => onSize(Number(e.currentTarget.value))} />
   <button class="iconbtn" aria-label={hoverSound ? 'Hover sound on' : 'Hover sound off'}
     title={hoverSound ? 'Hover sound on' : 'Hover sound off'} onclick={onToggleSound}>
     {#if hoverSound}
@@ -108,26 +109,26 @@
 </div>
 
 <style>
-  .toolbar { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--border); }
-  .search { position: relative; flex: 0 1 320px; min-width: 140px; display: flex; align-items: center; margin: 0 6px; }
+  .toolbar { display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 12px; }
+  .search { position: relative; flex: 0 1 340px; min-width: 140px; display: flex; align-items: center; margin: 0 8px; }
   .search svg { position: absolute; left: 11px; width: 15px; height: 15px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; pointer-events: none; }
   .search input {
-    width: 100%; height: 34px; padding: 0 30px 0 34px; border-radius: 999px; border: 1px solid var(--border);
-    background: var(--surface-2); color: var(--text);
+    width: 100%; height: 36px; padding: 0 30px 0 36px; border-radius: 999px; border: 1px solid transparent;
+    background: var(--surface-3); color: var(--text);
   }
   .search input::-webkit-search-cancel-button { display: none; }
+  .search input::placeholder { color: var(--muted); }
   .search input:hover { border-color: var(--border-strong); }
   .search input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .clear { position: absolute; right: 6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--hover); color: var(--muted); line-height: 1; }
+  .clear { display: grid; place-items: center; padding: 0; position: absolute; right: 6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--hover); color: var(--muted); line-height: 1; }
   .clear:hover { color: var(--text); }
   .size { width: 90px; }
-  .libview { display: flex; flex: none; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
-  .libview button { background: transparent; border: 0; padding: 0 12px; height: 32px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-  .libview button + button { border-left: 1px solid var(--border); }
+  .libview { display: flex; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface-3); }
+  .libview button { background: transparent; border: 0; padding: 0 12px; height: 28px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
   .libview button:hover { background: var(--hover); }
-  .libview button[aria-pressed='true'] { background: var(--selected); color: var(--text); }
-  .tl { font-size: 15px; font-weight: 700; color: var(--muted); }
-  .tl[aria-pressed='true'] { background: var(--selected); color: var(--accent-strong); }
+  .libview button[aria-pressed='true'] { background: var(--bg); color: var(--text); box-shadow: var(--shadow-sm); }
+  .tl { font-size: 15px; font-weight: 500; color: var(--muted); }
+  .tl[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); }
   .tl.warn { box-shadow: inset 0 -2px 0 var(--danger); }
   .narrow { display: none; }
   /* Phones sign out from the settings; the row has no space for it. */

@@ -92,6 +92,9 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 36 | Settings icon is a gear | Done | |
 | 37 | Better Settings window | Done | Tabs, switches, service status and usage |
 | 38 | Take the look and features of kikoeta and preen | Not started | List below |
+| 70 | Website and app look premium | Partly | Graphite and champagne gold, new Home, drawn icons, new app icon; works on desktop, phone size and an emulator, not checked on the ZX707 yet |
+| 71 | Animation | Partly | Covers travel from the grid into their page, the player and back; menus, dialogs and buttons move a little; off with reduced motion; not checked on the ZX707 yet |
+| 72 | Website feels smooth | Partly | Pages seen before open at once, others start loading on press; lighter scrolling; the picture stays while a converted video jumps; measured on this PC, not checked on the server or the ZX707 yet |
 
 ## From kikoeta and preen (asked for: "incorporate the features they have")
 

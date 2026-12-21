@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import type { TermKind, Work } from '../lib/api'
   import WorkFinder from './WorkFinder.svelte'
   import { tr } from '../lib/translate.svelte'
@@ -40,7 +41,7 @@
     {#if work.altTitle}<p class="alt">{work.altTitle}</p>{/if}
     <p class="facts">
       <a href={link} target="_blank" rel="noopener noreferrer">{work.code}</a>
-      {#if work.rating}<span>★ {work.rating.toFixed(1)}</span>{/if}
+      {#if work.rating}<span class="rate"><Icon name="star" size={13} fill />{work.rating.toFixed(1)}</span>{/if}
     </p>
     {#each ROWS as r (r.kind)}
       {@const list = r.kind === 'month' ? (work.released ? [{ kind: r.kind, name: work.released, alt: '' }] : []) : (work.terms ?? []).filter((t) => t.kind === r.kind)}
@@ -70,10 +71,11 @@
   .alt { color: var(--muted); word-break: break-word; }
   .facts { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
   .facts a { color: var(--accent-strong); font-weight: 600; }
+  .rate { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-variant-numeric: tabular-nums; }
   .row { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: baseline; }
   .lab { color: var(--muted); font-size: 12px; }
   .terms { display: flex; flex-wrap: wrap; gap: 5px; }
-  .term { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-weight: 600; text-align: left; }
+  .term { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--hover); color: var(--text); font-size: 13px; font-weight: 500; text-align: left; }
   .term:hover { background: var(--selected); }
   .fix { justify-self: start; padding: 0; background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; }
 </style>

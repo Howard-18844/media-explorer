@@ -11,9 +11,8 @@
 </div>
 
 <style>
-  .seg { display: inline-flex; flex: none; border: 1px solid var(--border-strong); border-radius: 999px; overflow: hidden; }
-  button { height: 30px; padding: 0 14px; background: transparent; border: 0; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
-  button + button { border-left: 1px solid var(--border-strong); }
+  .seg { display: inline-flex; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface-3); }
+  button { height: 28px; padding: 0 14px; border-radius: 999px; background: transparent; border: 0; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   button:hover { background: var(--hover); }
-  button[aria-pressed='true'] { background: var(--selected); color: var(--text); }
+  button[aria-pressed='true'] { background: var(--bg); color: var(--text); box-shadow: var(--shadow-sm); }
 </style>

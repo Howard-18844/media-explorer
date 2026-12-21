@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onMount, untrack } from 'svelte'
   import { api, ApiError, type Library, type LibraryType } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
@@ -20,7 +21,7 @@
     { value: 'photos', label: 'Photos' },
     { value: 'mixed', label: 'Mixed' },
   ]
-  const BADGES = { ok: '● online', offline: '○ offline', missing: '⚠ missing' }
+  const BADGES = { ok: 'Online', offline: 'Offline', missing: 'Missing' }
 
   const init = untrack(() => lib) // the form starts from the library as opened
   let dlg: HTMLDialogElement
@@ -123,7 +124,7 @@
           <li>
             <span class="path" title={p}>{p}</span>
             <span class="badge {st}">{BADGES[st]}</span>
-            <button type="button" class="rm" aria-label="Remove {p}" onclick={() => (folders = folders.filter((x) => x !== p))}>✕</button>
+            <button type="button" class="rm" aria-label="Remove {p}" onclick={() => (folders = folders.filter((x) => x !== p))}><Icon name="close" size={14} /></button>
           </li>
         {/each}
       </ul>
@@ -165,13 +166,13 @@
   .body { padding: 20px 24px; user-select: text; }
   h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
   .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
-  .field > span { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .field > span { font-size: 12px; font-weight: 600; color: var(--muted); }
   input, select { padding: 5px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); }
   input.icon { width: 80px; }
   .folders { list-style: none; margin: 0; padding: 0; }
   .folders li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
   .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge { flex: none; font-size: 12px; color: #2e8b57; }
+  .badge { flex: none; font-size: 12px; color: var(--ok); }
   .badge.offline { color: var(--muted); }
   .badge.missing { color: var(--danger); }
   .rm { flex: none; background: transparent; border: 0; color: var(--muted); }

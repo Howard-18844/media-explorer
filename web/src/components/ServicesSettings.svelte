@@ -219,14 +219,14 @@
 <style>
   .block { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; display: grid; gap: 10px; }
   .head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  h4 { margin: 0; font-size: 15px; font-weight: 700; }
+  h4 { margin: 0; font-size: 15px; font-weight: 600; }
   .tag { color: var(--muted); font-size: 12px; }
   .lead { margin: 4px 0 12px; color: var(--muted); font-size: 13px; max-width: 64ch; }
   .hint { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   .bad { margin: 0; color: var(--danger); font-size: 13px; font-weight: 600; }
 
   .meter { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; }
-  .pill { justify-self: start; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .pill { justify-self: start; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .pill.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
   .pill.rest { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
   .pill.off { background: var(--hover); color: var(--muted); }
@@ -248,7 +248,7 @@
   .link:hover { color: var(--text); }
 
   .check { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .btn { flex: none; padding: 5px 12px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; }
+  .btn { flex: none; padding: 5px 12px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: 999px; font-size: 13px; font-weight: 500; }
   .btn:hover:not(:disabled) { background: var(--hover); }
   .result { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--danger); font-size: 13px; }
   .result.ok { color: var(--ok); }
@@ -258,7 +258,7 @@
   .savebar { position: sticky; bottom: -28px; display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin: 4px -28px -28px; padding: 12px 28px; background: var(--surface); border-top: 1px solid var(--border); }
   .msg { color: var(--muted); font-size: 13px; }
   .msg.bad { color: var(--danger); }
-  .primary { padding: 7px 20px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: var(--radius-sm); font-weight: 700; }
+  .primary { padding: 7px 20px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: 999px; font-weight: 600; }
   .primary:disabled { opacity: 0.45; }
   @media (max-width: 639px) {
     .grid, .grid.two { grid-template-columns: 1fr; }

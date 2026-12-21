@@ -2,14 +2,6 @@ import type { Entry, Library, LibraryType } from './api'
 
 export type { Library, LibraryFolder, LibraryType, LibraryView, Volume } from './api'
 
-export const TYPE_ICONS: Record<LibraryType, string> = {
-  movies: '🎬',
-  tv: '📺',
-  music: '🎵',
-  photos: '🖼',
-  mixed: '📚',
-}
-
 export function defaultSort(t: LibraryType): { sort: 'name' | 'mtime'; order: 'asc' | 'desc' } {
   return t === 'photos' ? { sort: 'mtime', order: 'desc' } : { sort: 'name', order: 'asc' }
 }

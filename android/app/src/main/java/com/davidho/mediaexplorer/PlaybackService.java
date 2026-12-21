@@ -135,7 +135,7 @@ public class PlaybackService extends Service {
         PendingIntent openApp = PendingIntent.getActivity(this, 0,
             getPackageManager().getLaunchIntentForPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE);
         Notification note = new Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_note)
+            .setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.accent))
             .setContentTitle(n.title)
             .setContentText(n.artist)
             .setLargeIcon(n.art)

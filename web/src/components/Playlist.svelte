@@ -41,8 +41,8 @@
 <style>
   .pl { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   header { flex: none; display: grid; grid-template-columns: 1fr auto; padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
-  .label { grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
-  .src { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .label { grid-column: 1 / -1; font-size: 12px; color: var(--faint); }
+  .src { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; align-self: center; }
   ol { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 8px; }
   .row {
