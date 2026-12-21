@@ -114,6 +114,7 @@ func (s *Service) PlanUp(paths []string, contents bool) []UpPlan {
 // MoveUp moves each one level up, beside the folder it is in; with contents,
 // what is in each folder instead, and the emptied folder goes to Delete.
 func (s *Service) MoveUp(ctx context.Context, paths []string, contents bool) *Result {
+	ctx = context.WithoutCancel(ctx)
 	r := newResult()
 	batch, end := s.begin()
 	for _, p := range s.places(paths, r) {

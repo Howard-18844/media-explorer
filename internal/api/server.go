@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/fileops"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
@@ -62,6 +64,9 @@ type Deps struct {
 	Translator Translator
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
+	// Files renames, moves and deletes; Dupes finds copies. nil: turned off.
+	Files *fileops.Service
+	Dupes *dupes.Service
 }
 
 type server struct {
@@ -122,6 +127,7 @@ func (s *server) handler() http.Handler {
 	s.registerWorks(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
+	s.registerFiles(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

@@ -24,8 +24,10 @@ import (
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/db"
+	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/fileops"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
@@ -103,6 +105,9 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	gate := idle.New(cfg.IdleWait)
 	q.Hold = gate.Left
 	registerJobs(q, store, roots, runner, gen, bus)
+	files := &fileops.Service{DB: database, Roots: roots, Bus: bus, Online: monitor.Online, Renamed: gen.Moved, Keep: []string{dataDir}}
+	copies := &dupes.Service{DB: database, Roots: roots, Online: monitor.Online, Q: q, Idle: gate, Files: files}
+	q.Handle(dupes.Kind, copies.Handle)
 	q.Start(ctx)
 
 	// Drive state must be known before the first scan so an unplugged drive
@@ -111,9 +116,11 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		slog.Error("initial volume check failed", "err", err)
 	}
 
-	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor}
+	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor, Moving: &sync.Mutex{}}
 	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	watcher.Idle = gate
+	files.Scan, files.Watch = scanner, watcher
+	files.Recover() // before any scan sees a change that was cut off
 	var wg sync.WaitGroup
 	wg.Add(4)
 	// Registered after the first Check: drives already online are covered by
@@ -128,6 +135,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			files.Recover()
 			watcher.WatchTree(filepath.Join(root.Path, v.Rel))
 			if err := watcher.Rescan(ctx, root, v.Rel); err != nil && ctx.Err() == nil {
 				slog.Error("rescan of returned volume failed", "root", v.Root, "volume", v.Name, "err", err)
@@ -178,7 +186,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
-		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients,
+		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Files: files, Dupes: copies,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
 				"volumes": volumeCounts(monitor.List())}

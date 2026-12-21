@@ -57,6 +57,12 @@ func (s *server) resolveEntry(p string) (config.Root, index.FileRow, int, string
 		return root, index.FileRow{}, http.StatusBadRequest, "not allowed on a root"
 	}
 	row, err := s.Store.Lookup(root.Name, rel)
+	if errors.Is(err, sql.ErrNoRows) && s.Files != nil {
+		// Renamed or moved while a page, or a player, still has the old path.
+		if now, ok := s.Files.Follow(root.Name, rel); ok {
+			row, err = s.Store.Lookup(root.Name, now)
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return root, row, http.StatusNotFound, "not found"
 	}

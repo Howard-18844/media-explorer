@@ -83,6 +83,7 @@ type NewName struct {
 // Rename gives each its new name. With beside, subtitles and lyrics named like
 // a file are renamed with it.
 func (s *Service) Rename(ctx context.Context, items []NewName, beside bool) *Result {
+	ctx = context.WithoutCancel(ctx) // a closed page doesn't stop it half way
 	r := newResult()
 	batch, end := s.begin()
 	// What is deepest first, so no path changes before its turn.
@@ -252,6 +253,7 @@ func (s *Service) toTrash(root config.Root, batch int64, rel string, r *Result) 
 
 // Delete moves each to the Delete folder at the top of its own drive.
 func (s *Service) Delete(ctx context.Context, paths []string) *Result {
+	ctx = context.WithoutCancel(ctx)
 	r := newResult()
 	batch, end := s.begin()
 	for _, p := range s.places(paths, r) {
@@ -268,6 +270,7 @@ func (s *Service) Delete(ctx context.Context, paths []string) *Result {
 
 // Undo takes back everything one press of a button did, last step first.
 func (s *Service) Undo(ctx context.Context, batch int64) *Result {
+	ctx = context.WithoutCancel(ctx)
 	r := newResult()
 	next, end := s.begin()
 	list, err := s.ops(`batch=? AND state='done' AND kind<>? ORDER BY id DESC`, batch, kindUndo)

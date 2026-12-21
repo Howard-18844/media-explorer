@@ -139,6 +139,7 @@ func (s *Service) Trash() ([]Deleted, error) {
 // Restore puts things from Delete back where they were, with a number when
 // the name has been taken since.
 func (s *Service) Restore(ctx context.Context, ids []int64) *Result {
+	ctx = context.WithoutCancel(ctx)
 	r := newResult()
 	batch, end := s.begin()
 	rows, err := s.trashRows()
