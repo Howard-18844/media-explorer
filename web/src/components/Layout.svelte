@@ -1002,7 +1002,7 @@
   .app.fs :global(.stage .top) { transition: opacity 0.25s var(--ease); }
   .app.hidectl > :global(footer.bar), .app.hidectl :global(.stage .top) { opacity: 0; pointer-events: none; }
   .app.hidectl { cursor: none; }
-  .app.fs:not(.hidectl) :global(.stage .cc) { bottom: calc(var(--bar-h) + 36px); }
+  .app.fs:not(.hidectl) :global(.stage .cc) { bottom: max(var(--cc-pos), calc(var(--bar-h) + 36px)); }
   .app.fs :global(.toolbar), .app.fs .tree, .app.fs .split, .app.fs .preview { display: none; }
   .backdrop { display: none; }
   @media (min-width: 768px) and (max-width: 1100px) {
@@ -1025,7 +1025,7 @@
     .app:has(> :global(footer.bar.idle)) { padding-bottom: var(--safe-bottom); }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
     .tree.open, .preview.open { transform: none; }
-    .app.fs:not(.hidectl) :global(.stage .cc) { bottom: 168px; }
+    .app.fs:not(.hidectl) :global(.stage .cc) { bottom: max(var(--cc-pos), 168px); }
     .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.6); animation: me-fade 0.25s var(--ease); }
   }
 </style>
