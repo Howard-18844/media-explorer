@@ -225,6 +225,10 @@ type dlProduct struct {
 	} `json:"genres"`
 	TypeName string          `json:"work_type_string"`
 	Thumb    json.RawMessage `json:"image_thumb"`
+	Main     json.RawMessage `json:"image_main"` // these four as they may be: see media
+	Samples  json.RawMessage `json:"image_samples"`
+	Movies   json.RawMessage `json:"movies"`
+	Trials   json.RawMessage `json:"trials"`
 	Creators json.RawMessage `json:"creaters"` // an object, or [] when there are none
 	Editions []struct {
 		Workno string `json:"workno"`

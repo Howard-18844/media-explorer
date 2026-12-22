@@ -161,6 +161,9 @@ func (c *Client) Cover(ctx context.Context, p string) ([]byte, string, error) {
 		return nil, "", ErrRefused
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		return nil, "", ErrRefused // for now: not a missing picture
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", ErrNotFound
 	}

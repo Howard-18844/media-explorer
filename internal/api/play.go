@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/probe"
@@ -68,6 +69,7 @@ type folderResponse struct {
 	// Work is the details of this folder or of the work it is part of.
 	Work *WorkInfo `json:"work,omitempty"`
 	workExtras
+	PV *pvInfo `json:"pv,omitempty"`
 }
 
 var (
@@ -129,6 +131,10 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	if children, err = covers.NotArt(s.Store.DB, children); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	it, isItem, err := s.Store.Item(row.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -186,6 +192,10 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if coverVid, err = s.clipOf(root.Name, row.Rel, coverVid); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	out := folderResponse{Entry: self, Title: row.Name, Tracks: trackEntries, Folders: folderEntries}
 	if out.Entry.Label != "" {
 		out.Title = out.Entry.Label
@@ -211,6 +221,10 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 	// No cover anywhere: the first track's own picture (a frame or embedded art).
 	for i := 0; i < len(trackEntries) && out.Poster == ""; i++ {
 		out.Poster = trackEntries[i].Thumb
+	}
+	if err := s.pageArt(uid, row, &out); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }

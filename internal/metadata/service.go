@@ -40,6 +40,8 @@ type Service struct {
 	Pages   PageFinder
 	// ReadFile reads a file of the index; nil: pictures are not used.
 	ReadFile func(root, rel string) ([]byte, error)
+	// Then is more to do once the lookups are done (the covers); nil: nothing.
+	Then func(ctx context.Context) error
 
 	mu       sync.Mutex
 	wake     chan struct{}
@@ -103,6 +105,9 @@ func (s *Service) Run(ctx context.Context) {
 		done, err := s.pass(ctx)
 		if err == nil {
 			err = s.coverPass(ctx)
+		}
+		if err == nil && s.Then != nil {
+			err = s.Then(ctx)
 		}
 		if done > 0 {
 			wait = firstWait // it works again, or still does

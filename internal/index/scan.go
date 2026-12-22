@@ -511,8 +511,27 @@ func (s *Scanner) updateItemFolder(root, rel string) error {
 	if err != nil {
 		return err
 	}
+	art := map[string]bool{} // put here to be its cover: a clip is not something to play
+	rows, err := s.Store.DB.Query(`SELECT a.rel FROM files f JOIN cover_files a ON a.root=f.root AND a.rel=f.rel WHERE f.root=? AND f.parent_rel=?`, root, rel)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return err
+		}
+		art[a] = true
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
 	children := make([]media.Child, 0, len(kids))
 	for _, k := range kids {
+		if art[k.Rel] && k.Kind == media.KindVideo && !media.IsCover(k.Name) {
+			continue
+		}
 		children = append(children, media.Child{ID: k.ID, Name: k.Name, Kind: k.Kind, HasEmbeddedArt: k.HasEmbeddedArt})
 	}
 	it, ok := media.DetectItem(children)

@@ -47,6 +47,8 @@ type Entry struct {
 	// Cover is the picture of a plain folder: its own cover, or the nearest one
 	// above a folder of audio. Like Thumb it needs a size.
 	Cover string `json:"cover,omitempty"`
+	// CoverVideo is the clip chosen for the folder of a song: it loops while the song plays.
+	CoverVideo string `json:"coverVideo,omitempty"`
 	// Watched: the user finished this file, or every media file in this folder.
 	// The counts are set on folders with at least one watched file.
 	Watched      bool `json:"watched,omitempty"`
@@ -130,6 +132,8 @@ type listing struct {
 	works map[string]*WorkInfo    // pathKey -> looked-up details
 	total map[int64]int           // folder id -> media files below (only where some are watched)
 	cover map[int64]index.FileRow // row id -> cover picture (see coversFor)
+	audio map[int64]bool          // plain folders without pictures that hold audio
+	art   *coverArt
 }
 
 // pathKey keys tags and progress, which are stored by (root, rel).
@@ -353,7 +357,10 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 	if l.total, err = d.mediaTotals(started); err != nil {
 		return nil, err
 	}
-	l.cover, err = d.coversFor(rows, l)
+	if l.cover, err = d.coversFor(rows, l); err != nil {
+		return nil, err
+	}
+	l.art, err = d.coverArt(rows, l)
 	return l, err
 }
 
@@ -649,6 +656,7 @@ func buildEntries(d Deps, uid int64, rows []index.FileRow, ord sortSpec) ([]Entr
 				}
 			}
 		}
+		l.art.apply(&e, f, l, q)
 		entries = append(entries, e)
 	}
 	return entries, nil

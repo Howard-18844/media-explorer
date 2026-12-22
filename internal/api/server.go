@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
@@ -54,6 +56,11 @@ type Deps struct {
 	TranscodeLimit int
 	// Meta looks up details of ASMR and JAV works; nil: turned off.
 	Meta *metadata.Service
+	// Covers keeps covers from DLsite; nil: none.
+	Covers *covers.Service
+	// Rescan indexes one folder now, for a file just put there; nil: it waits
+	// for the watcher.
+	Rescan func(ctx context.Context, root config.Root, rel string) error
 	// Idle is told when someone uses the app; nil: nothing waits for that.
 	Idle *idle.Gate
 	// Services holds the proxy and the keys of outside services; nil: none.
@@ -121,6 +128,7 @@ func (s *server) handler() http.Handler {
 	s.registerLists(in)
 	s.registerWorks(in)
 	s.registerWorkPage(in)
+	s.registerCovers(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
