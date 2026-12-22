@@ -23,6 +23,7 @@ import (
 	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/pieces"
 	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
@@ -62,6 +63,8 @@ type Deps struct {
 	Translator Translator
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
+	// Pieces streams converted media in short pieces; nil: only in one go.
+	Pieces *pieces.Streamer
 }
 
 type server struct {
@@ -70,6 +73,7 @@ type server struct {
 	links tickets       // files opened to outside players
 	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
 
+	pointsMem    pointsCache                                         // jump points of files being played
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
 	transfers    transferCache                                       // HDR transfer function per file version
@@ -124,6 +128,7 @@ func (s *server) handler() http.Handler {
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	s.registerSound(in)
+	s.registerPieces(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

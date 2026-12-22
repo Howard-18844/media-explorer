@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/pieces"
 )
 
 // vaapiDevice is the render node ffmpeg uses for VAAPI.
@@ -28,6 +30,12 @@ type transcodeOpts struct {
 	HDR       bool // tone-map to SDR
 	VAAPI     bool // hardware scale and encode (h264_vaapi)
 	HWDecode  bool // with VAAPI: decode on the GPU too; otherwise decode in software and upload
+	// Pieces: the stream is cut into pieces that must fit those of other runs,
+	// so it keeps the file's own time. See package pieces.
+	Pieces bool
+	ACopy  bool // copy the sound too (pieces of a remux)
+	HEVC   bool // the copied picture is HEVC
+	ADTS   bool // the sound is AAC as in broadcasts, which MP4 holds differently
 }
 
 // bitrates cap the video at the lower qualities (bits per second).
@@ -58,12 +66,20 @@ func transcodeArgs(abs string, t float64, o transcodeOpts) []string {
 			args = append(args, "-init_hw_device", "vaapi=va:"+vaapiDevice, "-filter_hw_device", "va")
 		}
 	}
+	if o.Pieces {
+		if !full {
+			args = append(args, "-noaccurate_seek") // or the sound starts later than the copied picture
+		}
+		args = append(args, "-copyts", "-start_at_zero")
+	}
 	if t > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 3, 64))
 	}
 	args = append(args, "-i", abs)
 	if o.AudioOnly {
 		args = append(args, "-map", "0:a:0", "-vn")
+	} else if o.ACopy {
+		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?")
 	} else {
 		args = append(args, "-map", "0:v:0", "-map", "0:a:0?")
 	}
@@ -84,11 +100,28 @@ func transcodeArgs(abs string, t float64, o transcodeOpts) []string {
 			args = append(args, "-maxrate", strconv.Itoa(b), "-bufsize", strconv.Itoa(2*b))
 		}
 	}
-	if full {
+	if full && o.Pieces {
+		args = append(args, "-force_key_frames", pieces.Keyframes(int64(math.Round(t*1000))))
+	} else if full {
 		// A keyframe every 2 s, so a later seek starts quickly.
 		args = append(args, "-force_key_frames", "expr:gte(t,n_forced*2)")
 	}
-	return append(args, "-c:a", "aac", "-ac", "2", "-b:a", "192k", "-sn", "-dn",
+	if o.ACopy {
+		args = append(args, "-c:a", "copy")
+		if o.ADTS {
+			args = append(args, "-bsf:a", "aac_adtstoasc")
+		}
+	} else {
+		args = append(args, "-c:a", "aac", "-ac", "2", "-b:a", "192k")
+	}
+	args = append(args, "-sn", "-dn")
+	if o.Pieces {
+		if o.VCopy && !o.AudioOnly && o.HEVC {
+			args = append(args, "-tag:v", "hvc1") // the only name Safari takes
+		}
+		return append(args, pieces.Output()...)
+	}
+	return append(args,
 		"-movflags", fragMovflags, "-frag_duration", fragDuration, "-f", "mp4", "pipe:1")
 }
 

@@ -826,3 +826,39 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 func (t *tail) String() string { return t.b.String() }
+
+// Cuts are where the pieces of a copied stream with these keyframes begin.
+func Cuts(points jumps.Points) []int64 {
+	var out []int64
+	for _, k := range points {
+		if len(out) == 0 || k/Length > out[len(out)-1]/Length {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// End says where the piece that begins at start ends, waiting for it if it is
+// still being made; last when the file ends there. known is false when there
+// is no such piece.
+func (s *Streamer) End(ctx context.Context, key string, start int64) (end int64, last, known bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.streams[key]
+	if st == nil {
+		return 0, false, false
+	}
+	for _, p := range st.pieces {
+		if p.start != start {
+			continue
+		}
+		r := &Reader{s: s, st: st, p: p}
+		for !p.done {
+			if r.wait(ctx) != nil {
+				return 0, false, false
+			}
+		}
+		return p.end, p.last, true
+	}
+	return 0, false, false
+}
