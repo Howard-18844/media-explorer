@@ -982,6 +982,20 @@ class Player {
   patchAll(change: (e: Entry) => Entry) {
     this.queue = this.queue.map(change)
   }
+  // pathsMoved: files were renamed or moved (null: deleted). What plays goes on, and everything kept
+  // under the old paths follows.
+  pathsMoved(now: (path: string) => string | null) {
+    const at = (p: string) => now(p) ?? p
+    if (this.queue.some((e) => at(e.path) !== e.path)) {
+      this.queue = this.queue.map((e) => (at(e.path) === e.path ? e : { ...e, path: at(e.path), name: at(e.path).slice(at(e.path).lastIndexOf('/') + 1) }))
+    }
+    if (this.loadedPath) this.loadedPath = at(this.loadedPath)
+    const keys = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).map(([p, v]) => [at(p), v]))
+    this.progress = keys(this.progress)
+    writePref('me.subDelays', JSON.stringify(keys(subDelays())))
+    const late = pending()
+    if (Object.keys(late).length) setPending(keys(late))
+  }
   // markedByHand: the user marked these files or folders as watched or not. Returns an undo, for when
   // the server did not take it.
   markedByHand(paths: string[], on: boolean): () => void {

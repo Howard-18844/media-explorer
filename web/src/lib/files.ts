@@ -1,0 +1,94 @@
+// Renaming, moving and deleting files, and finding copies: the calls, and what a change means for
+// paths a page still knows.
+import { call, type Entry } from './api'
+
+export type Change = { from?: string; to?: string; dir?: boolean } // no to: it went to Delete; no from: it came back
+export type Failure = { path: string; name: string; error: string }
+export type ChangeResult = { batch?: number; done: Change[]; failed: Failure[]; note?: string }
+export type UpPlan = { path: string; to: string; name: string; newName?: string; count: number; renamed?: { path: string; name: string }[]; error?: string }
+export type NamePreview = { path: string; name: string; dir?: boolean; newName?: string; missing?: string[]; cut?: boolean; error?: string }
+export type Deleted = {
+  id?: number; path: string; name: string; drive: string; from?: string; dir?: boolean; kind: Entry['kind']; size: number; files: number; at?: number; offline?: boolean
+}
+export type Recent = { batch: number; kind: 'rename' | 'move' | 'delete' | 'restore'; count: number; from: string; to: string; at: number }
+export type DupeStatus = {
+  state: '' | 'running' | 'done' | 'stopped' | 'failed'; stage: '' | 'quick' | 'full'; minSize: number; now: boolean; waiting: boolean
+  filesDone: number; filesAll: number; bytesDone: number; bytesAll: number; skipped: number; startedAt: number; endedAt: number
+}
+export type Copy = Entry & { drive: string; total: number; files: number }
+export type DupeGroup = { key: string; title?: string; wasted: number; copies: Copy[] }
+
+const q = encodeURIComponent
+export const filesApi = {
+  below: (path: string) => call<{ entries: Entry[] }>('GET', '/api/files/below?path=' + q(path)),
+  about: (path: string) => call<{ first?: string; beside: string[] }>('GET', '/api/files/about?path=' + q(path)),
+  rename: (items: { path: string; name: string }[], beside = false) => call<ChangeResult>('POST', '/api/files/rename', { items, beside }),
+  names: (paths: string[], template: string, signal?: AbortSignal) => call<{ items: NamePreview[] }>('POST', '/api/files/names', { paths, template }, signal),
+  planUp: (paths: string[], contents: boolean) => call<{ items: UpPlan[] }>('POST', '/api/files/up/plan', { paths, contents }),
+  up: (paths: string[], contents: boolean) => call<ChangeResult>('POST', '/api/files/up', { paths, contents }),
+  delete: (paths: string[]) => call<ChangeResult>('POST', '/api/files/delete', { paths }),
+  undo: (batch: number) => call<ChangeResult>('POST', '/api/files/undo', { batch }),
+  changes: () => call<{ changes: Recent[] }>('GET', '/api/files/changes'),
+  deleted: () => call<{ items: Deleted[] }>('GET', '/api/files/deleted'),
+  restore: (ids: number[]) => call<ChangeResult>('POST', '/api/files/restore', { ids }),
+  purge: (paths: string[]) => call<ChangeResult>('POST', '/api/files/purge', { paths, forGood: true }),
+  dupes: () => call<DupeStatus>('GET', '/api/dupes'),
+  dupesStart: (minSize: number, now: boolean) => call<DupeStatus>('POST', '/api/dupes/start', { minSize, now }),
+  dupesStop: () => call<DupeStatus>('POST', '/api/dupes/stop'),
+  dupeGroups: (works: boolean, offset = 0) =>
+    call<{ groups: DupeGroup[]; total: number; wasted: number }>('GET', `/api/dupes/groups?offset=${offset}` + (works ? '&works=1' : '')),
+  dupesDelete: (paths: string[], works: boolean) => call<ChangeResult>('POST', '/api/dupes/delete', { paths, works }),
+}
+
+export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+export const dirOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+
+// movedPath: where path is after the changes; null when it went to Delete.
+export function movedPath(path: string, done: Change[]): string | null {
+  for (const c of done) {
+    if (!c.from || (path !== c.from && !path.startsWith(c.from + '/'))) continue
+    if (c.to === undefined) return null
+    path = c.to + path.slice(c.from.length)
+  }
+  return path
+}
+
+// movedEntries: a list after the changes. here is the folder it shows (null: files of many
+// folders), which something moved elsewhere leaves.
+export function movedEntries(list: Entry[], done: Change[], here: string | null): Entry[] {
+  if (!done.length) return list
+  let same = true
+  const out: Entry[] = []
+  for (const e of list) {
+    const path = movedPath(e.path, done)
+    if (path === e.path) { out.push(e); continue }
+    same = false
+    if (path === null || (here !== null && dirOf(path) !== here)) continue
+    const name = nameOf(path)
+    out.push(name === e.name ? { ...e, path } : { ...e, path, name, label: undefined })
+  }
+  return same ? list : out
+}
+
+const TOLD = { rename: 'Renamed', move: 'Moved', delete: 'Deleted', restore: 'Put back' }
+export type Doing = keyof typeof TOLD
+
+// told: what happened, in one line.
+export function told(kind: Doing, n: number, name: string): string {
+  const what = n === 1 ? `“${name}”` : `${n} items`
+  return kind === 'delete' ? `${what} moved to Delete` : `${TOLD[kind]} ${what}`
+}
+
+// failures: why some were left as they are, in one line.
+export function failures(failed: Failure[]): string {
+  if (!failed.length) return ''
+  if (failed.length === 1) return (failed[0].name ? `“${failed[0].name}”: ` : '') + failed[0].error
+  const same = failed.every((f) => f.error === failed[0].error)
+  return `${failed.length} were left as they are. ${same ? failed[0].error : `“${failed[0].name}”: ${failed[0].error}`}`
+}
+
+// nameParts: a file's name without its ending, which stays when it is typed over.
+export function nameParts(name: string, isDir: boolean): { stem: string; ext: string } {
+  const at = isDir ? -1 : name.lastIndexOf('.')
+  return at > 0 && name.length - at <= 12 && !name.slice(at).includes(' ') ? { stem: name.slice(0, at), ext: name.slice(at) } : { stem: name, ext: '' }
+}

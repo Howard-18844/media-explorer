@@ -1,16 +1,20 @@
 import { describe, it, expect } from 'vitest'
-import { detailColumns } from './columns'
+import { detailColumns, gridColumns } from './columns'
+
+const ids = (...a: Parameters<typeof detailColumns>) => detailColumns(...a).map((c) => c.id)
 
 describe('detailColumns', () => {
-  it('folder views sort by name, type, size, date modified, resolution and duration', () => {
-    const c = detailColumns(false)
-    expect(c.map((x) => x.label)).toEqual(['Name', 'Type', 'Size', 'Date modified', 'Resolution', 'Duration'])
-    expect(c.map((x) => x.by)).toEqual(['name', 'kind', 'size', 'mtime', 'resolution', 'duration'])
+  it('has every column where there is room', () => {
+    expect(ids('folder')).toEqual(['name', 'kind', 'duration', 'size', 'mtime', 'resolution'])
+    expect(ids('library').slice(6)).toEqual(['added', 'location'])
+    expect(ids('below')).toContain('folder')
   })
-  it('library views add a sortable Date added and a Location column', () => {
-    const c = detailColumns(true)
-    expect(c.map((x) => x.label).slice(6)).toEqual(['Date added', 'Location'])
-    expect(c.find((x) => x.label === 'Date added')?.by).toBe('added')
-    expect(c.find((x) => x.label === 'Location')?.by).toBeUndefined()
+  it('keeps name, type, date and length the longest', () => {
+    expect(ids('folder', 700)).toEqual(['name', 'kind', 'duration', 'size', 'mtime'])
+    expect(ids('below', 640)).toEqual(['name', 'kind', 'duration', 'mtime'])
+    expect(ids('library', 100)).toEqual(['name'])
+  })
+  it('gives names the most room', () => {
+    expect(gridColumns(detailColumns('below', 640))).toBe('minmax(0, 3fr) 88px 72px 128px')
   })
 })

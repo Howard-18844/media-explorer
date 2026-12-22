@@ -3,8 +3,12 @@
   import { Kept, keptLists } from '../lib/kept'
   import { coverOf, fly, look, turnPage } from '../lib/motion'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, HISTORY, PLAYLISTS, isListPage } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, HISTORY, PLAYLISTS, isListPage } from '../lib/nav'
   import { actions } from '../lib/actions.svelte'
+  import { files } from '../lib/files.svelte'
+  import { filesApi, movedEntries, movedPath, type Change } from '../lib/files'
+  import FileActions from './FileActions.svelte'
+  import Icon from './Icon.svelte'
   import ListPage from './ListPage.svelte'
   import PlaylistDialog from './PlaylistDialog.svelte'
   import Home from './Home.svelte'
@@ -370,6 +374,27 @@
     patchEntries((e) => (e.path === path ? { ...e, watched: true } : e))
     setTimeout(scheduleRefresh, 1000)
   }
+  // Files were renamed, moved or deleted. Before the server has answered (sure: false) only the
+  // open lists change; then every place that knows the old paths follows, and all is read again.
+  $effect(() => { files.allowed = isAdmin })
+  files.changed = (done: Change[], sure: boolean) => {
+    refreshSeq++ // an answer already on its way predates this
+    coming.clear()
+    entries = movedEntries(entries, done, isBrowseLoc(current) && !isLibrary(current) && !isFavorites(current) && !isBelow(current) ? current : null)
+    results = movedEntries(results, done, null)
+    if (!sure) return
+    pages.clear()
+    keptLists.clear()
+    player.pathsMoved((p) => movedPath(p, done))
+    if (previewEntry) previewEntry = movedEntries([previewEntry], done, null)[0] ?? null
+    if (searching) searchNonce++
+    listPage?.reload()
+    // The open folder itself, or one above it, may have another name now, or be gone.
+    const here = folderOf(current)
+    const now = here ? movedPath(here, done) : here
+    if (now !== here) void go(now === null ? (parentOf(done.find((c) => c.from && !c.to && (here + '/').startsWith(c.from + '/'))?.from ?? '') ?? HOME) : current.slice(0, current.length - here.length) + now, null, true)
+    else scheduleRefresh()
+  }
   // Details were corrected: fetch what is shown again.
   function workChanged() {
     if (searching) searchNonce++
@@ -404,8 +429,17 @@
     { label: 'Offline drives', on: !hideOffline, title: hideOffline ? 'Show what is on drives that are not connected' : 'Hide what is on drives that are not connected',
       onToggle: () => setHideOffline(!hideOffline) },
   ])
+  // Every file below the open folder in one list.
+  let opening = $state(false)
+  const belowToggle = $derived({ label: 'With subfolders', on: isBelow(current) || opening, title: 'List every file below this folder, whatever folder it is in',
+    onToggle: async () => {
+      if (opening) return
+      opening = !isBelow(current)
+      await go(isBelow(current) ? folderOf(current) : belowLoc(current))
+      opening = false
+    } })
   // A folder below a drive or root has a tracks page too, unless it holds nothing to play or open.
-  const hasTracks = $derived(current.includes('/') && !isItemPage(current) && entries.some((e) => e.kind === 'audio' || e.kind === 'video' || e.kind === 'dir'))
+  const hasTracks = $derived(current.includes('/') && !isItemPage(current) && !isBelow(current) && entries.some((e) => e.kind === 'audio' || e.kind === 'video' || e.kind === 'dir'))
   function readHideOffline(): boolean {
     try { return localStorage.getItem('me.hideOffline') === '1' } catch { return false }
   }
@@ -485,6 +519,7 @@
       }
       return { entries: [], lib: null, view: 'items', folder }
     }
+    if (isBelow(path)) return { entries: (await filesApi.below(folderOf(path))).entries, lib: null, view: 'items' }
     const id = libraryId(path)
     if (id === null) return { entries: (await api.ls(path)).entries, lib: null, view: 'items' }
     const view = readLibView(id)
@@ -567,6 +602,7 @@
   let navLoads = 0
   let refreshSeq = 0
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  let belowTimer: ReturnType<typeof setTimeout> | undefined
   function scheduleRefresh() {
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(refresh, 300)
@@ -827,7 +863,8 @@
           const hit = isLibrary(current)
             ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
             : affectsListing(data, current)
-          if (hit) scheduleRefresh()
+          if (hit && isBelow(current)) belowTimer ??= setTimeout(() => { belowTimer = undefined; scheduleRefresh() }, 15_000) // a long list: not at every sign of life
+          else if (hit) scheduleRefresh()
         } else if (type === 'volume' || type === 'library') {
           pages.clear() // a drive came or went
           scheduleLibs()
@@ -852,7 +889,7 @@
     const onMq = () => (narrow = mq.matches)
     onMq()
     mq.addEventListener('change', onMq)
-    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); clearTimeout(libsTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onPop); mq.removeEventListener('change', onMq) }
+    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); clearTimeout(belowTimer); clearTimeout(libsTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onPop); mq.removeEventListener('change', onMq) }
   })
 </script>
 
@@ -892,6 +929,7 @@
       <Libraries {libs} {current} {isAdmin} onGo={(l) => go(l)} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       <div class="section">Folders &amp; drives</div>
       <Tree {current} onGo={(p) => go(p)} onOffline={offlineToast} volume={volumeSignal} {hideOffline} />
+      {#if isAdmin}<button class="navbtn tidy" onclick={() => { treeOpen = false; files.page = 'deleted' }}><Icon name="trash" size={17} />Clean up</button>{/if}
     </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
@@ -917,8 +955,8 @@
         <FolderPage data={folderData} {highlight} onPlay={playFolder} onBrowse={() => go(folderOf(current))}
           onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} />
       {:else}
-        <Browser bind:this={browser} path={current} flat={isFavorites(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} {toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+        <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
+          onMark={mark} toggles={hereFolder ? [belowToggle, ...toggles] : toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
@@ -949,6 +987,7 @@
   {#if actions.addTo}
     <PlaylistDialog entries={actions.addTo} onDone={(m) => { toast = m; listPage?.reload() }} onClose={() => (actions.addTo = null)} />
   {/if}
+  <FileActions />
   {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   {#if treeOpen || previewOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -975,6 +1014,7 @@
   .navbtn[aria-current='page'] svg { color: var(--accent); }
   .navbtn:hover { background: var(--hover); color: var(--text); }
   .navbtn[aria-current='page'] { background: var(--selected); color: var(--text); }
+  .tidy { margin-top: 18px; }
   .section { padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: var(--faint); }
   .split { width: 7px; flex: none; cursor: col-resize; background: transparent; background-clip: content-box; border: 2px solid transparent; border-width: 40px 2px; border-radius: 8px; }
   .split:hover, .split:focus-visible { background-color: var(--accent); }

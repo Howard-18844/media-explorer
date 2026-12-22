@@ -3,14 +3,18 @@
   // Shared by every instance, so a remounted folder view (after a search) doesn't replay the
   // last request.
   let selectDone = 0
+  let hiddenKinds = $state<KindGroup[]>(readHidden())
 </script>
 
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import type { Entry, UserSettings } from '../lib/api'
+  import { files } from '../lib/files.svelte'
+  import { kindGroup, ofKinds, readHidden, saveHidden, type KindGroup } from '../lib/kinds'
+  import { player } from '../lib/player.svelte'
   import { createHover } from '../lib/hover'
   import { clear, click, remap, selectAll, type Sel } from '../lib/selection'
-  import { isLibrary } from '../lib/nav'
+  import { isBelow, isLibrary } from '../lib/nav'
   import { actions, canQueue } from '../lib/actions.svelte'
   import { SORT_LABELS, sortEntries, type SortBy } from '../lib/sort'
   import { splitCode } from '../lib/code'
@@ -18,6 +22,8 @@
   import Details from './Details.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import Tile from './Tile.svelte'
+  import KindFilter from './KindFilter.svelte'
+  import SelectionBar from './SelectionBar.svelte'
   import ViewSwitch from './ViewSwitch.svelte'
   import type { OnMark } from './MarkButtons.svelte'
   import { keysBlocked } from '../lib/overlay'
@@ -79,7 +85,18 @@
       }
     })
   })
-  const sorted = $derived(sortEntries(entries, sortBy, order, !inLibrary))
+  // The search has kinds of its own.
+  const hidden = $derived(path === 'search' ? [] : hiddenKinds)
+  const sorted = $derived(sortEntries(ofKinds(entries, hidden), sortBy, order, !inLibrary))
+  const kindCounts = $derived.by(() => {
+    const n: Record<KindGroup, number> = { dir: 0, video: 0, audio: 0, image: 0, text: 0, other: 0 }
+    for (const e of entries) n[kindGroup(e)]++
+    return n
+  })
+  function setHidden(h: KindGroup[]) {
+    hiddenKinds = h
+    saveHidden(h)
+  }
 
   // Works show their code on a line of its own under the title.
   const coded = $derived(sorted.some((e) => splitCode(e.label ?? e.name).code))
@@ -203,6 +220,25 @@
   }
   const watchable = (e: Entry) => e.kind === 'dir' || e.kind === 'video' || e.kind === 'audio'
 
+  // Fingers have no Ctrl key: in this mode each tap adds or takes away.
+  let picking = $state(false)
+  const picked = $derived([...sel.selected].sort((a, b) => a - b).map((i) => sorted[i]).filter(Boolean))
+  function endPicking() {
+    picking = false
+    sel = clear()
+  }
+  $effect(() => { void path; untrack(() => (picking = false)) })
+
+  // F2 and Delete, as in any file manager. Only while the list has the focus.
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape' && picking) picking = false
+    if (!files.allowed || keysBlocked(e) || player.viewOpen || isTyping(e.target as Element) || e.ctrlKey || e.metaKey || e.altKey || !picked.length) return
+    if (e.key === 'F2') files.start('rename', picked)
+    else if (e.key === 'Delete' && !e.shiftKey) files.start('delete', picked)
+    else return
+    e.preventDefault()
+  }
+
   let menu = $state<{ x: number; y: number; entry: Entry } | null>(null)
   const menuItems = $derived(
     menu
@@ -227,25 +263,34 @@
             action: () => onMark('favorite', marked(), !menu!.entry.favorite),
           },
           { label: 'Add to playlist…', hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
+          { label: 'Select several', touch: true, action: () => { picking = true } },
           { label: 'Tags…', disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
           { label: 'Properties', action: () => onPreview(menu!.entry) },
+          { label: marked().length > 1 ? `Rename ${marked().length} items…` : 'Rename…', key: 'F2', rule: true, hidden: !files.allowed, disabled: !!menu.entry.offline, action: () => files.start('rename', marked()) },
+          { label: 'Name from details…', hidden: !files.allowed || marked().length > 1 || !menu.entry.work, disabled: !!menu.entry.offline, action: () => files.start('names', marked()) },
+          { label: 'Move up one level…', hidden: !files.allowed, disabled: !!menu.entry.offline, action: () => files.start('up', marked()) },
+          { label: 'Delete', key: 'Del', hidden: !files.allowed, disabled: !!menu.entry.offline, action: () => files.start('delete', marked()) },
         ]
       : [],
   )
 
+  const barOpen = $derived(picking || (picked.length > 0 && (files.allowed || picked.length > 1)))
   const status = $derived(
-    `${entries.length} ${entries.length === 1 ? 'item' : 'items'}` + (sel.selected.size ? ` · ${sel.selected.size} selected` : ''),
+    `${sorted.length.toLocaleString()} ${sorted.length === 1 ? 'item' : 'items'}` +
+      (sorted.length < entries.length ? ` · ${(entries.length - sorted.length).toLocaleString()} hidden by kind` : ''),
   )
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="browser" bind:this={root}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="browser" bind:this={root} onkeydown={onKey}>
   <div class="sortbar">
     {#if onTracks}<ViewSwitch mode="files" onPick={onTracks} />{/if}
     {#each toggles as t (t.label)}
       <button class="toggle" aria-pressed={t.on} title={t.title} onclick={t.onToggle}>{t.label}</button>
     {/each}
+    {#if path !== 'search'}<KindFilter {hidden} counts={kindCounts} onChange={setHidden} />{/if}
     <span class="count"></span>
     <label class="sortby">
       <span>Sort by</span>
@@ -262,9 +307,12 @@
       {/if}
     </button>
   </div>
-  {#if entries.length === 0}<p class="empty">{emptyText}</p>{/if}
+  {#if entries.length === 0}<p class="empty">{emptyText}</p>
+  {:else if sorted.length === 0}
+    <div class="empty act"><p>None of the {entries.length.toLocaleString()} items here are of the kinds you chose to see.</p><button class="btn" onclick={() => setHidden([])}>Show all kinds</button></div>
+  {/if}
   {#if view === 'grid'}
-    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {tileSize} labelH={coded ? 60 : 44} label="Files" onOpen={open}
+    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {picking} tail={barOpen ? 64 : 0} {tileSize} labelH={coded ? 60 : 44} label="Files" onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
       {#snippet tile(e: Entry, size: number)}
         <Tile entry={e} {size} {inLibrary} hovering={hoverId === e.id} hoverSound={settings.hoverSound}
@@ -275,10 +323,13 @@
       {/snippet}
     </Grid>
   {:else}
-    <Details bind:this={grid} items={sorted} bind:sel {inLibrary} {sortBy} {order} onSort={sort} onOpen={open}
+    <Details bind:this={grid} items={sorted} bind:sel {picking} tail={barOpen ? 64 : 0} list={isBelow(path) ? 'below' : inLibrary ? 'library' : 'folder'} {sortBy} {order} onSort={sort} onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })} />
   {/if}
   <div class="status" role="status">{status}</div>
+  {#if barOpen}
+    <SelectionBar entries={picked} {picking} onPick={() => (picking = true)} onAll={() => (sel = selectAll(sel, sorted.length))} all={picked.length === sorted.length} onClose={endPicking} />
+  {/if}
   {#if menu}
     <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => { menu = null; focusGrid() }} />
   {/if}
@@ -297,5 +348,7 @@
   .sortby select { height: 30px; font-size: 13px; font-weight: 500; }
   @media (max-width: 479px) { .sortby span { display: none; } }
   .empty { position: absolute; top: 120px; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; }
+  .empty.act { z-index: 1; display: grid; justify-items: center; gap: 14px; padding: 0 24px; pointer-events: auto; }
+  .empty.act p { margin: 0; text-wrap: balance; }
   .browser { position: relative; }
 </style>
