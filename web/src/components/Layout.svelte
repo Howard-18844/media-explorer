@@ -309,7 +309,7 @@
     entries = entries.map(change)
     coming.clear()
     pages.update((l) => ({ ...l, entries: l.entries.map(change), folder: l.folder && patchFolder(l.folder, change) }))
-    keptLists.update((v) => (v && typeof v === 'object' && 'entries' in v ? { ...v, entries: (v.entries as Entry[]).map(change) } : v))
+    keptLists.update((v) => (v && typeof v === 'object' && 'entries' in v && Array.isArray(v.entries) ? { ...v, entries: (v.entries as Entry[]).map(change) } : v))
     results = results.map(change)
     if (previewEntry) previewEntry = change(previewEntry)
     if (folderData) folderData = patchFolder(folderData, change)
@@ -697,9 +697,9 @@
   let navReady = false
   // The Android app's Back asks here first, so it also works with no history behind the page.
   window.meBack = () => {
-    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
+    const dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].pop() // the one on top
     if (player.fullscreen && player.locked) { player.lockAsked++; return true } // only shows the unlock button
-    if (dialog) dialog.close()
+    if (dialog) { if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close() } // like Escape
     else if (player.menuOpen) player.menuOpen = false
     else if (player.fullscreen) player.exitFullscreen()
     else if (player.viewOpen) player.closeView()

@@ -377,7 +377,7 @@ class Player {
       return
     }
     if (this.subsFor !== e.id) this.loadSubs(e)
-    const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
+    let start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
     const loud = this.askLoudness(e)
     let info: PlayInfo
     try {
@@ -392,6 +392,7 @@ class Player {
     }
     if (seq !== this.loadSeq) return
     this.info = info
+    this.time = start // the controls work from here on
     if (info.durationMs) this.duration = info.durationMs / 1000
     this.syncPosition()
     if (info.mode === 'unsupported') {
@@ -411,6 +412,7 @@ class Player {
     this.applySound()
     if (this.wantsGraph) await this.join(el)
     if (seq !== this.loadSeq) return
+    start = this.time // moved already, perhaps
     if (opts.keepPaused === undefined) this.fillPhone() // not when the same video is loaded again: the user may have left full screen
     this.lastSaved = Date.now()
     this.time = start
@@ -650,7 +652,7 @@ class Player {
     if (!l?.on || !this.inLoop || this.sleepTrack) return false
     this.loopLeft()
     const ended = !!this.el?.ended
-    this.move(l.a, true)
+    this.move(l.a, ended) // a pause pressed while it goes back wins
     if (ended) this.el?.play().catch(() => {})
     return true
   }
@@ -800,7 +802,10 @@ class Player {
   }
   // soundChanged: a setting was changed here or on another device.
   private soundChanged() {
-    if (this.volume > this.maxVolume) this.setVolume(this.maxVolume)
+    if (this.volume > this.maxVolume) {
+      this.volume = this.maxVolume // muted stays muted
+      writePref('me.volume', String(this.volume))
+    }
     const e = this.current
     if (e && this.askedFor !== (soundStore.s.match.on ? e.path : '')) void this.askLoudness(e)
     this.applySound()

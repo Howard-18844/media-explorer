@@ -69,3 +69,21 @@ it('keeps a change made while the server answers', async () => {
   await p
   expect(s.s).toMatchObject({ balanceDb: 1, volumeCap: 0.5 })
 })
+
+it('keeps what two devices each added', async () => {
+  const loop = { a: 1, b: 2, on: true }
+  const prof = (id: string) => ({ id, name: id, at: 0, left: {}, right: {}, centreDb: 0, strength: 100, limitDb: 6, quietDb: null, loudDb: null })
+  server.sound = { hearing: { on: true, active: 'a', profiles: [prof('a'), prof('old')] }, loops: {} }
+  const s = new SoundStore()
+  await s.load()
+  // Meanwhile the phone makes a profile and a loop.
+  server.sound = { hearing: { on: true, active: 'phone', profiles: [prof('a'), prof('old'), prof('phone')] }, loops: { p: loop } }
+  s.set('hearing', { ...s.s.hearing, profiles: [{ ...prof('a'), strength: 50 }] }) // changes one, deletes "old"
+  s.set('loops', { d: loop })
+  await vi.advanceTimersByTimeAsync(1000)
+  const h = server.sound.hearing as { active: string; profiles: { id: string; strength: number }[] }
+  expect(h.active).toBe('phone')
+  expect(h.profiles.map((p) => [p.id, p.strength])).toEqual([['a', 50], ['phone', 100]])
+  expect(server.sound.loops).toEqual({ p: loop, d: loop })
+  expect(s.s.hearing.profiles).toHaveLength(2)
+})

@@ -381,6 +381,7 @@
     font-size: calc(clamp(17px, 2.2vw, 26px) * var(--cc-size)); font-weight: 600; line-height: 1.35; color: var(--text); opacity: 0.38; white-space: pre-line;
     transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); transform-origin: left center;
   }
+  .stage.audio:has(> .bg) .lyrics { --text: #fff; } /* the glow behind them is dark in both themes */
   .line.past { opacity: 0.55; }
   .line.now { opacity: 1; transform: scale(1.04); }
   .lyrics.tinted .line.now { color: var(--cc-color); }

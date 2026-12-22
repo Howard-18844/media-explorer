@@ -40,6 +40,7 @@
     setOverlay(false)
     player.setCompare(null)
     sound?.close()
+    resume()
     dlg?.remove()
   })
   function closed() {
@@ -71,10 +72,19 @@
     sound?.stopNoise()
     step = 'home'
     draft = null
+    resume()
+  }
+  let held = false // paused for a test; it goes on afterwards, so the result can be compared at once
+  function resume() {
+    if (held && player.paused) player.toggle()
+    held = false
   }
   // begin: the first press that needs a sound. What plays is paused, or nothing could be heard.
   async function begin(next: Step) {
-    if (!player.paused) player.toggle()
+    if (!player.paused) {
+      player.toggle()
+      held = true
+    }
     player.setCompare(null)
     sound ??= new TestSound()
     blocked = !(await sound.ready())

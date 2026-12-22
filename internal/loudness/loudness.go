@@ -117,7 +117,10 @@ func (m *Meter) one(ctx context.Context, id int64) error {
 			return ctx.Err()
 		}
 		var exit *execx.ExitError
-		if !errors.As(err, &exit) && !errors.Is(err, context.DeadlineExceeded) {
+		if errors.As(err, &exit) && (exit.Signaled || exit.Code < 0) {
+			return err // killed, for want of memory say
+		}
+		if exit == nil && !errors.Is(err, context.DeadlineExceeded) {
 			return err // ffmpeg itself is missing or could not start: not the file's fault
 		}
 		// Only a file that can be read may be written off.
@@ -176,14 +179,10 @@ func (m *Meter) reachable(f index.FileRow) bool {
 	return err == nil && m.Live.Online(root.Name, volumes.VolumeOf(root, f.Rel))
 }
 
-// Kick starts going through the library if that is wanted and not under way.
-func (m *Meter) Kick(ctx context.Context) error {
-	var n int
-	if err := m.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind=? AND state IN ('queued','running')`, Job).Scan(&n); err != nil || n > 0 {
-		return err
-	}
-	return m.next(ctx, 0)
-}
+// Kick starts going through the library from its first song, if that is
+// wanted. Other files may be queued already (a work that plays): each goes on
+// from itself, and the queue takes no file twice.
+func (m *Meter) Kick(ctx context.Context) error { return m.next(ctx, 0) }
 
 // Work is the loudness of a work.
 type Work struct {

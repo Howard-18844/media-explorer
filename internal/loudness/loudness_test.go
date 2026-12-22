@@ -182,6 +182,10 @@ func TestFailures(t *testing.T) {
 	if h(context.Background(), jobs.Job{TargetID: bad.ID}) == nil {
 		t.Error("ffmpeg missing is not the file's fault")
 	}
+	e.r.Respond = func(string, []string) ([]byte, error) { return nil, &execx.ExitError{Code: -1, Signaled: true} }
+	if h(context.Background(), jobs.Job{TargetID: bad.ID}) == nil {
+		t.Error("ffmpeg being killed is not the file's fault")
+	}
 	e.r.Respond = func(string, []string) ([]byte, error) { return nil, &execx.ExitError{Code: 1} }
 	if err := h(context.Background(), jobs.Job{TargetID: bad.ID}); err != nil {
 		t.Error(err)
@@ -207,6 +211,12 @@ func TestGoesThroughTheLibraryOnlyWhenWanted(t *testing.T) {
 	e.exec(`INSERT INTO user_settings(user_id,key,value) VALUES(1,'sound','{"match":{"on":true}}')`)
 	if err := e.Kick(ctx); err != nil || e.queued() != 1 {
 		t.Fatal("not started", err)
+	}
+	// A later song that is played, and so queued, first must not hide the earlier ones.
+	e.exec(`DELETE FROM jobs`)
+	e.of(b, true)
+	if err := e.Kick(ctx); err != nil || e.queued() != 2 {
+		t.Fatalf("the first song was passed over: %d queued, %v", e.queued(), err)
 	}
 	e.exec(`DELETE FROM jobs`)
 	if err := e.Handler()(ctx, jobs.Job{TargetID: a.ID}); err != nil {

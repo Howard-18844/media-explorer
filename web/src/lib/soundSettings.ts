@@ -155,6 +155,27 @@ export function eqGains(eq: SoundSettings['eq']): number[] {
 
 export const activeProfile = (s: SoundSettings): Profile | null => s.hearing.profiles.find((p) => p.id === s.hearing.active) ?? null
 
+// merge brings together what two devices made of the same settings (was): each entry goes to who
+// changed it, and to `mine` when both did.
+function merge<T>(was: Record<string, T>, mine: Record<string, T>, theirs: Record<string, T>): Record<string, T> {
+  const same = (a?: T, b?: T) => JSON.stringify(a) === JSON.stringify(b)
+  const out: Record<string, T> = {}
+  for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+    const v = same(was[k], mine[k]) ? theirs[k] : mine[k]
+    if (v !== undefined) out[k] = v
+  }
+  return out
+}
+export const mergeLoops = (was: SoundSettings['loops'], mine: SoundSettings['loops'], theirs: SoundSettings['loops']) => merge(was, mine, theirs)
+export function mergeHearing(was: SoundSettings['hearing'], mine: SoundSettings['hearing'], theirs: SoundSettings['hearing']): SoundSettings['hearing'] {
+  const byId = (h: SoundSettings['hearing']) => Object.fromEntries(h.profiles.map((p) => [p.id, p]))
+  return {
+    on: mine.on === was.on ? theirs.on : mine.on,
+    active: mine.active === was.active ? theirs.active : mine.active,
+    profiles: Object.values(merge(byId(was), byId(mine), byId(theirs))),
+  }
+}
+
 // withLoop: the loops with one file's changed (null: gone); the newest is last, the oldest fall out.
 export function withLoop(loops: Record<string, Loop>, path: string, l: Loop | null): Record<string, Loop> {
   const rest = Object.entries(loops).filter(([p]) => p !== path)
