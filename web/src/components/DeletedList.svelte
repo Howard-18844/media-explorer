@@ -28,7 +28,7 @@
   const mine = $derived(free.filter((d) => d.id))
   const doomed = $derived(chosen.length ? chosen : mine)
   const size = (l: Deleted[]) => l.reduce((s, d) => s + d.size, 0)
-  const DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
 
   function toggle(p: string) {
     const n = new Set(picked)
@@ -72,7 +72,7 @@
       {#each items as d (d.path)}
         <li class:off={d.offline}>
           <label>
-            <input type="checkbox" checked={picked.has(d.path)} disabled={d.offline} onchange={() => toggle(d.path)} />
+            <input class="tick" type="checkbox" checked={picked.has(d.path)} disabled={d.offline} onchange={() => toggle(d.path)} />
             <span class="ic"><KindIcon kind={d.kind} size={18} /></span>
             <span class="w"><span class="t" title={d.name}>{d.name}</span><small title={d.path}>{about(d)}</small></span>
             <span class="s">{d.size || d.id ? humanSize(d.size) : ''}</span>
@@ -106,7 +106,6 @@
   label:hover { background: var(--hover); }
   li:has(input:checked) label { background: var(--accent-soft); }
   .off label { opacity: 0.5; cursor: default; }
-  input { flex: none; width: 18px; height: 18px; margin: 0; }
   .ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--hover); }
   .w { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .t, small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

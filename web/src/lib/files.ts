@@ -43,6 +43,12 @@ export const filesApi = {
 export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 export const dirOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
 
+// onDrive: the path of a copy without the drive, which is named beside it.
+export function onDrive(c: Pick<Copy, 'path' | 'drive'>): string {
+  const rest = c.path.slice(c.path.indexOf('/') + 1)
+  return rest.startsWith(c.drive + '/') && !c.path.startsWith(c.drive + '/') ? rest.slice(c.drive.length + 1) : rest
+}
+
 // movedPath: where path is after the changes; null when it went to Delete.
 export function movedPath(path: string, done: Change[]): string | null {
   for (const c of done) {

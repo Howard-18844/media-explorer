@@ -87,7 +87,7 @@
         {@const ok = fit(p)}
         <li class:off={!ok || left.has(p.path)}>
           <label>
-            <input type="checkbox" checked={ok && !left.has(p.path)} disabled={!ok} onchange={() => toggle(p.path)} aria-label="Rename {p.name}" />
+            <input class="tick" type="checkbox" checked={ok && !left.has(p.path)} disabled={!ok} onchange={() => toggle(p.path)} aria-label="Rename {p.name}" />
             <span class="w">
               <span class="new" title={p.newName}>{p.newName || p.name}</span>
               {#if ok}<span class="was" title={p.name}>{p.name}</span>{/if}
@@ -100,7 +100,7 @@
         </li>
       {/each}
     {:else if !error}
-      {#each entries.slice(0, 6) as e (e.path)}<li class="off"><label><input type="checkbox" disabled aria-hidden="true" /><span class="w"><span class="new">{e.name}</span><span class="was">&nbsp;</span></span></label></li>{/each}
+      {#each entries.slice(0, 6) as e (e.path)}<li class="off"><label><input class="tick" type="checkbox" disabled aria-hidden="true" /><span class="w"><span class="new">{e.name}</span><span class="was">&nbsp;</span></span></label></li>{/each}
     {/if}
   </ul>
   {#snippet footer(close)}
@@ -122,7 +122,7 @@
   ul.old { opacity: 0.45; }
   li + li { border-top: 1px solid var(--border); }
   label { display: flex; align-items: flex-start; gap: 14px; padding: 11px 0; cursor: pointer; }
-  input[type='checkbox'] { flex: none; width: 18px; height: 18px; margin: 1px 0 0; }
+  .tick { margin-top: 1px; }
   .w { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .new { font-weight: 500; overflow-wrap: anywhere; line-height: 1.4; }
   .was { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

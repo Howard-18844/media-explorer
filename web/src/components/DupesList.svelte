@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { canChoose, chosenSize, pick, type Keep } from '../lib/dupes'
-  import { dirOf, filesApi, nameOf, type DupeGroup, type DupeStatus } from '../lib/files'
+  import { dirOf, filesApi, onDrive, nameOf, type DupeGroup, type DupeStatus } from '../lib/files'
   import { files } from '../lib/files.svelte'
   import { tr } from '../lib/translate.svelte'
   import { humanSize } from './Details.svelte'
@@ -73,7 +73,7 @@
     if (st.stage === 'full') return st.bytesAll ? st.bytesDone / st.bytesAll : 1
     return st.filesAll ? st.filesDone / st.filesAll : 0
   })
-  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
   const progress = $derived.by(() => {
     if (!st) return ''
     if (running) {
@@ -156,9 +156,9 @@
             {@const can = on || canChoose(g, chosen, c.path)}
             <li class:on class:off={c.offline}>
               <label title={c.offline ? 'Its drive is not connected' : can ? c.path : 'One copy always stays'}>
-                <input type="checkbox" checked={on} disabled={!can} onchange={() => toggle(c.path)} aria-label="Delete {c.path}" />
+                <input class="tick" type="checkbox" checked={on} disabled={!can} onchange={() => toggle(c.path)} aria-label="Delete {c.path}" />
                 <span class="d"><Icon name="drive" size={14} />{c.drive}</span>
-                <span class="p"><bdi>{works ? c.path : dirOf(c.path) + '/'}</bdi>{#if !works && nameOf(c.path) !== headOf(g)}<b>{nameOf(c.path)}</b>{/if}</span>
+                <span class="p"><bdi>{works ? onDrive(c) : dirOf(onDrive(c)) ? dirOf(onDrive(c)) + '/' : 'Top of the drive'}</bdi>{#if !works && nameOf(c.path) !== headOf(g)}<b>{nameOf(c.path)}</b>{/if}</span>
                 <span class="x">{c.offline ? 'Offline' : on ? 'To Delete' : works ? `${c.files} ${c.files === 1 ? 'file' : 'files'} · ${humanSize(c.total)}` : DAY.format(c.mtime)}</span>
               </label>
             </li>
@@ -203,7 +203,6 @@
   label { display: grid; grid-template-columns: 18px 110px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px 0 15px; border-radius: var(--radius-sm); font-size: 13px; cursor: pointer; }
   label:hover { background: var(--hover); }
   label:has(input:disabled) { cursor: default; }
-  input { width: 18px; height: 18px; margin: 0; }
   .d { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .p b { margin-left: 2px; font-weight: 500; }
   .x { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -223,8 +222,8 @@
     .seg button { height: 34px; }
     .run { flex-wrap: wrap; padding: 4px 18px 14px; }
     .run p { flex: 1 0 100%; margin: 0; }
-    .run select { flex: 1 1 0; min-width: 0; height: 40px; }
-    .run .btn { height: 40px; }
+    .run select { flex: 1 1 40%; min-width: 0; height: 40px; }
+    .run .btn { flex: 1; justify-content: center; height: 40px; }
     .list { padding: 0 18px 20px; }
     .tools { padding: 10px 0; }
     .tools select { height: 40px; }

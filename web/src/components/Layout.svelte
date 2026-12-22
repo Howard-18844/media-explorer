@@ -374,6 +374,14 @@
     patchEntries((e) => (e.path === path ? { ...e, watched: true } : e))
     setTimeout(scheduleRefresh, 1000)
   }
+  // The folder tree reads the folders again that something left or came to.
+  async function refreshTree(done: Change[]) {
+    const dirs = new Set(done.filter((c) => c.dir).flatMap((c) => [c.from, c.to]).map((p) => p && parentOf(p)))
+    for (const root of [...dirs].slice(0, 20)) {
+      if (root) volumeSignal = { root, seq: (volumeSignal?.seq ?? 0) + 1 }
+      await tick()
+    }
+  }
   // Files were renamed, moved or deleted. Before the server has answered (sure: false) only the
   // open lists change; then every place that knows the old paths follows, and all is read again.
   $effect(() => { files.allowed = isAdmin })
@@ -383,6 +391,7 @@
     entries = movedEntries(entries, done, isBrowseLoc(current) && !isLibrary(current) && !isFavorites(current) && !isBelow(current) ? current : null)
     results = movedEntries(results, done, null)
     if (!sure) return
+    void refreshTree(done)
     pages.clear()
     keptLists.clear()
     player.pathsMoved((p) => movedPath(p, done))
@@ -426,12 +435,12 @@
   const watchedToggle = $derived({ label: 'Hide watched', on: hideWatched, title: 'Leave out what you have finished', onToggle: toggleHideWatched })
   const toggles = $derived([
     watchedToggle,
-    { label: 'Offline drives', on: !hideOffline, title: hideOffline ? 'Show what is on drives that are not connected' : 'Hide what is on drives that are not connected',
+    { label: 'Hide offline drives', on: hideOffline, title: 'Leave out what is on drives that are not connected',
       onToggle: () => setHideOffline(!hideOffline) },
   ])
   // Every file below the open folder in one list.
   let opening = $state(false)
-  const belowToggle = $derived({ label: 'With subfolders', on: isBelow(current) || opening, title: 'List every file below this folder, whatever folder it is in',
+  const belowToggle = $derived({ label: 'With subfolders', pill: true, on: isBelow(current) || opening, title: 'List every file below this folder, whatever folder it is in',
     onToggle: async () => {
       if (opening) return
       opening = !isBelow(current)

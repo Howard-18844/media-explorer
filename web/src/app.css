@@ -129,6 +129,12 @@ h1, h2, h3 { text-wrap: balance; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
+/* A box to tick, in lists. */
+.tick { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--faint); border-radius: 5px; background: transparent; cursor: inherit; }
+.tick:checked { border-color: var(--accent); background: var(--accent); }
+.tick:checked::after { content: ''; width: 9px; height: 5px; margin-top: -2px; border: solid var(--accent-fg); border-width: 0 0 2px 2px; rotate: -45deg; }
+.tick:disabled { opacity: 0.4; }
+
 /* Sliders: a thin line filled up to --pct, with a knob that appears on use. */
 input[type='range'] { -webkit-appearance: none; appearance: none; height: 18px; margin: 0; background: transparent; cursor: pointer; }
 input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--pct, 0%), var(--border-strong) var(--pct, 0%)); }

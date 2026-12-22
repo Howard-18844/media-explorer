@@ -9,6 +9,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import type { Entry, UserSettings } from '../lib/api'
+  import { movedPath } from '../lib/files'
   import { files } from '../lib/files.svelte'
   import { kindGroup, ofKinds, readHidden, saveHidden, type KindGroup } from '../lib/kinds'
   import { player } from '../lib/player.svelte'
@@ -57,7 +58,7 @@
     onOpenLocation: (e: Entry) => void
     onTags: (e: Entry) => void
     onMark: OnMark
-    toggles?: { label: string; on: boolean; title: string; onToggle: () => void }[] // filters beside the sort box
+    toggles?: { label: string; pill?: boolean; on: boolean; title: string; onToggle: () => void }[] // filters; a pill stands beside the panel with the others
     onTracks?: (() => void) | null // set when this folder also has a tracks page
   } = $props()
 
@@ -109,7 +110,7 @@
   $effect(() => {
     const keys = sorted.map((e) => e.path)
     untrack(() => {
-      sel = remap(sel, prevKeys, keys)
+      sel = remap(sel, files.last.length ? prevKeys.map((p) => movedPath(p, files.last) ?? p) : prevKeys, keys)
       prevKeys = keys
     })
   })
@@ -287,12 +288,12 @@
 <div class="browser" bind:this={root} onkeydown={onKey}>
   <div class="sortbar">
     {#if onTracks}<ViewSwitch mode="files" onPick={onTracks} />{/if}
-    {#each toggles as t (t.label)}
+    {#each toggles.filter((t) => t.pill || path === 'search') as t (t.label)}
       <button class="toggle" aria-pressed={t.on} title={t.title} onclick={t.onToggle}>{t.label}</button>
     {/each}
-    {#if path !== 'search'}<KindFilter {hidden} counts={kindCounts} onChange={setHidden} />{/if}
+    {#if path !== 'search'}<KindFilter {hidden} counts={kindCounts} toggles={toggles.filter((t) => !t.pill)} onChange={setHidden} />{/if}
     <span class="count"></span>
-    <label class="sortby">
+    <div class="sorts"><label class="sortby">
       <span>Sort by</span>
       <select class="field" aria-label="Sort by" value={sortBy} onchange={(e) => { sortBy = e.currentTarget.value as SortBy }}>
         {#each SORT_LABELS as o (o.by)}<option value={o.by}>{o.label}</option>{/each}
@@ -305,7 +306,7 @@
       {:else}
         <svg viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4" /></svg>
       {/if}
-    </button>
+    </button></div>
   </div>
   {#if entries.length === 0}<p class="empty">{emptyText}</p>
   {:else if sorted.length === 0}
@@ -344,6 +345,7 @@
   .toggle:hover { background: var(--hover); }
   .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
   .count { flex: 1; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .sorts { display: flex; align-items: center; gap: 8px; flex: none; }
   .sortby { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
   .sortby select { height: 30px; font-size: 13px; font-weight: 500; }
   @media (max-width: 479px) { .sortby span { display: none; } }

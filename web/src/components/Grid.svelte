@@ -246,7 +246,7 @@
   .content { position: relative; overflow: hidden; }
   .cell { position: absolute; border-radius: var(--radius); }
   .cell.rows:hover { background: var(--hover); }
-  .cell.selected { background: var(--accent-soft); }
+  .cell.selected, .cell.rows.selected { background: var(--accent-soft); }
   .cell.selected:not(.rows)::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
   .cell.rows { border-radius: var(--radius-sm); overflow: hidden; }
   .box:focus-visible .cell.focused { outline: 2px solid var(--accent-strong); outline-offset: -2px; }

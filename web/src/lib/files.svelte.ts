@@ -18,6 +18,7 @@ class Files {
   changes = $state(0) // goes up with every change, for lists that are open
   // sure: the server did it; before that a list only shows what is about to be.
   changed: (done: Change[], sure: boolean) => void = () => {}
+  last: Change[] = [] // the change being shown, so a selection can follow its files
   private seq = 0
 
   say(text: string, bad = '', batch?: number) { this.said = { text, bad, batch, seq: ++this.seq } }
@@ -25,9 +26,11 @@ class Files {
   // run does one thing and says how it went. guess: what the lists can show at once.
   async run(kind: Doing | 'undo', call: () => Promise<ChangeResult>, guess: Change[] = []): Promise<ChangeResult | null> {
     this.busy = true
+    this.last = guess
     if (guess.length) this.changed(guess, false)
     try {
       const r = await call()
+      this.last = [...guess, ...r.done]
       this.changed(r.done, true)
       const n = r.done.length
       const first = r.done[0]
@@ -43,6 +46,7 @@ class Files {
     } finally {
       this.busy = false
       this.changes++
+      setTimeout(() => (this.last = []), 500)
     }
   }
   delete(entries: Entry[]) {

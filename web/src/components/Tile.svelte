@@ -183,6 +183,7 @@
   .badge { display: grid; flex: none; background: rgba(0, 0, 0, 0.6); border-radius: 6px; padding: 3px; color: #fff; }
   .badge :global(.ki) { color: #fff; }
   .badge.text { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; padding: 2px 7px; color: #fff; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge.loc { display: block; }
   .label {
     padding: 0 2px; margin-top: 8px; font-size: 13px; font-weight: 500; line-height: 17px; word-break: break-word;
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;

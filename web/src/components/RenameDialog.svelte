@@ -49,7 +49,7 @@
       <div class="line"><span class="l"><small>First name</small><span class="o" title={first}>{first}</span></span><button type="button" class="btn" onclick={() => { name = first; input.focus() }}>Use it</button></div>
     {/if}
     {#if beside.length}
-      <label class="line"><span class="l"><span>Rename its subtitles too</span><small class="o" title={beside.join('\n')}>{beside.length === 1 ? beside[0] : `${beside.length} files`}</small></span><input type="checkbox" bind:checked={withThem} /></label>
+      <label class="line"><span class="l"><span>Rename its subtitles too</span><small class="o" title={beside.join('\n')}>{beside.length === 1 ? beside[0] : `${beside.length} files`}</small></span><input class="tick" type="checkbox" bind:checked={withThem} /></label>
     {/if}
   </form>
   {#snippet footer(close)}
@@ -68,7 +68,6 @@
   .l { display: grid; min-width: 0; }
   small { color: var(--muted); font-size: 12px; }
   .o { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  input[type='checkbox'] { width: 18px; height: 18px; flex: none; }
   .gap { flex: 1; }
   .quiet { border-color: transparent; padding: 0 4px; color: var(--muted); }
   @media (max-width: 639px) { .quiet { display: none; } .gap { display: none; } }

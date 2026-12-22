@@ -1,11 +1,10 @@
 import type { SortBy } from './sort'
 
-export type ColumnId = 'name' | 'folder' | 'kind' | 'duration' | 'size' | 'mtime' | 'resolution' | 'added' | 'location'
+export type ColumnId = 'name' | 'kind' | 'duration' | 'size' | 'mtime' | 'resolution' | 'added' | 'location'
 export type Column = { id: ColumnId; label: string; px: number; by?: SortBy; right?: boolean; grow?: boolean }
 
 const ALL: Record<ColumnId, Column> = {
   name: { id: 'name', label: 'Name', px: 220, by: 'name', grow: true },
-  folder: { id: 'folder', label: 'Folder', px: 150, grow: true },
   kind: { id: 'kind', label: 'Type', px: 88, by: 'kind' },
   duration: { id: 'duration', label: 'Duration', px: 72, by: 'duration', right: true },
   size: { id: 'size', label: 'Size', px: 72, by: 'size', right: true },
@@ -16,15 +15,15 @@ const ALL: Record<ColumnId, Column> = {
 }
 
 // folder: one folder. library: from many places, with the drive each is on. below: a folder and
-// everything under it, with the folder each file is in.
+// everything under it; the folder each file is in stands under its name.
 export type ListKind = 'folder' | 'library' | 'below'
 const ORDER: Record<ListKind, ColumnId[]> = {
   folder: ['name', 'kind', 'duration', 'size', 'mtime', 'resolution'],
   library: ['name', 'kind', 'duration', 'size', 'mtime', 'resolution', 'added', 'location'],
-  below: ['name', 'folder', 'kind', 'duration', 'mtime', 'size', 'resolution'],
+  below: ['name', 'kind', 'duration', 'mtime', 'size', 'resolution'],
 }
 // What goes first when there is no room for all of them.
-const SPARE: ColumnId[] = ['resolution', 'added', 'size', 'folder', 'location', 'kind', 'mtime', 'duration']
+const SPARE: ColumnId[] = ['resolution', 'added', 'size', 'location', 'kind', 'mtime', 'duration']
 
 export const COL_GAP = 16
 export const ROW_PAD = 12
@@ -41,4 +40,4 @@ export function detailColumns(list: ListKind, width = Infinity): Column[] {
 }
 
 export const gridColumns = (cols: Column[]) =>
-  cols.map((c) => (c.grow ? `minmax(0, ${c.id === 'name' ? 3 : 1.4}fr)` : c.px + 'px')).join(' ')
+  cols.map((c) => (c.grow ? 'minmax(0, 1fr)' : c.px + 'px')).join(' ')

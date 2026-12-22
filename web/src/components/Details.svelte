@@ -12,8 +12,8 @@
     const p = (x: number) => String(x).padStart(2, '0')
     return h ? `${h}:${p(m)}:${p(sec)}` : `${m}:${p(sec)}`
   }
-  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-  const TIME = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  const TIME = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' })
 </script>
 
@@ -101,8 +101,7 @@
       {:else}
         <div class="row" class:offline={e.offline} style="grid-template-columns:{template}; column-gap:{COL_GAP}px; padding:0 {ROW_PAD}px">
           {#each cols as c (c.id)}
-            {#if c.id === 'name'}<span class="name"><RowThumb entry={e} />{@render name(e)}</span>
-            {:else if c.id === 'folder'}<span class="t dim" title={e.location}>{e.location || '—'}</span>
+            {#if c.id === 'name'}<span class="name"><RowThumb entry={e} />{#if list === 'below'}<span class="two">{@render name(e)}{#if e.location}<span class="t sub" title={e.location}>{e.location}</span>{/if}</span>{:else}{@render name(e)}{/if}</span>
             {:else if c.id === 'kind'}<span class="t dim">{type(e)}</span>
             {:else if c.id === 'duration'}<span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
             {:else if c.id === 'size'}<span class="t right dim">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>
@@ -153,7 +152,7 @@
   .part { flex: none; color: var(--muted); font-size: 11px; }
   .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .slim { display: flex; gap: 12px; padding: 0 4px 0 12px; }
-  .two { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .two { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .sub { color: var(--muted); font-size: 12px; }
   .more { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); }
 </style>

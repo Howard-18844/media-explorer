@@ -50,8 +50,8 @@
   {#if error}<p class="bad" role="alert">{error}</p>
   {:else if folders}
     <div class="choices" role="radiogroup" aria-label="What to move">
-      {@render choice(false, one ? 'The folder itself' : 'The folders themselves', !self ? 'Looking…' : can(self) ? `Goes to ${target(self)}, with everything in it.` : self[0]?.error ?? '', can(self))}
-      {@render choice(true, one ? 'What is in the folder' : 'What is in the folders', !inside ? 'Looking…' : can(inside) ? (count ? `${count.toLocaleString()} ${count === 1 ? 'item goes' : 'items go'} to ${target(inside)}. The empty folder goes to Delete.` : 'It is empty. The folder goes to Delete.') : inside[0]?.error ?? '', can(inside))}
+      {@render choice(false, one ? 'The folder itself' : 'The folders themselves', !self ? 'Looking…' : can(self) ? `${one ? 'Goes' : 'Go'} to ${target(self)}, with everything in ${one ? 'it' : 'them'}.` : self[0]?.error ?? '', can(self))}
+      {@render choice(true, one ? 'What is in the folder' : 'What is in the folders', !inside ? 'Looking…' : can(inside) ? (count ? `${count.toLocaleString()} ${count === 1 ? 'item goes' : 'items go'} to ${target(inside)}. ${one ? 'The empty folder goes' : 'The empty folders go'} to Delete.` : `${one ? 'It is empty and goes' : 'They are empty and go'} to Delete.`) : inside[0]?.error ?? '', can(inside))}
     </div>
   {:else}
     <p class="say">{!self ? 'Looking…' : can(self) ? `${one ? 'It goes' : 'They go'} to ${target(self)}.` : self[0]?.error}</p>
@@ -77,7 +77,7 @@
   label.off { cursor: default; }
   label.off .txt { color: var(--faint); }
   input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; }
-  .txt { display: grid; gap: 2px; min-height: 58px; align-content: start; }
+  .txt { display: grid; gap: 2px; min-height: 41px; align-content: start; }
   .txt span { color: var(--muted); font-size: 13px; }
   b { font-weight: 600; }
   .say { margin: 0; }

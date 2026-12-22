@@ -7,7 +7,7 @@
   let held = $state(false)
   $effect(() => {
     if (held) return
-    const t = setTimeout(() => { if (files.said === said) files.said = null }, said.bad ? 14000 : 9000)
+    const t = setTimeout(() => { if (files.said === said) files.said = null }, said.bad ? 14000 : said.batch ? 9000 : 3500)
     return () => clearTimeout(t)
   })
 </script>
@@ -31,5 +31,8 @@
   .u { padding: 0 14px; }
   .x { width: 40px; display: grid; place-items: center; opacity: 0.7; }
   button:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); opacity: 1; }
+  /* Above the selection bar when that is there. */
+  :global(.app:has(.sb)) .ut { bottom: calc(var(--bar-h) + 78px); }
   @media (max-width: 767px) { .ut { bottom: calc(76px + env(safe-area-inset-bottom)); } :global(.app:has(> footer.bar:not(.idle))) .ut { bottom: calc(168px + env(safe-area-inset-bottom)); } }
+  @media (max-width: 767px) { :global(.app:has(.sb)) .ut { bottom: calc(76px + env(safe-area-inset-bottom)); } }
 </style>

@@ -2,21 +2,24 @@
   import { KIND_GROUPS, type KindGroup } from '../lib/kinds'
   import Icon from './Icon.svelte'
 
-  // Which kinds of files the list shows: a small panel under its button, a sheet on a phone.
-  let { hidden, counts, onChange }: {
+  // What the list shows, by kind and otherwise: a small panel under its button, a sheet on a phone.
+  let { hidden, counts, toggles, onChange }: {
     hidden: KindGroup[]
     counts: Record<KindGroup, number> // in the open list
+    toggles: { label: string; on: boolean; title: string; onToggle: () => void }[]
     onChange: (hidden: KindGroup[]) => void
   } = $props()
 
   let open = $state(false)
   let root: HTMLDivElement
-  const label = $derived.by(() => {
-    if (!hidden.length) return 'All kinds'
+  const kinds = $derived.by(() => {
     const left = KIND_GROUPS.filter((g) => !hidden.includes(g.v))
     if (!left.length) return 'Nothing shown'
     return left.length <= 2 ? left.map((g) => g.label).join(', ') : `${left.length} of ${KIND_GROUPS.length} kinds`
   })
+  // The button says what is on: "Audio, Video", "Hide watched", or how many of them.
+  const active = $derived([...(hidden.length ? [kinds] : []), ...toggles.filter((t) => t.on).map((t) => t.label)])
+  const label = $derived(!active.length ? 'Filter' : active.length === 1 ? active[0] : `Filter · ${active.length}`)
   const toggle = (g: KindGroup) => onChange(hidden.includes(g) ? hidden.filter((x) => x !== g) : [...hidden, g])
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' && open) {
@@ -31,16 +34,20 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="kf" bind:this={root} onkeydown={key} onfocusout={(e) => { if (e.relatedTarget && !root.contains(e.relatedTarget as Node)) open = false }}>
-  <button class="kbtn" class:on={hidden.length > 0} aria-expanded={open} aria-haspopup="true" aria-label="Kinds of files shown: {label}" onclick={() => (open = !open)}>
+  <button class="kbtn" class:on={active.length > 0} aria-expanded={open} aria-haspopup="true" aria-label={active.length ? `Filter: ${active.join(', ')}` : 'Filter'} onclick={() => (open = !open)}>
     {label}<span class="chev" class:open><Icon name="chevron" size={11} /></span>
   </button>
   {#if open}
     <button class="veil" aria-label="Close" tabindex="-1" onclick={() => (open = false)}></button>
-    <div class="panel" role="group" aria-label="Show these kinds">
+    <div class="panel" role="group" aria-label="What the list shows">
       {#each KIND_GROUPS as g (g.v)}
         <label><input type="checkbox" checked={!hidden.includes(g.v)} onchange={() => toggle(g.v)} /><span class="box"><Icon name="check" size={12} /></span><span class="l">{g.label}</span><span class="n">{counts[g.v] || ''}</span></label>
       {/each}
       <button class="all" disabled={!hidden.length} onclick={() => onChange([])}>Show all kinds</button>
+      <hr />
+      {#each toggles as t (t.label)}
+        <label title={t.title}><input type="checkbox" checked={t.on} onchange={t.onToggle} /><span class="box"><Icon name="check" size={12} /></span><span class="l">{t.label}</span></label>
+      {/each}
     </div>
   {/if}
 </div>
@@ -65,7 +72,8 @@
   input:focus-visible + .box { outline: 2px solid var(--accent); outline-offset: 2px; }
   .l { flex: 1; }
   .n { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .all { width: 100%; height: 36px; margin-top: 4px; padding: 0 10px; border: 0; border-top: 1px solid var(--border); background: transparent; text-align: left; color: var(--muted); font-size: 13px; }
+  .all { width: 100%; height: 36px; padding: 0 10px 0 38px; border: 0; border-radius: var(--radius-sm); background: transparent; text-align: left; color: var(--muted); font-size: 13px; }
+  hr { margin: 4px 10px; border: 0; border-top: 1px solid var(--border); }
   .all:hover:not(:disabled) { color: var(--text); }
   @media (max-width: 639px) {
     .veil { display: block; position: fixed; inset: 0; z-index: 64; border: 0; background: rgba(0, 0, 0, 0.5); animation: me-fade 0.2s var(--ease); cursor: default; }

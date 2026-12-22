@@ -8,7 +8,7 @@
   let { entries, onClose }: { entries: Entry[]; onClose: () => void } = $props()
   const SHOWN = 5
   const one = $derived(entries.length === 1)
-  const about = (e: Entry) => (e.kind === 'dir' ? (e.count === undefined ? 'Folder' : `${e.count} ${e.count === 1 ? 'item' : 'items'} and what is in them`) : humanSize(e.size))
+  const about = (e: Entry) => (e.kind === 'dir' ? (e.count === undefined ? 'Folder' : e.count ? `${e.count} ${e.count === 1 ? 'item' : 'items'} inside` : 'Empty folder') : humanSize(e.size))
 </script>
 
 <Sheet title={one ? 'Delete this folder?' : `Delete ${entries.length.toLocaleString()} items?`} {onClose}

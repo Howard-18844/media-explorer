@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry } from './api'
-import { failures, movedEntries, movedPath, nameParts, told } from './files'
+import { onDrive, failures, movedEntries, movedPath, nameParts, told } from './files'
 
 const e = (path: string, p: Partial<Entry> = {}) => ({ id: 1, name: path.slice(path.lastIndexOf('/') + 1), path, kind: 'audio', size: 1, mtime: 1, ...p }) as Entry
 
@@ -20,6 +20,11 @@ describe('after a change', () => {
     expect(movedEntries(l, done, 'M/a').map((x) => [x.name, x.label])).toEqual([['zwei.mp3', undefined]])
     expect(movedEntries(l, done, null).map((x) => x.path)).toEqual(['M/1.mp3', 'M/a/zwei.mp3'])
     expect(movedEntries(l, [{ from: 'M/x', to: 'M/y' }], 'M/a')).toBe(l)
+  })
+  it('names a copy without its drive', () => {
+    expect(onDrive({ path: 'Movies/a/b.mkv', drive: 'Movies' })).toBe('a/b.mkv')
+    expect(onDrive({ path: 'drives/T7/a/b.mkv', drive: 'T7' })).toBe('a/b.mkv')
+    expect(onDrive({ path: 'Movies/Movies/b.mkv', drive: 'Movies' })).toBe('Movies/b.mkv')
   })
   it('says it in one line', () => {
     expect(told('delete', 1, 'a')).toBe('“a” moved to Delete')
