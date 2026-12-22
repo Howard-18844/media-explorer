@@ -52,7 +52,7 @@
     if (now) now = { ...now, pictures: r.pictures, sample: r.sample }
   }
 
-  let stop: (() => void) | null = null // the upload under way
+  let stop = $state.raw<(() => void) | null>(null) // the upload under way
   let dropped = $state.raw<File | null>(null)
   function drop(e: DragEvent) {
     const f = e.dataTransfer?.files?.[0]
@@ -63,7 +63,7 @@
   }
   function tabKey(e: KeyboardEvent) {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-    if (!step) return
+    if (!step || stop) return
     e.preventDefault()
     tab = TABS[(TABS.findIndex((t) => t.v === tab) + step + TABS.length) % TABS.length].v
     queueMicrotask(() => dlg.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus())
@@ -80,12 +80,12 @@
     </header>
     <div class="tabs" role="tablist" tabindex="-1" onkeydown={tabKey}>
       {#each TABS as t (t.v)}
-        <button role="tab" id="cover-tab-{t.v}" aria-controls="cover-pane" aria-selected={tab === t.v} tabindex={tab === t.v ? 0 : -1} onclick={() => (tab = t.v)}>{t.label}</button>
+        <button role="tab" id="cover-tab-{t.v}" aria-controls="cover-pane" aria-selected={tab === t.v} tabindex={tab === t.v ? 0 : -1} disabled={!!stop && tab !== t.v} onclick={() => (tab = t.v)}>{t.label}</button>
       {/each}
     </div>
     <div class="pane" id="cover-pane" role="tabpanel" aria-labelledby="cover-tab-{tab}" aria-busy={!now && !err}>
       {#if now}
-        {#if tab === 'cover'}<CoverPick {path} {now} {dropped} onChanged={changed} onDone={done} onDlsite={askDlsite} onBusy={(s) => (stop = s)} />
+        {#if tab === 'cover'}<CoverPick {path} {now} {dropped} onTaken={() => (dropped = null)} onChanged={changed} onDone={done} onDlsite={askDlsite} onBusy={(s) => (stop = s)} />
         {:else if tab === 'position'}{#key now.cover}<CoverMove {path} {now} onChanged={(s) => { changed(s); onToast('Position saved.') }} />{/key}
         {:else}<PvPick {path} {now} onChanged={changed} onDlsite={askDlsite} />{/if}
       {:else if err}

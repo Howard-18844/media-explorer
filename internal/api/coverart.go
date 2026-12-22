@@ -73,15 +73,19 @@ func (d *Deps) coverArt(rows []index.FileRow, l *listing) (*coverArt, error) {
 	if a.set, a.ok, err = d.coverChoices(); err != nil {
 		return nil, err
 	}
-	seen := map[covers.Key]bool{}
+	seen := map[covers.Key]bool{}     // folders asked about
+	searched := map[covers.Key]bool{} // folders whose files are done, with the folders above
 	pairs := [][2]string{}
 	for _, f := range rows {
 		at, levels := a.place(f, l)
 		if at == "" {
 			continue
 		}
-		if k := (covers.Key{Root: f.Root, Rel: at}); !f.IsDir && seen[k] { // files in one folder share it
-			continue
+		if k := (covers.Key{Root: f.Root, Rel: at}); !f.IsDir { // files in one folder share it
+			if searched[k] {
+				continue
+			}
+			searched[k] = true
 		}
 		dirs := d.coverDirs(f.Root, at)
 		for _, rel := range dirs[:min(levels, len(dirs))] {
@@ -157,7 +161,7 @@ func (a *coverArt) apply(e *Entry, f index.FileRow, l *listing, queue func(index
 				e.Item.Hover = &HoverInfo{Kind: "video", URL: clip}
 			}
 		} else if !f.IsDir {
-			e.CoverVideo = clip
+			e.CoverVideo, e.CoverStill = clip, clip == ""
 		}
 		from = c.Folder.Rel
 	} else if e.Item != nil {
@@ -188,6 +192,9 @@ func (a *coverArt) apply(e *Entry, f index.FileRow, l *listing, queue func(index
 		if *u != "" {
 			*u += "&" + p.Param()
 		}
+	}
+	if e.CoverVideo != "" {
+		e.CoverVideo += "?" + p.Param()
 	}
 	if e.Item != nil && e.Item.Tile != "" {
 		e.Item.Tile += "&" + p.Param()

@@ -14,6 +14,7 @@ export type Entry = {
   thumb?: string // a picture, a video's frame, or a song's art
   cover?: string // a plain folder's cover picture
   coverVideo?: string // songs: the clip chosen for their folder, looping while they play
+  coverStill?: boolean // songs: a picture was chosen for their folder
   mosaic?: number[]
   location?: string
   offline?: boolean
@@ -282,7 +283,7 @@ export const api = {
   },
   events(on: (type: string, data: any) => void): () => void {
     const es = new EventSource('/api/events')
-    for (const t of ['thumb', 'dir', 'volume', 'library']) {
+    for (const t of ['thumb', 'dir', 'volume', 'library', 'covers']) {
       es.addEventListener(t, (e) => {
         try {
           on(t, JSON.parse((e as MessageEvent).data))

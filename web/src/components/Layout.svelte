@@ -397,7 +397,7 @@
     if (!d || player.source.folder !== from) return
     if (player.source.poster !== undefined) player.source = { ...player.source, poster: d.poster, backdrop: d.backdrop, coverVideo: d.coverVideo }
     const now = new Map(tracksOf(d).map((t) => [t.path, t]))
-    player.patchAll((e) => { const t = now.get(e.path); return t ? { ...e, thumb: t.thumb, coverVideo: t.coverVideo } : e })
+    player.patchAll((e) => { const t = now.get(e.path); return t ? { ...e, thumb: t.thumb, coverVideo: t.coverVideo, coverStill: t.coverStill } : e })
   }
   function openImage(e: Entry, images: Entry[]) {
     viewer = { images, startId: e.id }
@@ -852,6 +852,11 @@
             ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
             : affectsListing(data, current) || (!!folderData?.tree && typeof data === 'string' && data.startsWith(folderOf(current) + '/'))
           if (hit) scheduleRefresh()
+        } else if (type === 'covers') { // chosen here or by somebody else
+          pages.clear()
+          keptLists.clear()
+          coming.clear()
+          scheduleRefresh()
         } else if (type === 'volume' || type === 'library') {
           pages.clear() // a drive came or went
           scheduleLibs()

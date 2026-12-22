@@ -12,10 +12,11 @@
   // Choosing the cover of a folder: from the folder, from DLsite, from anywhere on the drives, or
   // a file of this device. A pick is only marked; "Use as cover" makes it count, once it is said
   // whether the folders inside get it too.
-  let { path, now, dropped, onChanged, onDone, onDlsite, onBusy }: {
+  let { path, now, dropped, onTaken, onChanged, onDone, onDlsite, onBusy }: {
     path: string
     now: CoverState
     dropped: File | null // let go anywhere over the window
+    onTaken: () => void
     onChanged: (s: CoverState) => void
     onDone: (s: CoverState) => void
     onDlsite: () => Promise<void>
@@ -59,7 +60,7 @@
     from = to
     pick = null
     err = ''
-    if (to === 'dlsite' && now.pictures === null) void ask()
+    if (to === 'dlsite' && !now.pictures?.length) void ask()
     if (to === 'drives' && !list) void browse('')
   }
 
@@ -128,7 +129,7 @@
     local = null
     pick = null
   }
-  $effect(() => { if (dropped && canUpload) untrack(() => take(dropped)) })
+  $effect(() => { if (dropped && canUpload) untrack(() => { take(dropped); onTaken() }) })
   let running: AbortController | undefined
   $effect(() => () => { stop?.abort(); running?.abort(); search.cancel(); if (local) URL.revokeObjectURL(local.url) })
 

@@ -74,11 +74,13 @@
 
   const cur = $derived(player.current)
   const isAudio = $derived(cur?.kind === 'audio')
-  const art = $derived(player.source.poster || (cur?.thumb ? cur.thumb + '&v=512' : ''))
+  // A cover chosen for this song's own folder goes before that of the work it is part of.
+  const own = $derived(!!cur?.coverVideo || !!cur?.coverStill)
+  const art = $derived((own ? '' : player.source.poster) || (cur?.thumb ? cur.thumb + '&v=512' : ''))
   const bg = $derived(player.source.backdrop || player.source.poster || '')
   // A song plays over its folder's cover.mp4 when there is one (muted, looping, paused with the song).
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const clip = $derived(isAudio && !reduceMotion ? cur?.coverVideo || player.source.coverVideo || '' : '')
+  const clip = $derived(isAudio && !reduceMotion ? cur?.coverVideo || (own ? '' : player.source.coverVideo) || '' : '')
   let badClip = $state('') // one the browser can't play: the still stands in
   const coverVid = $derived(clip === badClip ? '' : clip)
   let coverEl: HTMLVideoElement | undefined = $state()

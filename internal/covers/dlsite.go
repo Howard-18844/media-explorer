@@ -165,11 +165,15 @@ func (s *Service) Known(code string) (metadata.Media, bool, error) {
 	return m, true, nil
 }
 
-// Ask is Known, asking DLsite when nothing is known yet.
+// Ask is Known, asking DLsite when nothing is known yet, or nothing was there.
 func (s *Service) Ask(ctx context.Context, code string) (metadata.Media, error) {
-	if m, ok, err := s.Known(code); ok || err != nil {
+	if m, _, err := s.Known(code); err != nil || len(m.Pictures) > 0 {
 		return m, err
 	}
+	return s.again(ctx, code)
+}
+
+func (s *Service) again(ctx context.Context, code string) (metadata.Media, error) {
 	m, err := s.C.Media(ctx, code)
 	if err != nil && !errors.Is(err, metadata.ErrNotFound) {
 		return m, err
@@ -263,6 +267,13 @@ func (s *Service) find(ctx context.Context, code string) (string, error) {
 		return "", err
 	}
 	b, err := s.Fetch(ctx, m.Pictures[0])
+	if errors.Is(err, metadata.ErrNotFound) { // the list may be an old one
+		first := m.Pictures[0]
+		if m, err = s.again(ctx, code); err != nil || len(m.Pictures) == 0 || m.Pictures[0] == first {
+			return "", err
+		}
+		b, err = s.Fetch(ctx, m.Pictures[0])
+	}
 	if errors.Is(err, metadata.ErrNotFound) {
 		return "", nil
 	}

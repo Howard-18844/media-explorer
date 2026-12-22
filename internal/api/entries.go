@@ -49,6 +49,8 @@ type Entry struct {
 	Cover string `json:"cover,omitempty"`
 	// CoverVideo is the clip chosen for the folder of a song: it loops while the song plays.
 	CoverVideo string `json:"coverVideo,omitempty"`
+	// CoverStill: a picture was chosen for it, so no clip of a folder above loops.
+	CoverStill bool `json:"coverStill,omitempty"`
 	// Watched: the user finished this file, or every media file in this folder.
 	// The counts are set on folders with at least one watched file.
 	Watched      bool `json:"watched,omitempty"`

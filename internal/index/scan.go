@@ -214,7 +214,14 @@ func (s *Scanner) loadKnown(root, parentRel string) (map[string]*known, error) {
 // is case-sensitive, needs no escaping and can use the UNIQUE(root,rel) index.
 func deleteEntry(tx *sql.Tx, root, rel string, isDir bool) error {
 	if !isDir {
+		// Another file of that name may come: it is not the cover put here.
+		if _, err := tx.Exec(`DELETE FROM cover_files WHERE root=? AND rel=?`, root, rel); err != nil {
+			return err
+		}
 		_, err := tx.Exec(`DELETE FROM files WHERE root=? AND rel=?`, root, rel)
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM cover_files WHERE root=? AND rel >= ? AND rel < ?`, root, rel+"/", rel+"0"); err != nil {
 		return err
 	}
 	_, err := tx.Exec(`DELETE FROM files WHERE root=? AND (rel=? OR (rel >= ? AND rel < ?))`,

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -210,10 +211,15 @@ func (s *server) coversOf(r *http.Request, row index.FileRow) (coversResponse, e
 	if err != nil {
 		return out, err
 	}
-	files, err := s.inside(row, true, media.KindImage, media.KindVideo)
+	files, err := s.inside(row, true, media.KindImage)
 	if err != nil {
 		return out, err
 	}
+	clips, err := s.inside(row, true, media.KindVideo) // of their own: many pictures must not crowd them out
+	if err != nil {
+		return out, err
+	}
+	files = append(files, clips...)
 	order := make(map[int64]int, len(files))
 	for i, f := range files {
 		order[f.ID] = i
@@ -256,7 +262,8 @@ func (s *server) coversOf(r *http.Request, row index.FileRow) (coversResponse, e
 
 // coversChanged tells open pages and answers with how it is now.
 func (s *server) coversChanged(w http.ResponseWriter, r *http.Request, row index.FileRow) {
-	s.Bus.Publish(events.Event{Type: "dir", Data: join(row.Root, row.Rel)})
+	// Not "dir": the folders inside may show it too.
+	s.Bus.Publish(events.Event{Type: "covers", Data: join(row.Root, row.Rel)})
 	out, err := s.coversOf(r, row)
 	if err != nil {
 		internalErr(w, "covers of a folder", err)
@@ -479,6 +486,22 @@ func (s *server) saveIn(ctx context.Context, root config.Root, dir index.FileRow
 	return k, nil
 }
 
+// unsave takes back a file saveIn has just made, and nobody uses yet.
+func (s *server) unsave(root config.Root, k covers.Key) {
+	abs, err := s.Roots.Abs(root, k.Rel)
+	if err == nil {
+		err = os.Remove(abs)
+	}
+	if err != nil {
+		slog.Warn("removing a cover that was not used", "root", k.Root, "rel", k.Rel, "err", err)
+		return
+	}
+	_ = covers.DropFile(s.Store.DB, k)
+	if s.Rescan != nil {
+		go s.Rescan(context.Background(), root, path.Dir(k.Rel))
+	}
+}
+
 // uploadCover saves the body as a file in the folder and makes it the cover.
 func (s *server) uploadCover(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -498,12 +521,20 @@ func (s *server) uploadCover(w http.ResponseWriter, r *http.Request) {
 		saveErr(w, err)
 		return
 	}
-	if f, err := s.Store.Lookup(k.Root, k.Rel); err == nil && f.Kind == media.KindVideo {
-		f = s.probeNow(r.Context(), f)
-		if ok, err := s.loops(f); err == nil && !ok {
-			writeErr(w, http.StatusUnprocessableEntity, "The video was saved in the folder, but browsers can't play its format, so it is not the cover.")
-			return
+	if media.KindOf(k.Rel) == media.KindVideo {
+		f, err := s.Store.Lookup(k.Root, k.Rel)
+		if err == nil {
+			f = s.probeNow(context.WithoutCancel(r.Context()), f)
+			if ok, err := s.loops(f); err == nil && !ok {
+				s.unsave(root, k)
+				writeErr(w, http.StatusUnprocessableEntity, "Browsers can't play this video's format, so it was not saved. Use an MP4 with H.264, or a WebM.")
+				return
+			}
 		}
+	}
+	if r.Context().Err() != nil { // called off while it was being indexed
+		s.unsave(root, k)
+		return
 	}
 	if err := covers.Choose(s.Store.DB, covers.Choice{Folder: keyOf(row), File: k, Below: q.Get("below") == "1"}); err != nil {
 		internalErr(w, "changing a cover", err)
@@ -598,6 +629,10 @@ func (s *server) sampleVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := s.Covers.C.Video(r.Context(), m.Videos[0], r.Header.Get("Range"))
+	if errors.Is(err, metadata.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "no sample video")
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, siteRefused)
 		return

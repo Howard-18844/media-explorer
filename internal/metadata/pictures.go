@@ -127,6 +127,9 @@ func (c *Client) Video(ctx context.Context, address, rng string) (*http.Response
 	if !ok || !strings.HasPrefix(resp.Header.Get("Content-Type"), "video/") {
 		io.CopyN(io.Discard, resp.Body, 4<<10)
 		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			return nil, ErrRefused
+		}
 		return nil, ErrNotFound
 	}
 	return resp, nil

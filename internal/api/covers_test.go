@@ -68,7 +68,7 @@ func coversEnv(t *testing.T) (*env, *covers.Service, *[]string) {
 	svc := &covers.Service{DB: e.db, Dir: filepath.Join(t.TempDir(), "covers"), C: mc, Bus: e.bus}
 	e.deps.Covers = svc
 	sc := &index.Scanner{Store: e.deps.Store, Roots: e.roots, Q: e.q, Bus: e.bus}
-	e.deps.Rescan = func(ctx context.Context, root config.Root, rel string) error { return sc.ScanDir(ctx, root, rel, true) }
+	e.deps.Rescan = func(ctx context.Context, root config.Root, rel string) error { return sc.ScanDir(ctx, root, rel, rel == "") }
 	srv := httptest.NewServer(New(e.deps))
 	t.Cleanup(srv.Close)
 	e.srv = srv
@@ -430,5 +430,43 @@ func TestPV(t *testing.T) {
 	}
 	if code := c.json("PUT", "/api/covers/pv", `{"path":"media/w","choice":"auto"}`, &st); code != 200 || st.PV.Entry.ID != pv {
 		t.Fatalf("%d %+v", code, st)
+	}
+}
+
+func TestCovers_FromAboveBesideOtherPictures(t *testing.T) {
+	e, svc, _ := coversEnv(t)
+	e.add("a", "dir", 0, 1, false, "")
+	e.add("a/mp3", "dir", 0, 1, false, "")
+	e.add("a/mp3/1.mp3", "audio", 5, 7, false, "")
+	e.add("a/mp3/booklet.jpg", "image", 5, 7, false, "")
+	e.work("a", "RJ01000001", "T")
+	if err := svc.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	c := e.login()
+	if f := c.folder("media/a/mp3"); !strings.HasPrefix(f.Tracks[0].Thumb, "/api/cover/") {
+		t.Fatalf("%q", f.Tracks[0].Thumb)
+	}
+}
+
+func TestCovers_NameUsedAgain(t *testing.T) {
+	e, _, _ := coversEnv(t)
+	dir := filepath.Join(e.media, "w")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "1.mp3"), []byte("x"), 0o644)
+	root := e.roots.List()[0]
+	e.deps.Rescan(context.Background(), root, "")
+	c := e.login()
+	clip := append([]byte("\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"), make([]byte, 50)...)
+	if code, _, msg := c.upload("path=media/w&name=ep.mp4", clip); code != 200 {
+		t.Fatal(code, msg)
+	}
+	os.Remove(filepath.Join(dir, "ep.mp4"))
+	e.deps.Rescan(context.Background(), root, "w")
+	os.WriteFile(filepath.Join(dir, "ep.mp4"), []byte("an episode"), 0o644)
+	e.deps.Rescan(context.Background(), root, "w")
+	c.json("PUT", "/api/covers", `{"path":"media/w","source":""}`, nil)
+	if f := c.folder("media/w"); len(f.Tracks) != 2 {
+		t.Fatalf("%d tracks", len(f.Tracks))
 	}
 }
