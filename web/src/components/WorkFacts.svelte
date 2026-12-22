@@ -6,7 +6,7 @@
   import { fmtTime } from '../lib/time'
 
   // The one line of facts about a work: stars, length, age, date, and its page at the shop.
-  let { work, playMs = work.playMs ?? 0, onTerm }: { work: Work; playMs?: number; onTerm: (kind: TermKind, name: string) => void } = $props()
+  let { work, playMs = work.playMs ?? 0, secret = false, onTerm }: { work: Work; secret?: boolean /* no link that names it (SFW mode) */; playMs?: number; onTerm: (kind: TermKind, name: string) => void } = $props()
 </script>
 
 <div class="facts">
@@ -14,7 +14,7 @@
   {#if playMs}<span title="Playing time">{fmtTime(playMs)}</span>{/if}
   {#if work.age}<span class="age" title={AGE[work.age].label}>{work.age === 'all' ? AGE.all.label : AGE[work.age].short}</span>{/if}
   {#if work.released}<button title="Released on this day. Show everything from this month" onclick={() => onTerm('month', work.released!.slice(0, 7))}>{work.released}</button>{/if}
-  <a href={workLink(work)} target="_blank" rel="noopener noreferrer">{work.source === 'dlsite' ? 'DLsite' : 'r18.dev'}<Icon name="out" size={12} /><span class="say"> opens in a new tab</span></a>
+  {#if !secret}<a href={workLink(work)} target="_blank" rel="noopener noreferrer">{work.source === 'dlsite' ? 'DLsite' : 'r18.dev'}<Icon name="out" size={12} /><span class="say"> opens in a new tab</span></a>{/if}
 </div>
 
 <style>

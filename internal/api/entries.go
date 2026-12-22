@@ -58,6 +58,9 @@ type Entry struct {
 	// to show when its own is only a code.
 	Work  *WorkInfo `json:"work,omitempty"`
 	Label string    `json:"label,omitempty"`
+	// Blocked: this, or the work it is part of, has a tag the user never
+	// wants to see. The page leaves it out and counts it.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 // Progress is where the user stopped in an audio or video file.
@@ -127,6 +130,7 @@ type listing struct {
 	tags  map[string][]string // pathKey -> tag names, A to Z
 	prog  map[string]Progress // pathKey -> this user's progress
 	marks markSet
+	block blockSet // works with a tag the user blocked
 	works map[string]*WorkInfo    // pathKey -> looked-up details
 	total map[int64]int           // folder id -> media files below (only where some are watched)
 	cover map[int64]index.FileRow // row id -> cover picture (see coversFor)
@@ -288,7 +292,7 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 	}
 	res := make([]part, len(parts))
 	l := &listing{}
-	var tagErr, progErr, markErr, workErr error
+	var tagErr, progErr, markErr, workErr, blockErr error
 	var wg sync.WaitGroup
 	for i, p := range parts {
 		wg.Go(func() {
@@ -301,8 +305,12 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 	wg.Go(func() { l.tags, tagErr = d.allTags() })
 	wg.Go(func() { l.prog, progErr = d.userProgress(uid) })
 	wg.Go(func() { l.marks, markErr = d.userMarks(uid) })
+	wg.Go(func() { l.block, blockErr = d.blocked(uid) })
 	wg.Go(func() { l.works, workErr = d.works(pairsOf(rows), len(rows) <= termsMax) })
 	wg.Wait()
+	if blockErr != nil {
+		return nil, blockErr
+	}
 	if workErr != nil {
 		return nil, workErr
 	}
@@ -599,6 +607,7 @@ func buildEntries(d Deps, uid int64, rows []index.FileRow, ord sortSpec) ([]Entr
 		e.Favorite = l.marks.fav[k]
 		e.Stars = l.marks.stars[k]
 		e.Watched = l.marks.watched[k]
+		e.Blocked = l.block.has(f.Root, f.Rel)
 		if w := l.works[k]; w != nil {
 			e.Work, e.Label = w, metadata.Display(f.Name, f.IsDir, w.Code, w.Title)
 		}

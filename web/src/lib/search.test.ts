@@ -1,47 +1,98 @@
 import { describe, it, expect } from 'vitest'
-import { NO_FILTERS, cycleTerm, dropTerm, onlyTerm, searchActive, searchParams, termState } from './search'
+import { NO_FILTERS, addTerm, applied, cycleTerm, dropTerm, onlyTerm, opened, searchActive, searchQuery, suggestions, termState, type AllTerms, type Filters } from './search'
+import { settle } from './sheet'
+
+const F = (f: Partial<Filters>): Filters => ({ ...NO_FILTERS, ...f })
+const query = (q: string, f: Filters, folder = '') => decodeURIComponent(searchQuery(q, f, folder)).replace(/&?limit=200$/, '')
 
 describe('search', () => {
   it('is active with text or something to look for', () => {
     expect(searchActive('  ', NO_FILTERS)).toBe(false)
     expect(searchActive('cat', NO_FILTERS)).toBe(true)
-    expect(searchActive('', { ...NO_FILTERS, tags: ['Comedy'] })).toBe(true)
-    expect(searchActive('', { ...NO_FILTERS, terms: [{ kind: 'actor', name: 'A' }] })).toBe(true)
-    expect(searchActive('', { ...NO_FILTERS, favorite: true })).toBe(true)
-    expect(searchActive('', { ...NO_FILTERS, kinds: ['video'], watched: 'no' })).toBe(false)
+    for (const f of [{ tags: ['Comedy'] }, { terms: [{ kind: 'actor' as const, name: 'A' }] }, { favorite: true }, { progress: ['new' as const] },
+      { rating: { from: 0, to: 3 } }, { ages: ['all' as const] }, { subs: true }]) expect(searchActive('', F(f))).toBe(true)
+    expect(searchActive('', F({ kinds: ['video'], here: true, any: ['tag'] }))).toBe(false)
   })
   it('builds the request', () => {
-    expect(searchParams(' cat ', NO_FILTERS, 'media/a')).toEqual({ q: 'cat', limit: 200 })
-    expect(searchParams('x', { ...NO_FILTERS, kinds: ['video'], tags: ['t'], notTags: ['u'], watched: 'no', here: true }, 'media/a')).toEqual({
-      q: 'x', limit: 200, kinds: ['video'], tags: ['t'], notTags: ['u'], watched: 'no', in: 'media/a',
-    })
-    expect(searchParams('x', { ...NO_FILTERS, here: true }, '')).toEqual({ q: 'x', limit: 200 })
+    expect(query(' cat ', NO_FILTERS, 'media/a')).toBe('q=cat')
+    expect(query('x', F({ kinds: ['video', 'audio'], tags: ['t'], notTags: ['u'], progress: ['new', 'started'], here: true }), 'media/a'))
+      .toBe('q=x&kind=video,audio&tag=t&notag=u&progress=new,started&in=media/a')
+    expect(query('x', F({ here: true }))).toBe('q=x')
+    expect(query('', F({ stars: { from: 3, to: 0 }, rating: { from: 4, to: 4.5 }, minutes: { from: 0, to: 10 }, ages: ['r18'], langs: ['ja'], subs: true })))
+      .toBe('age=r18&lang=ja&stars=3&rating=4&ratingTo=4.5&minutesTo=10&subs=1')
   })
-  it('cycles a tag through wanted, ruled out and off', () => {
+  it('asks for any or all of several names', () => {
+    const two = F({ tags: ['a', 'b'], terms: [{ kind: 'maker', name: 'x' }, { kind: 'maker', name: 'y' }, { kind: 'actor', name: 'z' }] })
+    expect(query('', two)).toContain('any=maker')
+    expect(query('', { ...two, any: ['tag', 'actor'] })).toContain('any=tag,maker') // one voice: nothing to choose between
+  })
+  it('sends the order, with the seed of a shuffled one', () => {
+    expect(searchQuery('x', NO_FILTERS, '', { by: 'name', order: 'asc', seed: 's' })).toBe('q=x&limit=200')
+    expect(searchQuery('x', NO_FILTERS, '', { by: 'rating', order: 'desc', seed: 's' }, true)).toBe('q=x&sort=rating&order=desc&blocked=show&limit=200')
+    expect(searchQuery('x', NO_FILTERS, '', { by: 'random', order: 'asc', seed: 's' })).toContain('seed=s')
+  })
+  it('cycles a tag through wanted, ruled out and off, a person through wanted and off', () => {
     let f = cycleTerm(NO_FILTERS, 'tag', 'a')
     expect(termState(f, 'tag', 'a')).toBe('in')
     f = cycleTerm(f, 'tag', 'a')
     expect(termState(f, 'tag', 'a')).toBe('out')
-    expect(f.tags).toEqual([])
-    f = cycleTerm(f, 'tag', 'a')
-    expect(f).toEqual(NO_FILTERS)
-  })
-  it('cycles a person through wanted and off', () => {
-    const f = cycleTerm(NO_FILTERS, 'actor', 'a')
-    expect(f.terms).toEqual([{ kind: 'actor', name: 'a' }])
+    expect(cycleTerm(f, 'tag', 'a')).toEqual(NO_FILTERS)
+    f = cycleTerm(NO_FILTERS, 'actor', 'a')
     expect(termState(f, 'author', 'a')).toBe('') // the same name in another role is something else
     expect(cycleTerm(f, 'actor', 'a')).toEqual(NO_FILTERS)
   })
-  it('asks for one release date at a time, beside people', () => {
-    let f = cycleTerm(cycleTerm(NO_FILTERS, 'month', '2025'), 'month', '2025-08')
-    expect(f.released).toBe('2025-08')
-    f = cycleTerm(f, 'illust', 'x')
-    expect(searchActive('', f)).toBe(true)
-    expect(searchParams('', f, '')).toMatchObject({ released: '2025-08', terms: [{ kind: 'illust', name: 'x' }] })
-    expect(dropTerm(dropTerm(f, 'month', '2025-08'), 'illust', 'x')).toEqual(NO_FILTERS)
+  it('takes several release dates', () => {
+    const f = cycleTerm(cycleTerm(NO_FILTERS, 'month', '2025'), 'month', '2024-08')
+    expect(f.released).toEqual(['2025', '2024-08'])
+    expect(dropTerm(f, 'month', '2025').released).toEqual(['2024-08'])
   })
   it('a chip replaces the other filters', () => {
-    expect(onlyTerm({ ...NO_FILTERS, tags: ['x'], kinds: ['dir'] }, 'maker', 'm')).toEqual({ ...NO_FILTERS, kinds: ['dir'], terms: [{ kind: 'maker', name: 'm' }] })
-    expect(onlyTerm(NO_FILTERS, 'month', '2025-08')).toEqual({ ...NO_FILTERS, released: '2025-08' })
+    expect(onlyTerm(F({ tags: ['x'], kinds: ['dir'] }), 'maker', 'm')).toEqual(F({ kinds: ['dir'], terms: [{ kind: 'maker', name: 'm' }] }))
+  })
+})
+
+describe('the filters in use', () => {
+  const all = F({
+    kinds: ['video'], tags: ['a'], notTags: ['b'], terms: [{ kind: 'actor', name: 'c' }, { kind: 'series', name: 'd' }], released: ['2025'], ages: ['unknown'], langs: ['ja'],
+    stars: { from: 4, to: 0 }, rating: { from: 3, to: 4.5 }, minutes: { from: 15, to: 20 }, progress: ['started'], subs: true, favorite: true, here: true,
+  })
+  it('are each named and can each be taken away', () => {
+    const list = applied(all)
+    expect(list.map((a) => a.label)).toEqual(['a', 'b', 'c', 'd', 'My stars: 4 or more', 'DLsite: 3 to 4.5', 'Age not known', 'Japanese', 'In progress', '15 to 20 min',
+      '2025', 'Videos', 'Favourites', 'Has subtitles', 'This folder only'])
+    expect(new Set(list.map((a) => a.key)).size).toBe(list.length)
+    let f = all
+    while (applied(f).length) {
+      const n = applied(f).length
+      f = applied(f)[0].without
+      expect(applied(f)).toHaveLength(n - 1)
+    }
+    expect(f).toEqual(NO_FILTERS)
+  })
+  it('come back from a saved search as they were', () => {
+    expect(opened(JSON.parse(JSON.stringify({ q: 'x', filters: all })))).toEqual({ q: 'x', filters: all })
+    expect(opened(null)).toEqual({ q: '', filters: NO_FILTERS })
+    expect(opened({ q: 5, filters: { tags: 'no', ages: ['old', 'all'], stars: { from: 'x' }, terms: [{ kind: 'nope', name: 'a' }, null], later: 1 } }))
+      .toEqual({ q: '', filters: F({ ages: ['all'] }) })
+  })
+})
+
+describe('suggestions', () => {
+  const t = (name: string, count: number, alt?: string) => ({ name, count, alt })
+  const terms = { tags: [t('睡眠', 5, 'Sleep'), t('深い睡眠', 90)], actors: [t('Sleepy', 9)], makers: [], series: [], authors: [], scenarios: [], illusts: [], musics: [], months: [t('2025', 4)], ages: [], langs: [] } as AllTerms
+  it('puts the whole name first, then its beginning, then the best known', () => {
+    expect(suggestions('睡眠', terms, (s) => s).map((x) => x.name)).toEqual(['睡眠', '深い睡眠'])
+    expect(suggestions('sleep', terms, (s) => s.toLowerCase()).map((x) => [x.name, x.what])).toEqual([['睡眠', 'Tags'], ['Sleepy', 'Voices']])
+    expect(suggestions(' ', terms, (s) => s)).toEqual([])
+  })
+  it('a suggestion is added once', () => expect(addTerm(addTerm(NO_FILTERS, 'tag', 'a'), 'tag', 'a').tags).toEqual(['a']))
+})
+
+describe('letting go of the filter sheet', () => {
+  it('goes to the nearer end, or the way it was flicked', () => {
+    expect(settle(40, 200, 0)).toBe(true)
+    expect(settle(140, 200, 0)).toBe(false)
+    expect(settle(40, 200, 0.8)).toBe(false)
+    expect(settle(190, 200, -0.8)).toBe(true)
   })
 })

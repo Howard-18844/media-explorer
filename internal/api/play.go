@@ -178,6 +178,10 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 			trackEntries = append(trackEntries, e)
 		}
 	}
+	if err := s.unblockInside(uid, root.Name, row.Rel, folderEntries); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	coverVid := it.CoverVideo
 	if coverVid == 0 {
 		// A subfolder of audio uses the clip of the folder above, like its picture.

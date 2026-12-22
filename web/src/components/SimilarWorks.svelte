@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Entry } from '../lib/api'
+  import { blockedTags } from '../lib/blocked.svelte'
   import { keptLists } from '../lib/kept'
   import { whyText, workApi, type SimilarWorks } from '../lib/works'
   import WorkCard from './WorkCard.svelte'
@@ -19,6 +20,7 @@
     const p = here
     void which
     void again
+    void blockedTags.changed
     failed = false
     list = (keptLists.get('similar:' + p) as SimilarWorks | undefined) ?? null
     let current = true

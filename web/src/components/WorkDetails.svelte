@@ -9,6 +9,8 @@
   import { cards } from '../lib/cards.svelte'
   import { kindLabel, workApi } from '../lib/works'
   import { tr } from '../lib/translate.svelte'
+  import { sfw } from '../lib/sfw.svelte'
+  import BlockTags from './BlockTags.svelte'
 
   // What was looked up about a folder or file, and a way to correct it.
   let { work: given, path, own = true, shown = '', page = false, editions = [], onTerm, onChanged, onOpen = () => {} }: {
@@ -34,13 +36,14 @@
     return () => { current = false }
   })
 
+  const secret = $derived(sfw.hides(path)) // SFW mode: nothing that tells what it is
   const FIRST: TermKind[] = ['maker', 'series', 'actor', 'tag']
   const REST: TermKind[] = ['author', 'scenario', 'illust', 'music']
-  const rows = (kinds: TermKind[]) => kinds.map((kind) => ({ kind, list: (work?.terms ?? []).filter((t) => t.kind === kind) })).filter((r) => r.list.length)
+  const rows = (kinds: TermKind[]) => kinds.map((kind) => ({ kind, list: (work?.terms ?? []).filter((t) => t.kind === kind) })).filter((r) => r.list.length && !(secret && (r.kind === 'tag' || r.kind === 'series')))
   const first = $derived(rows(FIRST))
   const rest = $derived(rows(REST))
   // Its titles that are not on screen.
-  const others = $derived(!work ? [] : [page ? work.title : '', work.original ?? (tr(work.title) !== work.title ? work.title : ''), work.altTitle ?? ''].filter((t, i, all) => t && t !== shown && all.indexOf(t) === i))
+  const others = $derived(!work || secret ? [] : [page ? work.title : '', work.original ?? (tr(work.title) !== work.title ? work.title : ''), work.altTitle ?? ''].filter((t, i, all) => t && t !== shown && all.indexOf(t) === i))
 
   let finding = $state(false)
   // The value, not the prop: that also changes when the same folder is merely loaded again, which
@@ -56,7 +59,7 @@
   {#each list as r (r.kind)}
     <div class="row">
       <span class="lab">{kindLabel(r.kind, work)}</span>
-      <span class="terms">{#each r.list as t (t.name)}<TermChip kind={t.kind} name={t.name} alt={t.alt} {onTerm} />{/each}</span>
+      <span class="terms">{#each r.list as t (t.name)}<TermChip kind={t.kind} name={t.name} alt={t.alt} {onTerm} />{/each}{#if r.kind === 'tag'}<span class="never"><BlockTags tags={r.list.map((t) => t.name)} /></span>{/if}</span>
     </div>
   {/each}
 {/snippet}
@@ -64,9 +67,9 @@
 <div class="work">
   {#if work}
     {#if !page}
-      {#if work.title !== shown}<p class="wt">{tr(work.title)}</p>{/if}
-      <div><CodeChip code={work.code} /></div>
-      <WorkFacts {work} {onTerm} />
+      {#if work.title !== shown && !secret}<p class="wt">{tr(work.title)}</p>{/if}
+      {#if !secret}<div><CodeChip code={work.code} /></div>{/if}
+      <WorkFacts {work} {secret} {onTerm} />
     {/if}
     {@render names(first)}
     {#if editions.length}
@@ -99,6 +102,7 @@
   .row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: baseline; }
   .lab { color: var(--muted); font-size: 13px; }
   .terms { display: flex; flex-wrap: wrap; gap: 6px; }
+  .never { align-self: center; margin-left: 4px; font-size: 12px; }
   .alts { display: grid; gap: 4px; }
   .alt { overflow-wrap: anywhere; }
   .more { position: relative; justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }

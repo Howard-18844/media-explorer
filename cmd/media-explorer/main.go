@@ -179,6 +179,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
+		AdultFolders: append(append([]string{}, cfg.ASMRFolders...), cfg.JAVFolders...),
 		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),

@@ -53,6 +53,9 @@ func (s *server) workPage(uid int64, row index.FileRow, tracks, folders []index.
 		if x.Tree, err = s.trackTree(uid, row, tracks); err != nil {
 			return nil, x, err
 		}
+		if err = s.unblockInside(uid, row.Root, row.Rel, x.Tree); err != nil {
+			return nil, x, err
+		}
 	}
 	list, err := works.Editions(s.Store.DB, w.Code)
 	if err != nil {
@@ -217,7 +220,12 @@ func (s *server) similarWorks(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	list, err := works.Similar(s.Store.DB, key, similarMax, func(k works.Key) bool {
+	block, err := s.blocked(userID(r))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	list, err := works.Similar(s.Store.DB, key, similarMax, func(k works.Key) bool { return block.has(k.Root, k.Rel) }, func(k works.Key) bool {
 		_, off := s.offlineVolume(k.Root, k.Rel)
 		return !off
 	})

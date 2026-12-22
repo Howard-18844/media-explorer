@@ -3,6 +3,7 @@
   import type { Entry } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
   import TagEditor from './TagEditor.svelte'
+  import { sfw } from '../lib/sfw.svelte'
 
   let { entry, onChanged, onClose }: {
     entry: Entry
@@ -30,7 +31,7 @@
 <dialog bind:this={dlg} aria-labelledby="tags-title" onclose={closed} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="body">
     <h2 id="tags-title">Tags</h2>
-    <p class="name" title={entry.path}>{entry.name}</p>
+    <p class="name" title={sfw.beside(entry.path, entry.path)}>{sfw.name(entry.path, entry.name)}</p>
     <TagEditor path={entry.path} {tags} onChanged={(t) => { tags = t; onChanged(entry.path, t) }} />
     <div class="actions"><button class="btn primary" onclick={() => dlg.close()}>Done</button></div>
   </div>

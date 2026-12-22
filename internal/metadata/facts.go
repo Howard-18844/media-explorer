@@ -5,18 +5,27 @@ import (
 	"encoding/json"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+)
+
+// Ages a work can be rated for.
+const (
+	AgeAll   = "all"
+	AgeR15   = "r15"
+	AgeAdult = "r18"
 )
 
 // Facts is what DLsite says about a work besides its details. It is kept by
 // code (work_facts, work_editions), not by folder.
 type Facts struct {
-	Age      string // "all", "r15", "r18", "" when not said
+	Age      string // AgeAll, AgeR15, AgeAdult, "" when not said
 	Votes    int    // how many gave it stars
 	Site     string // the shop floor that sells it ("home", "maniax", …)
 	Lang     string // the language it is in, when it is one of several editions
 	Root     string // the code all its editions share
+	Langs    []string // every language it can be had in here: "ja", "en", "zh-hant", …
 	Editions []Edition
 }
 
@@ -31,7 +40,7 @@ var (
 // facts reads them from DLsite's answer. Whatever is missing or has another
 // form than expected is left out: it never costs the work its details.
 func (p dlProduct) facts() *Facts {
-	f := &Facts{Age: p.age(), Lang: p.Translation.Lang}
+	f := &Facts{Age: p.age(), Lang: p.Translation.Lang, Langs: p.langs()}
 	if siteRe.MatchString(p.Site) {
 		f.Site = p.Site
 	}
@@ -57,14 +66,30 @@ func (p dlProduct) facts() *Facts {
 	return f
 }
 
+// dlLangs are DLsite's language codes, as found among a work's options and in
+// its translation info, and how the search names them.
+var dlLangs = map[string]string{"JPN": "ja", "ENG": "en", "CHI": "zh", "CHI_HANT": "zh-hant", "CHI_HANS": "zh-hans", "KO_KR": "ko",
+	"SPA": "es", "GER": "de", "FRE": "fr", "IND": "id", "ITA": "it", "POR": "pt", "SWE": "sv", "THA": "th", "VIE": "vi"}
+
+// langs are the languages of this edition: a translated one names its own;
+// the options list it too.
+func (p dlProduct) langs() (out []string) {
+	for _, code := range append([]string{p.Translation.Lang}, strings.Split(strings.Trim(string(p.Options), `"`), "#")...) {
+		if l := dlLangs[code]; l != "" && !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 func (p dlProduct) age() string {
 	switch strings.Trim(string(p.AgeCategory), `"`) {
 	case "1":
-		return "all"
+		return AgeAll
 	case "2":
-		return "r15"
+		return AgeR15
 	case "3":
-		return "r18"
+		return AgeAdult
 	}
 	return ""
 }
@@ -94,9 +119,13 @@ func (p dlProduct) votes() (average float64, n int) {
 // storeFacts keeps them for code. A name DLsite once gave an edition stays
 // when a later answer has none.
 func storeFacts(tx *sql.Tx, code string, f *Facts) error {
-	if _, err := tx.Exec(`INSERT INTO work_facts(code, age, votes, site, lang, root) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(code) DO UPDATE SET age=excluded.age, votes=excluded.votes, site=excluded.site, lang=excluded.lang, root=excluded.root`,
-		code, f.Age, f.Votes, f.Site, f.Lang, f.Root); err != nil {
+	langs := ""
+	if len(f.Langs) > 0 {
+		langs = "," + strings.Join(f.Langs, ",") + "," // so that one is found whole
+	}
+	if _, err := tx.Exec(`INSERT INTO work_facts(code, age, votes, site, lang, root, langs) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(code) DO UPDATE SET age=excluded.age, votes=excluded.votes, site=excluded.site, lang=excluded.lang, root=excluded.root, langs=excluded.langs`,
+		code, f.Age, f.Votes, f.Site, f.Lang, f.Root, langs); err != nil {
 		return err
 	}
 	list, listed := f.Editions, false
@@ -136,4 +165,17 @@ func storeFacts(tx *sql.Tx, code string, f *Facts) error {
 		}
 	}
 	return nil
+}
+
+// Shelved reports whether a path (its root's name first) lies inside a folder
+// named with one of words ("ASMR", "JAV 2"), or is named after a DLsite work.
+// It is what is known of a work before its details are found.
+func Shelved(path string, words []string) bool {
+	parts := strings.Split(path, "/")
+	for i, p := range parts {
+		if (i < len(parts)-1 && holds(p, words)) || ASMRCode(p) != "" {
+			return true
+		}
+	}
+	return false
 }

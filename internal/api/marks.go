@@ -24,7 +24,7 @@ func (s *server) registerMarks(mux *http.ServeMux) {
 
 // mediaWhere matches the audio and video files (aliased c) that count towards
 // a folder being watched: not its cover clip, nothing hidden. The first two
-// terms are spelled like the files_media index so it can be used.
+// terms are spelled like the files_lengths index so it can be used.
 const mediaWhere = `c.is_dir=0 AND c.kind IN ('audio','video')
 	AND (c.name NOT LIKE 'cover.%' OR c.name LIKE 'cover.%.%') AND c.name NOT LIKE '.%' AND c.rel NOT LIKE '.%' AND c.rel NOT LIKE '%/.%'`
 

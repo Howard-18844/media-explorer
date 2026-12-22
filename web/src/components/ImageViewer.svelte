@@ -4,6 +4,7 @@
   import type { Entry } from '../lib/api'
   import { createViewer, imageSrc } from '../lib/viewer'
   import { setOverlay } from '../lib/overlay'
+  import { sfw } from '../lib/sfw.svelte'
   import ViewerImage from './ViewerImage.svelte'
 
   let { images, startId, onClose }: { images: Entry[]; startId: number; onClose: () => void } = $props()
@@ -115,7 +116,7 @@
 
 <div class="viewer" bind:this={root} role="dialog" aria-modal="true" aria-label="Image viewer" tabindex="-1" onkeydown={onKey}>
   <header>
-    <span class="title" title={cur.name}>{cur.name}</span>
+    <span class="title" title={sfw.beside(cur.path, cur.name)}>{sfw.name(cur.path, cur.name)}</span>
     <span class="count">{snap.index + 1} / {images.length}</span>
     <button class="vb" aria-label="Toggle slideshow" aria-pressed={snap.running} onclick={() => { v.slideshow.toggle(); refocus() }}>
       <Icon name={snap.running ? 'pause' : 'play'} />

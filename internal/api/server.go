@@ -54,6 +54,9 @@ type Deps struct {
 	TranscodeLimit int
 	// Meta looks up details of ASMR and JAV works; nil: turned off.
 	Meta *metadata.Service
+	// AdultFolders are words (lower case) in the names of folders of ASMR and
+	// JAV works, for SFW mode.
+	AdultFolders []string
 	// Idle is told when someone uses the app; nil: nothing waits for that.
 	Idle *idle.Gate
 	// Services holds the proxy and the keys of outside services; nil: none.
@@ -120,6 +123,7 @@ func (s *server) handler() http.Handler {
 	s.registerMarks(in)
 	s.registerLists(in)
 	s.registerWorks(in)
+	s.registerSearch(in)
 	s.registerWorkPage(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
@@ -132,13 +136,17 @@ func (s *server) handler() http.Handler {
 	return top
 }
 
+// asks are requests that only read; they are sent as POST for the length of
+// what they ask about.
+var asks = map[string]bool{"/api/adult": true, "/api/lengths": true}
+
 // used notes that someone is using the app. The page says so itself, with
 // POST /api/active on a touch or a key, and playback by saving its place: an
 // open page that nobody looks at also asks for things, above all whenever
 // background work has found something.
 func used(g *idle.Gate, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !asks[r.URL.Path] {
 			g.Touch()
 		}
 		next.ServeHTTP(w, r)
