@@ -615,7 +615,7 @@
       goneAt = ''
       if (recheckError) { pathError = ''; recheckError = false }
       // The same again (nearly always): nothing to draw anew.
-      if (JSON.stringify(l) !== JSON.stringify(listing())) apply(l)
+      if (JSON.stringify(l) !== JSON.stringify(listing())) { apply(l); sfw.refresh() }
       // The details panel shows its own copy of an entry.
       const shownPath = previewEntry?.path
       const fresh = shownPath ? [...l.entries, ...(l.folder?.tracks ?? []), ...(l.folder?.folders ?? [])].find((e) => e.path === shownPath) : undefined
@@ -1014,8 +1014,10 @@
   main::after { content: ''; position: absolute; inset: 0; z-index: 31; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
   .app.fs main { border-radius: 0; box-shadow: none; }
   .app.fs main::after { display: none; }
-  .col { position: relative; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .col { position: relative; overflow: clip; height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .grow { flex: 1; min-height: 0; order: 1; } /* on phones the filters lie below it */
+  @media (max-width: 767px), (max-height: 520px) { .grow :global(.status) { display: none; } } /* the search says how many above */
+  @media (max-height: 520px) { .grow :global(.sortbar) { display: none; } }
   /* The right panel keeps its width whatever is (or is not) selected, so the layout never jumps. */
   .preview { width: 300px; flex: none; overflow: hidden; }
   /* Pages where nothing can be selected use the whole width. */

@@ -304,10 +304,10 @@
 </div>
 
 <style>
-  .browser { container-type: inline-size; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 12px 14px 16px; }
-  .sortbar { flex-wrap: wrap; }
+  .sortbar { flex-wrap: wrap; container-type: inline-size; }
   .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .toggle:hover { background: var(--hover); }
   .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }

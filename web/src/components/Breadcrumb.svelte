@@ -91,7 +91,7 @@
   .crumbs.lib .seg:hover { background: transparent; }
   /* On a phone the path has a row of its own under the buttons (the toolbar wraps). */
   @media (max-width: 767px) {
-    .wrap { order: 10; flex: 1 0 calc(100% - 44px); } /* the SFW button stands beside it */
+    .wrap { order: 10; flex: 1 0 calc(100% - 84px); } /* the SFW button stands beside it */
   }
   .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
 </style>

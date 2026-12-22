@@ -22,6 +22,11 @@ func TestUsed(t *testing.T) {
 	if code := c.json("GET", "/api/libraries", "", nil); code != 200 || gate.Busy() {
 		t.Fatalf("reading: %d, busy %v", code, gate.Busy())
 	}
+	for _, p := range []string{"/api/adult", "/api/lengths"} {
+		if code := c.json("POST", p, `{"ids":[1]}`, nil); code != 200 || gate.Busy() {
+			t.Fatalf("reading with %s: %d, busy %v", p, code, gate.Busy())
+		}
+	}
 	if code := out.json("POST", "/api/active", "", nil); code != 401 || gate.Busy() {
 		t.Fatalf("signed out: %d, busy %v", code, gate.Busy())
 	}

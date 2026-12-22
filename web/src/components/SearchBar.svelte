@@ -54,7 +54,7 @@
   let section = $state<Section | null>(null)
   $effect(() => { out = open })
   onMount(() => {
-    const mq = matchMedia('(max-width: 767px)')
+    const mq = matchMedia('(max-width: 767px), (max-height: 520px)') // as in the styles below
     const set = () => { phone = mq.matches; if (phone) section ??= 'tag' }
     set()
     mq.addEventListener('change', set)
@@ -67,7 +67,8 @@
   let sheet: HTMLElement | undefined = $state()
   let roomH = $state(600) // of the whole search page
   let stripH = $state(76)
-  const sheetH = $derived(Math.max(240, Math.min(350, Math.round(roomH * 0.48))))
+  // Out, it leaves a row of covers in sight, also on a small phone with the player bar showing.
+  const sheetH = $derived(Math.max(stripH + 90, Math.min(350, Math.round(roomH * 0.48), roomH - 250)))
   const drop = $derived(sheetH - stripH) // how far down it goes
   $effect(() => {
     const room = sheet?.offsetParent
@@ -227,10 +228,10 @@
   .tab[aria-expanded='true'] { background: var(--selected); color: var(--text); }
   .tab b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
   /* As tall for every kind of filter, so the results stay where they are while one is chosen. */
-  .body { height: 212px; border-top: 1px solid var(--border); }
+  .body { height: min(212px, 30vh - 40px); border-top: 1px solid var(--border); }
   .body.shut { display: none; }
 
-  @media (max-width: 767px) {
+  @media (max-width: 767px), (max-height: 520px) {
     /* One line: what is above the results is taken from them. */
     .head { padding: 0 8px 0 16px; }
     .meta { grid-column: 2; text-align: right; }

@@ -156,9 +156,12 @@
   .seg { flex: none; display: flex; gap: 2px; margin-left: auto; padding: 3px; border-radius: 999px; background: var(--surface-3); }
   .seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .seg button[aria-pressed='true'] { background: var(--bg); color: var(--text); box-shadow: var(--shadow-sm); }
-  @media (max-width: 767px) {
+  @media (max-width: 767px), (max-height: 520px) {
     .opt { min-height: 40px; padding: 6px 14px; font-size: 14px; }
     .opts { gap: 8px; }
+    /* The sheet may be low: everything in it scrolls together. */
+    .sec.list { overflow: auto; }
+    .scroll { flex: none; overflow: visible; }
     .field { height: 40px; font-size: 16px; }
     .find { flex: 1; }
     .seg button { height: 34px; }

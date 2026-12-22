@@ -44,7 +44,7 @@
     {#if work.altTitle}<p class="alt">{work.altTitle}</p>{/if}
     {/if}
     <p class="facts">
-      <a href={link} target="_blank" rel="noopener noreferrer">{work.code}</a>
+      {#if !sfw.hides(path)}<a href={link} target="_blank" rel="noopener noreferrer">{work.code}</a>{/if}
       {#if work.rating}<span class="rate"><Icon name="star" size={13} fill />{work.rating.toFixed(1)}</span>{/if}
     </p>
     {#each ROWS as r (r.kind)}
