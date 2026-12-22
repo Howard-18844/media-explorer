@@ -146,9 +146,9 @@
     {#if showProg}<div class="prog" aria-hidden="true"><span style="width:{fraction(prog) * 100}%"></span></div>{/if}
     {#if isItem || card.playMs || badges.location || badges.offline}
       <div class="badges">
-        {#if card.playMs}<span class="badge text">{fmtTime(card.playMs)}</span>
+        {#if card.playMs}<span class="badge text" style="flex:none">{fmtTime(card.playMs)}</span>
         {:else if isItem}<span class="badge" aria-hidden="true"><KindIcon kind="dir" size={16} /></span>{/if}
-        {#if badges.location && !sfw.hides(entry.path)}<span class="badge text loc">{badges.location}</span>{/if}
+        {#if badges.location && size >= 150 && !sfw.hides(entry.path)}<span class="badge text loc">{badges.location}</span>{/if}
         {#if badges.offline}<span class="badge text off"><Icon name="drive" size={12} />Offline</span>{/if}
       </div>
     {/if}
