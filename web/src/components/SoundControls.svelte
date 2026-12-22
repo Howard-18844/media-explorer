@@ -17,7 +17,8 @@
   import Switch from './Switch.svelte'
 
   // Everything about the sound in one list; what takes more room opens one level down.
-  let { view = $bindable('main') }: { view?: SoundView } = $props()
+  // lasting: in the settings window, without the volume and the loop, which belong to what plays here.
+  let { view = $bindable('main'), lasting = false }: { view?: SoundView; lasting?: boolean } = $props()
   const s = $derived(soundStore.s)
   const pct = (v: number) => Math.round(v * 100) + ' %'
   const balance = $derived(s.balanceDb === 0 ? say('Centre') : fill(say(s.balanceDb > 0 ? 'Right {n} dB louder' : 'Left {n} dB louder'), { n: Math.abs(s.balanceDb) }))
@@ -42,7 +43,7 @@
 
 {#if view === 'main'}
   <div class="group">
-    <SoundSlider label={say('Volume')} value={player.muted ? 0 : player.volume} text={player.muted ? say('Muted') : pct(player.volume)} min={0} max={player.maxVolume} step={0.01} oninput={(v) => player.setVolume(v)} />
+    {#if !lasting}<SoundSlider label={say('Volume')} value={player.muted ? 0 : player.volume} text={player.muted ? say('Muted') : pct(player.volume)} min={0} max={player.maxVolume} step={0.01} oninput={(v) => player.setVolume(v)} />{/if}
     <SoundSlider label={say('Balance')} value={s.balanceDb} text={balance} min={-BALANCE_MAX} max={BALANCE_MAX} step={0.5} zero={0} hold={1} start={say('Left')} end={say('Right')} oninput={(v) => soundStore.set('balanceDb', v)} />
   </div>
   <div class="group">
@@ -58,7 +59,7 @@
     {/if}
   </div>
   <div class="group last">
-    {#if player.current}
+    {#if player.current && !lasting}
       <div class="line">
         <span>{say('A-B loop')}</span>
         {#if loop}<button class="clear" aria-label={say('Remove the loop')} onclick={() => player.clearLoop()}><Icon name="close" size={14} /></button><Switch on={loop.on} label={say('A-B loop')} onchange={() => player.toggleLoop()} />{/if}

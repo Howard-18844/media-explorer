@@ -10,7 +10,7 @@
 
 <div class="sound">
   {#if view !== 'main'}<button class="back" onclick={() => (view = 'main')}><Icon name="left" />{say(SOUND_TITLES[view])}</button>{/if}
-  <SoundControls bind:view />
+  <SoundControls bind:view lasting />
   {#if view === 'main'}<h4>{say('Subtitle look')}</h4><SubsLook />{/if}
 </div>
 

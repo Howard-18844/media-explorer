@@ -211,8 +211,8 @@
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, var(--safe-right)) max(6px, var(--safe-bottom)) max(10px, var(--safe-left)); }
-    /* The volume is in the sound sheet there. */
-    .right .mute { display: none; }
+    /* The volume is in the sound sheet there, playing in the background under More. */
+    .right .mute, .right .bgplay { display: none; }
     .buttons .iconbtn { width: 44px; height: 40px; }
     .buttons { gap: 10px; }
     .right :global(.subs) { max-width: 92px; }

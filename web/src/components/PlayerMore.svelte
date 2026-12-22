@@ -7,6 +7,7 @@
   import BarPanel from './BarPanel.svelte'
   import Icon from './Icon.svelte'
   import Stars from './Stars.svelte'
+  import Switch from './Switch.svelte'
   import SubsLook from './SubsLook.svelte'
 
   // Everything the bar has no room for; the sound has a panel of its own (SoundPanel).
@@ -66,6 +67,7 @@
         </div>
       </section>
     {/if}
+    <div class="link phone"><span>{say('Play in background')}</span><Switch on={player.background} label={say('Play in background')} onchange={(on) => player.setBackground(on)} /></div>
     <button class="link" onclick={() => (look = true)}><span>{say('Subtitle look')}</span><Icon name="chevron" size={14} /></button>
   {/if}
 </BarPanel>
@@ -80,6 +82,12 @@
   .pills button:hover { background: var(--hover); }
   .pills button[aria-pressed='true'] { background: var(--accent); border-color: transparent; color: var(--accent-fg); font-weight: 600; }
   .link { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin: 14px 0 -8px; padding: 0; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; font-size: 14px; font-weight: 500; }
+  .link.phone { display: none; }
+  .link.phone + .link { margin-top: 14px; }
+  @media (max-width: 767px) {
+    .link.phone { display: flex; margin-bottom: 0; }
+    .link.phone + .link { margin-top: 0; }
+  }
   .link :global(.ic) { color: var(--muted); }
   @media (pointer: coarse) { .pills button { min-height: 40px; } }
 </style>
