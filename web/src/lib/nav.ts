@@ -80,12 +80,18 @@ export const HISTORY = ':hist'
 export const playlistLoc = (id: number) => ':pl/' + id
 export const playlistId = (loc: string): number | null => (/^:pl\/\d+$/.test(loc) ? Number(loc.slice(4)) : null)
 export const isListPage = (loc: string) => loc === PLAYLISTS || loc === HISTORY || playlistId(loc) !== null
+// The start of the Drives tab, DLsite's ranking, and the questions that find something to play.
+export const DRIVES = ':drives'
+export const TRENDING = ':trend'
+export const ASK = ':ask'
+// loadsItself: a page that asks the server for what it shows, so there is no listing to load for it.
+export const loadsItself = (loc: string) => isHome(loc) || isListPage(loc) || loc === DRIVES || loc === TRENDING || loc === ASK
 export const isItemPage = (loc: string) => loc.startsWith('item:')
 export const itemLoc = (path: string) => 'item:' + path
 // folderOf: the folder path a location shows ('' for home and libraries).
 export function folderOf(loc: string): string {
   if (isItemPage(loc)) return loc.slice(5)
-  if (isHome(loc) || isFavorites(loc) || isListPage(loc) || isLibrary(loc)) return ''
+  if (loadsItself(loc) || isFavorites(loc) || isLibrary(loc)) return ''
   return loc
 }
 
@@ -99,7 +105,8 @@ export function libraryId(loc: string): number | null {
 
 export function parentOf(path: string): string | null {
   if (playlistId(path) !== null) return PLAYLISTS
-  if (isLibrary(path) || isHome(path) || isFavorites(path) || isListPage(path)) return null
+  if (path === TRENDING || path === ASK) return HOME
+  if (isLibrary(path) || loadsItself(path) || isFavorites(path)) return null
   if (isItemPage(path)) path = path.slice(5)
   const k = path.lastIndexOf('/')
   return k < 0 ? null : path.slice(0, k)
@@ -110,10 +117,11 @@ export function parentOf(path: string): string | null {
 // alters that subfolder's item tile, or a scan of the child rewrote its own entry).
 export function affectsListing(eventPath: unknown, current: string): boolean {
   if (isItemPage(current)) current = current.slice(5)
-  if (typeof eventPath !== 'string' || !current || isHome(current) || isListPage(current)) return false
+  if (typeof eventPath !== 'string' || !current || loadsItself(current)) return false
   return eventPath === current || parentOf(eventPath) === current
 }
 
+const PAGES = [[DRIVES, '#/drives'], [TRENDING, '#/trending'], [ASK, '#/ask']] as const
 export function toHash(path: string): string {
   const id = libraryId(path)
   if (id !== null) return '#/l/' + id
@@ -121,6 +129,7 @@ export function toHash(path: string): string {
   if (isFavorites(path)) return '#/favorites'
   if (path === PLAYLISTS) return '#/playlists'
   if (path === HISTORY) return '#/history'
+  for (const [loc, h] of PAGES) if (path === loc) return h
   if (playlistId(path) !== null) return '#/playlist/' + playlistId(path)
   if (isItemPage(path)) return '#/i/' + enc(path.slice(5))
   return '#/b/' + enc(path)
@@ -134,6 +143,7 @@ export function fromHash(hash: string): string {
   if (hash === '#/favorites') return FAVORITES
   if (hash === '#/playlists') return PLAYLISTS
   if (hash === '#/history') return HISTORY
+  for (const [loc, h] of PAGES) if (hash === h) return loc
   const pl = /^#\/playlist\/(\d+)$/.exec(hash)
   if (pl) return playlistLoc(Number(pl[1]))
   const item = hash.startsWith('#/i/')
