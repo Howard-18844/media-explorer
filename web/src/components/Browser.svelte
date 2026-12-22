@@ -197,6 +197,7 @@
     if (isTyping(e.target as Element)) return
     e.preventDefault()
     sel = selectAll(sel, sorted.length)
+    focusGrid() // so F2 and Delete work on them
   }
 
   function sort(by: SortBy) {
