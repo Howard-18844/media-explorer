@@ -6,7 +6,7 @@
   import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, HISTORY, PLAYLISTS, isListPage } from '../lib/nav'
   import { actions } from '../lib/actions.svelte'
   import { files } from '../lib/files.svelte'
-  import { canGuess, filesApi, movedEntries, movedPath, type Change } from '../lib/files'
+  import { canGuess, filesApi, movedEntries, movedFolder, movedPath, type Change } from '../lib/files'
   import FileActions from './FileActions.svelte'
   import Icon from './Icon.svelte'
   import ListPage from './ListPage.svelte'
@@ -23,6 +23,7 @@
   import { native } from '../lib/native'
   import { watchActivity } from '../lib/active'
   import { playable } from '../lib/playlist'
+  import { tracksOf } from '../lib/tree'
   import { debounce } from '../lib/debounce'
   import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, searchActive, searchParams, type Filters } from '../lib/search'
   import { affectsLibrary, defaultSort, inVolume, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
@@ -176,7 +177,7 @@
     const at = current
     if (fromMemory && !(await refresh(true))) return
     const d = folderData
-    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(0)
+    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(d.tracks[0])
   }
   // The page of a work was opened: have its drive awake and the first seconds read before play is pressed.
   let warmed = ''
@@ -185,19 +186,18 @@
     if (!d || d.entry.path === warmed) return
     warmed = d.entry.path
     const at = (e: Entry) => player.progressFor(e)?.positionMs ?? 0
-    const list = playable(d.tracks)
+    const list = playable(tracksOf(d))
     const t = list.find((e) => at(e) > 0) ?? list.find((e) => !e.watched) ?? list[0]
     if (t) api.warm(t.id, untrack(() => at(t))).catch(() => {})
   })
-  // playFolder: play the open folder page's tracks from `index` (startMs undefined = resume).
-  function playFolder(index: number, startMs?: number) {
+  // playFolder: play the open folder page's tracks from t (startMs undefined = resume).
+  function playFolder(t: Entry, startMs?: number) {
     const d = folderData
     if (!d) return
-    const t = d.tracks[index]
-    const queue = playable(d.tracks)
-    const i = queue.findIndex((x) => x.path === t?.path)
+    const queue = playable(tracksOf(d))
+    const i = queue.findIndex((x) => x.path === t.path)
     if (i < 0) {
-      if (t?.offline) offlineToast(t.location || t.path.split('/')[0])
+      if (t.offline) offlineToast(t.location || t.path.split('/')[0])
       return
     }
     player.play(queue, i, { folder: folderOf(current), title: d.work?.title || d.title || d.entry.name, poster: d.poster, backdrop: d.backdrop, coverVideo: d.coverVideo }, { startMs })
@@ -211,6 +211,13 @@
     const where = parentOf(e.path) ?? ''
     const title = searching ? 'Search results' : isLibrary(current) ? libName : isFavorites(current) ? 'Favourites' : folderName(where)
     player.play(queue, i, { folder: searching || isLibrary(current) || isFavorites(current) ? '' : where, title })
+  }
+  // openWork: a work offered on another's page; one that is a single file is pointed out in its folder.
+  function openWork(e: Entry) {
+    const folder = parentOf(e.path) ?? ''
+    if (e.offline) offlineToast(e.path.split('/')[0])
+    else if (e.kind === 'dir') go(itemLoc(e.path))
+    else go(folder.includes('/') ? itemLoc(folder) : folder, e.path)
   }
   function previewPlay(e: Entry) {
     if (e.kind === 'dir' && e.item) openFolder(e)
@@ -307,13 +314,13 @@
   let tagFor = $state<Entry | null>(null)
   let listPage: ReturnType<typeof ListPage> | undefined = $state()
   const patchFolder = (d: FolderData, change: (e: Entry) => Entry): FolderData =>
-    ({ ...d, entry: change(d.entry), tracks: d.tracks.map(change), folders: (d.folders ?? []).map(change) })
+    ({ ...d, entry: change(d.entry), tracks: d.tracks.map(change), folders: (d.folders ?? []).map(change), tree: d.tree?.map(change) })
   // patchEntries: change every shown or remembered copy of some entries.
   function patchEntries(change: (e: Entry) => Entry) {
     entries = entries.map(change)
     coming.clear()
     pages.update((l) => ({ ...l, entries: l.entries.map(change), folder: l.folder && patchFolder(l.folder, change) }))
-    keptLists.update((v) => (v && typeof v === 'object' && 'entries' in v ? { ...v, entries: (v.entries as Entry[]).map(change) } : v))
+    keptLists.update((v) => (v && typeof v === 'object' && 'entries' in v && Array.isArray(v.entries) ? { ...v, entries: (v.entries as Entry[]).map(change) } : v))
     results = results.map(change)
     if (previewEntry) previewEntry = change(previewEntry)
     if (folderData) folderData = patchFolder(folderData, change)
@@ -385,18 +392,22 @@
   // Files were renamed, moved or deleted. Before the server has answered (sure: false) only the
   // open lists change; then every place that knows the old paths follows, and all is read again.
   $effect(() => { files.allowed = isAdmin })
-  let guessed: { entries: Entry[]; results: Entry[]; was: { entries: Entry[]; results: Entry[] } } | null = null
+  type Shown = { entries: Entry[]; results: Entry[]; folder: FolderData | null }
+  let guessed: Shown & { was: Shown } | null = null
+  const inFolder = () => [...(folderData?.tree ?? folderData?.tracks ?? []), ...(folderData?.folders ?? [])]
   files.changed = (done: Change[], sure: boolean) => {
-    if (!sure && !(canGuess(entries, done) && canGuess(results, done))) return false
+    if (!sure && !(canGuess(entries, done) && canGuess(results, done) && canGuess(inFolder(), done))) return false
     // Lists read again meanwhile are true already.
     if (guessed && entries === guessed.entries) entries = guessed.was.entries
     if (guessed && results === guessed.results) results = guessed.was.results
-    const was = { entries, results }
+    if (guessed && folderData === guessed.folder) folderData = guessed.was.folder
+    const was = { entries, results, folder: folderData }
     refreshSeq++ // an answer already on its way predates this
     coming.clear()
     entries = movedEntries(entries, done, isBrowseLoc(current) && !isLibrary(current) && !isFavorites(current) && !isBelow(current) ? current : null)
     results = movedEntries(results, done, null)
-    guessed = sure ? null : { entries, results, was }
+    if (folderData) folderData = movedFolder(folderData, done)
+    guessed = sure ? null : { entries, results, folder: folderData, was }
     if (!sure) return true
     void refreshTree(done)
     pages.clear()
@@ -750,9 +761,9 @@
   let navReady = false
   // The Android app's Back asks here first, so it also works with no history behind the page.
   window.meBack = () => {
-    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
+    const dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].pop() // the one on top
     if (player.fullscreen && player.locked) { player.lockAsked++; return true } // only shows the unlock button
-    if (dialog) dialog.close()
+    if (dialog) { if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close() } // like Escape
     else if (player.menuOpen) player.menuOpen = false
     else if (player.fullscreen) player.exitFullscreen()
     else if (player.viewOpen) player.closeView()
@@ -879,7 +890,7 @@
           if (typeof data === 'string') invalidateMains(data)
           const hit = isLibrary(current)
             ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
-            : affectsListing(data, current)
+            : affectsListing(data, current) || (!!folderData?.tree && typeof data === 'string' && data.startsWith(folderOf(current) + '/'))
           if (hit && isBelow(current)) belowTimer ??= setTimeout(() => { belowTimer = undefined; scheduleRefresh() }, 15_000) // a long list: not at every sign of life
           else if (hit) scheduleRefresh()
         } else if (type === 'volume' || type === 'library') {
@@ -969,8 +980,11 @@
       {:else if isListPage(current)}
         <ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} />
       {:else if isItemPage(current) && folderData}
+        <!-- A page of its own for each folder: going from one work to another starts at the top. -->
+        {#key folderData.entry.path}
         <FolderPage data={folderData} {highlight} onPlay={playFolder} onBrowse={() => go(folderOf(current))}
-          onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} />
+          onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} onOpenWork={openWork} />
+        {/key}
       {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
           onMark={mark} toggles={hereFolder ? [belowToggle, ...toggles] : toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
@@ -1059,7 +1073,7 @@
   .app.fs :global(.stage .top) { transition: opacity 0.25s var(--ease); }
   .app.hidectl > :global(footer.bar), .app.hidectl :global(.stage .top) { opacity: 0; pointer-events: none; }
   .app.hidectl { cursor: none; }
-  .app.fs:not(.hidectl) :global(.stage .cc) { bottom: calc(var(--bar-h) + 36px); }
+  .app.fs:not(.hidectl) :global(.stage .cc) { bottom: max(var(--cc-pos), calc(var(--bar-h) + 36px)); }
   .app.fs :global(.toolbar), .app.fs .tree, .app.fs .split, .app.fs .preview { display: none; }
   .backdrop { display: none; }
   @media (min-width: 768px) and (max-width: 1100px) {
@@ -1082,7 +1096,7 @@
     .app:has(> :global(footer.bar.idle)) { padding-bottom: var(--safe-bottom); }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
     .tree.open, .preview.open { transform: none; }
-    .app.fs:not(.hidectl) :global(.stage .cc) { bottom: 168px; }
+    .app.fs:not(.hidectl) :global(.stage .cc) { bottom: max(var(--cc-pos), 168px); }
     .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.6); animation: me-fade 0.25s var(--ease); }
   }
 </style>

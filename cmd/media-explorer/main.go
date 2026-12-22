@@ -32,6 +32,7 @@ import (
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/libraries"
+	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/services"
@@ -238,6 +239,7 @@ func registerJobs(q *jobs.Queue, store index.Store, roots pathsafe.Roots, runner
 		}
 	}))
 	q.Handle("thumb", thumbs.Handler(gen))
+	q.Handle(loudness.Job, (&loudness.Meter{Store: store, Roots: roots, Live: gen.Live, R: runner, Q: q}).Handler())
 }
 
 // watchState exposes only "" or "limited" publicly; the reason may contain

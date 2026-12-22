@@ -1,6 +1,6 @@
 // Renaming, moving and deleting files, and finding copies: the calls, and what a change means for
 // paths a page still knows.
-import { call, type Entry } from './api'
+import { call, type Entry, type FolderData } from './api'
 
 export type Change = { from?: string; to?: string; dir?: boolean } // no to: it went to Delete; no from: it came back
 export type Failure = { path: string; name: string; error: string }
@@ -74,6 +74,13 @@ export function movedEntries(list: Entry[], done: Change[], here: string | null)
     out.push(name === e.name ? { ...e, path } : { ...e, path, name, label: undefined })
   }
   return same ? list : out
+}
+
+// movedFolder: the page of a folder after the changes; the folder itself is followed by going there.
+export function movedFolder(d: FolderData, done: Change[]): FolderData {
+  const l = (x: Entry[] | undefined) => x && movedEntries(x, done, null)
+  const tree = l(d.tree), tracks = l(d.tracks)!, folders = l(d.folders)
+  return tree === d.tree && tracks === d.tracks && folders === d.folders ? d : { ...d, tree, tracks, folders }
 }
 
 // canGuess: whether a list may show the changes before the server has made them. Not when a new

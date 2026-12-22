@@ -10,9 +10,14 @@ import { phoneLang, phoneQueue, phoneSubs, type PhoneRequest } from './phone'
 import { clampSeek, displayTime, withStart } from './remux'
 import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
 import { playerText } from './playerText.svelte'
+import { chainFor, matchFor, neutral, type Compare } from './soundMath'
+import { elVolume, SoundOut } from './soundOut'
+import { withLoop, type Loop } from './soundSettings'
+import { loudness, soundStore } from './soundStore.svelte'
 import { endedEarly, readQuality, saveQuality, noPicture, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
 
 const SLEEP_FADE_MS = 15_000 // the sleep timer turns the sound down over its last seconds
+const LOOP_MIN = 0.5 // seconds between A and B
 
 let hevcCache: boolean | null = null
 function canHevc(): boolean {
@@ -122,8 +127,7 @@ class Player {
   attach(el: HTMLVideoElement) {
     this.detach?.()
     this.el = el
-    el.volume = this.volume
-    el.muted = this.muted
+    this.applyVolume()
     el.playbackRate = this.rate
     const on = <K extends keyof HTMLMediaElementEventMap>(t: K, f: () => void) => {
       el.addEventListener(t, f)
@@ -133,6 +137,7 @@ class Player {
       on('timeupdate', () => {
         if (!this.ready) return
         this.time = streamed(this.info) ? displayTime(this.offset, el.currentTime) : el.currentTime
+        this.loopTick()
         if (!el.paused && shouldSave(Date.now(), this.lastSaved)) {
           this.save()
           this.syncPosition()
@@ -146,12 +151,18 @@ class Player {
       on('play', () => {
         this.ownPause = false
         this.paused = false
+        this.out.played()
+        if (!this.sleepLeft && this.fade < 1) { // played again after the timer put it to sleep
+          this.fade = 1
+          this.applyVolume()
+        }
         this.poke()
         setPlaybackState('playing')
         this.syncPosition()
       }),
       on('pause', () => {
         this.paused = true
+        this.out.paused()
         this.poke()
         this.save()
         setPlaybackState('paused')
@@ -168,6 +179,7 @@ class Player {
           this.loading = false
           return
         }
+        if (this.loopAgain()) return
         this.time = this.duration
         this.save()
         if (this.sleepTrack) return this.setSleep(0)
@@ -211,7 +223,7 @@ class Player {
         if (el.getAttribute('src')) this.ready = true
         this.loading = false
         this.error = ''
-        this.applyBoost()
+        this.applySound()
       }),
       on('waiting', () => (this.loading = true)),
     ]
@@ -228,6 +240,14 @@ class Player {
     }
     document.addEventListener('visibilitychange', vis)
     offs.push(() => document.removeEventListener('visibilitychange', vis))
+    // A press lets a browser start sound it held back.
+    const press = () => {
+      if (el.paused) return
+      this.applySound()
+      this.out.played()
+    }
+    document.addEventListener('pointerup', press)
+    offs.push(() => document.removeEventListener('pointerup', press))
     this.setActions()
     this.detach = () => offs.forEach((f) => f())
   }
@@ -254,8 +274,9 @@ class Player {
     const set = (a: MediaSessionAction, f: MediaSessionActionHandler) => { try { ms.setActionHandler(a, f) } catch { /* unsupported */ } }
     set('play', () => { if (this.el?.paused) this.toggle() })
     set('pause', () => { if (this.el && !this.el.paused) this.toggle() })
-    set('seekbackward', (d) => this.seekBy(-(d.seekOffset || 10)))
-    set('seekforward', (d) => this.seekBy(d.seekOffset || 10))
+    // Browsers send a length of their own (10 s) along; the user's choice counts.
+    set('seekbackward', () => this.skipBack())
+    set('seekforward', () => this.skipForward())
     set('seekto', (d) => { if (d.seekTime !== undefined) this.seek(d.seekTime) })
     set('previoustrack', () => this.prev())
     set('nexttrack', () => this.next())
@@ -290,6 +311,7 @@ class Player {
     if (this.el !== el) return
     this.detach?.()
     this.detach = null
+    this.out.leave(el)
     this.el = null
     this.clearActions()
   }
@@ -316,7 +338,11 @@ class Player {
     const seq = ++this.loadSeq
     this.forced = !!opts.force
     const e = this.queue[index]
-    if (this.loadedPath !== e.path) this.byHand = null
+    if (this.loadedPath !== e.path) {
+      this.byHand = null
+      this.loopFrom = null
+    }
+    this.loopLeft()
     this.holdPicture?.(this.loadedPath === e.path)
     this.loadedPath = e.path
     // Stop the previous track first, so its events can't be saved as this one's position.
@@ -351,7 +377,8 @@ class Player {
       return
     }
     if (this.subsFor !== e.id) this.loadSubs(e)
-    const start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
+    let start = (startMs ?? resumeAt(this.progressFor(e))) / 1000
+    const loud = this.askLoudness(e)
     let info: PlayInfo
     try {
       // What a phone can't show is often also too big for it: 1080p is enough there.
@@ -365,6 +392,7 @@ class Player {
     }
     if (seq !== this.loadSeq) return
     this.info = info
+    this.time = start // the controls work from here on
     if (info.durationMs) this.duration = info.durationMs / 1000
     this.syncPosition()
     if (info.mode === 'unsupported') {
@@ -378,6 +406,13 @@ class Player {
     await tick() // the stage mounts the element once the queue is set
     const el = this.el
     if (!el || seq !== this.loadSeq) return
+    // The sound is right from the first second, but nothing is held up for it for long.
+    await Promise.race([loud, new Promise((r) => setTimeout(r, 300))])
+    if (seq !== this.loadSeq) return
+    this.applySound()
+    if (this.wantsGraph) await this.join(el)
+    if (seq !== this.loadSeq) return
+    start = this.time // moved already, perhaps
     if (opts.keepPaused === undefined) this.fillPhone() // not when the same video is loaded again: the user may have left full screen
     this.lastSaved = Date.now()
     this.time = start
@@ -510,8 +545,15 @@ class Player {
 
   // seek: jump to t seconds; play: start playing afterwards even if paused now.
   seek(t: number, play = false) {
+    if (!this.move(t, play)) return
+    this.loopLeft()
+    this.save()
+    this.syncPosition()
+  }
+  // move: a seek without saving the place, for going round in a loop.
+  private move(t: number, play: boolean): boolean {
     const el = this.el
-    if (!el || !this.info || this.info.mode === 'unsupported') return
+    if (!el || !this.info || this.info.mode === 'unsupported') return false
     t = clampSeek(t, this.duration)
     this.time = t
     if (streamed(this.info)) {
@@ -532,11 +574,87 @@ class Player {
         if (resume) el.play().catch(() => {})
       })
     } else el.currentTime = t
-    this.save()
-    this.syncPosition()
+    return true
   }
   seekBy(d: number) {
     this.seek(this.time + d)
+  }
+  // How far the skip buttons, keys, double taps and headset buttons jump (seconds).
+  get skip() {
+    return soundStore.s.skip
+  }
+  skipBack() {
+    this.seekBy(-this.skip.back)
+  }
+  skipForward() {
+    this.seekBy(this.skip.forward)
+  }
+
+  // ---- A-B loop ----
+  // Kept per file with the sound settings, so it is there again the next time.
+  loopFrom = $state<number | null>(null) // A is set, B not yet
+  get loop(): Loop | null {
+    return (this.current && soundStore.s.loops[this.current.path]) ?? null
+  }
+  private setLoop(l: Loop | null) {
+    if (this.current) soundStore.set('loops', withLoop(soundStore.s.loops, this.current.path, l))
+    this.loopLeft()
+  }
+  // setA: from here. A loop that ends later keeps its end.
+  setA() {
+    const l = this.loop
+    if (l && this.time < l.b - LOOP_MIN) return this.setLoop({ ...l, a: this.time, on: true })
+    this.setLoop(null)
+    this.loopFrom = this.time
+  }
+  // canB: B has to come after A.
+  get canB() {
+    const a = this.loopFrom ?? this.loop?.a
+    return a !== undefined && this.time > a + LOOP_MIN
+  }
+  setB() {
+    const a = this.loopFrom ?? this.loop?.a
+    if (a === undefined || !this.canB) return
+    this.setLoop({ a, b: this.time, on: true })
+    this.loopFrom = null
+    this.move(a, false)
+  }
+  toggleLoop() {
+    if (this.loop) this.setLoop({ ...this.loop, on: !this.loop.on })
+  }
+  clearLoop() {
+    this.loopFrom = null
+    this.setLoop(null)
+  }
+  // It only goes round when playing ran into B from inside; who jumps past B stays there.
+  private inLoop = false
+  private loopTimer: ReturnType<typeof setTimeout> | undefined
+  private loopLeft() {
+    this.inLoop = false
+    clearTimeout(this.loopTimer)
+  }
+  private loopTick() {
+    clearTimeout(this.loopTimer)
+    const l = this.loop, el = this.el
+    // "Stop after this file" needs the file to end.
+    if (!l?.on || this.sleepTrack || !el || el.paused || this.loading) return
+    if (this.time >= l.b) {
+      if (this.inLoop) this.loopAgain()
+      return
+    }
+    this.inLoop = this.time >= l.a - 0.3
+    // The time is only told four times a second; the last stretch is measured here.
+    const left = (l.b - this.time) / this.rate
+    if (this.inLoop && left < 0.6) this.loopTimer = setTimeout(() => { if (this.inLoop && !el.paused) this.loopAgain() }, left * 1000)
+  }
+  private loopAgain(): boolean {
+    const l = this.loop
+    if (!l?.on || !this.inLoop || this.sleepTrack) return false
+    this.loopLeft()
+    const ended = !!this.el?.ended
+    this.move(l.a, ended) // a pause pressed while it goes back wins
+    if (ended) this.el?.play().catch(() => {})
+    return true
   }
 
   next() {
@@ -579,19 +697,26 @@ class Player {
   // setSleep: stop after so many minutes, or after this file; 0 turns it off.
   setSleep(what: number | 'track') {
     clearInterval(this.sleepTimer)
-    if (this.el) this.el.volume = this.volume // a fade may have begun
+    this.fade = 1 // it may have begun
+    this.applyVolume()
     this.sleepTrack = what === 'track'
     this.sleepLeft = typeof what === 'number' ? what * 60_000 : 0
     if (!this.sleepLeft) return
     this.sleepAt = Date.now() + this.sleepLeft
     this.sleepTimer = setInterval(() => {
-      this.sleepLeft = Math.max(0, this.sleepAt - Date.now())
-      if (!this.sleepLeft) {
-        this.pauseEl()
-        this.sleptAt = this.loadSeq // a file still loading stays quiet too
-        this.setSleep(0)
-      } else if (this.el && this.sleepLeft < SLEEP_FADE_MS) this.el.volume = this.volume * (this.sleepLeft / SLEEP_FADE_MS)
-    }, 1000)
+      const left = Math.max(0, this.sleepAt - Date.now())
+      if (left && left >= SLEEP_FADE_MS) {
+        if (Math.ceil(left / 1000) !== Math.ceil(this.sleepLeft / 1000)) this.sleepLeft = left
+        return
+      }
+      this.sleepLeft = left
+      this.fade = left / SLEEP_FADE_MS
+      this.applyVolume()
+      if (left) return
+      clearInterval(this.sleepTimer)
+      this.pauseEl() // it stays turned down until it is played again: a pause may come a moment late
+      this.sleptAt = this.loadSeq // a file still loading stays quiet too
+    }, 100)
   }
 
   // ---- subtitle timing ----
@@ -606,34 +731,90 @@ class Player {
     writePref('me.subDelays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-300))))
   }
 
-  // ---- volume boost ----
+  // ---- sound ----
+  // The settings live in soundStore; here they meet the element. See soundMath.ts for what they do.
   boost = $state(1) // 1..3; not remembered, so nothing starts too loud
-  private audio: { ctx: AudioContext; gain: GainNode; el: HTMLVideoElement } | null = null
-  setBoost(v: number) {
-    this.boost = Math.max(1, Math.min(3, v))
-    this.applyBoost()
+  compare = $state<Compare>(null) // the hearing correction held on or off, both equally loud
+  workLoudness = $state<{ lufs: number | null; measured: number; total: number } | null>(null) // of what plays, while works are matched
+  private workPath = ''
+  private askedFor = '' // the file whose work was last asked for
+  private fade = 1 // of the sleep timer
+  private out = new SoundOut()
+
+  get matchDb() {
+    return matchFor(soundStore.s, this.workLoudness?.lufs ?? null)
   }
-  // The sound goes through Web Audio only once a boost was asked for: an element can't be taken back out.
-  private applyBoost() {
+  get maxVolume() {
+    return soundStore.s.volumeCap
+  }
+  setBoost(v: number) {
+    this.boost = this.maxVolume < 1 ? 1 : Math.max(1, Math.min(3, v))
+    this.applySound()
+  }
+  setCompare(c: Compare) {
+    this.compare = c
+    this.applySound()
+  }
+  private chain() {
+    return chainFor(soundStore.s, { rate: this.out.rate, lufs: this.workLoudness?.lufs, compare: this.compare })
+  }
+  private get wantsGraph() {
+    return this.boost > 1 || !neutral(this.chain()) || (!elVolume() && this.volume * this.fade < 1)
+  }
+  // applySound: untouched sound stays out of Web Audio until the first setting that needs it.
+  private applySound() {
     const el = this.el
-    if (!el || (this.boost === 1 && !this.audio)) return
-    try {
-      if (this.audio?.el !== el) {
-        if (this.boost === 1) return
-        void this.audio?.ctx.close()
-        const ctx = new AudioContext()
-        const gain = ctx.createGain()
-        const limit = ctx.createDynamicsCompressor() // keeps loud parts from crackling
-        limit.threshold.value = -6
-        limit.ratio.value = 12
-        ctx.createMediaElementSource(el).connect(gain).connect(limit).connect(ctx.destination)
-        this.audio = { ctx, gain, el }
-      }
-      this.audio.gain.gain.value = this.boost
-      if (this.audio.ctx.state === 'suspended') void this.audio.ctx.resume()
-    } catch {
-      this.boost = 1
+    if (this.maxVolume < 1) this.boost = 1
+    this.applyVolume()
+    if (el && el.getAttribute('src') && !el.paused && !this.out.has(el) && this.wantsGraph) void this.join(el)
+  }
+  // The numbers depend a little on the sample rate, which is known once the element has joined.
+  private async join(el: HTMLVideoElement) {
+    if (await this.out.join(el)) this.applyVolume()
+  }
+  private applyVolume() {
+    const v = Math.min(this.volume, this.maxVolume) * this.fade
+    if (this.el) {
+      if (elVolume()) this.el.volume = v
+      this.el.muted = this.muted
     }
+    this.out.set(this.chain(), this.boost, elVolume() ? 1 : v)
+  }
+  // askLoudness: how loud the work of e is. Held for the whole work, so its tracks keep the
+  // differences they were made with; unknown yet, it is left as it is.
+  private async askLoudness(e: Entry) {
+    if (!soundStore.s.match.on) {
+      this.workLoudness = null
+      this.workPath = this.askedFor = ''
+      return
+    }
+    this.askedFor = e.path
+    if (this.workPath && this.workLoudness?.lufs != null && (e.path === this.workPath || e.path.startsWith(this.workPath + '/'))) return
+    this.workLoudness = null
+    this.workPath = ''
+    try {
+      const w = await loudness(e.path)
+      if (this.current?.path !== e.path) return
+      this.workPath = w.path
+      this.workLoudness = w
+      this.applySound()
+    } catch { /* it plays as it is */ }
+  }
+  // soundChanged: a setting was changed here or on another device.
+  private soundChanged() {
+    if (this.volume > this.maxVolume) {
+      this.volume = this.maxVolume // muted stays muted
+      writePref('me.volume', String(this.volume))
+    }
+    const e = this.current
+    if (e && this.askedFor !== (soundStore.s.match.on ? e.path : '')) void this.askLoudness(e)
+    this.applySound()
+  }
+  // startSound: call once the user is signed in.
+  startSound(): () => void {
+    const off = soundStore.onChange(() => this.soundChanged())
+    const stop = soundStore.start()
+    return () => { off(); stop() }
   }
 
   // ---- privacy ----
@@ -647,12 +828,9 @@ class Player {
   }
 
   setVolume(v: number) {
-    this.volume = Math.max(0, Math.min(1, v))
+    this.volume = Math.max(0, Math.min(this.maxVolume, v))
     this.muted = this.volume === 0
-    if (this.el) {
-      this.el.volume = this.volume
-      this.el.muted = this.muted
-    }
+    this.applySound()
     try { localStorage.setItem('me.volume', String(this.volume)) } catch { /* storage unavailable */ }
   }
   toggleMute() {
@@ -758,16 +936,16 @@ class Player {
 
   // Fullscreen video works like Jellyfin/Emby: the controls float over the picture and fade out
   // after a few still seconds while playing; a move, tap or key brings them back.
-  // They never hide while paused, buffering, showing an error, or while a finger, mouse or focus is on them.
+  // They never hide while paused, buffering, showing an error, while a finger or button is held on
+  // them, or while a menu is open. A resting mouse and the focus left on a pressed button don't hold them.
   controlsShown = $state(true)
   hoverHold = $state(false)
-  focusHold = $state(false)
   menuOpen = $state(false) // a bar menu is open
   locked = $state(false) // touches do nothing but offer to unlock
   lockAsked = $state(0) // counts presses of Back while locked
   get controlsHidden() {
     if (this.fullscreen && this.locked) return true
-    return this.fullscreen && !this.controlsShown && !this.paused && !this.loading && !this.error && !this.hoverHold && !this.focusHold && !this.menuOpen
+    return this.fullscreen && !this.controlsShown && !this.paused && !this.loading && !this.error && !this.hoverHold && !this.menuOpen
   }
   private hideTimer: ReturnType<typeof setTimeout> | undefined
   poke() {
@@ -951,7 +1129,8 @@ class Player {
   // Notification buttons and MX results. Called once the user is signed in.
   startNative(): () => void {
     void flushProgress()
-    return onNative((e) => {
+    const stopSound = this.startSound()
+    const stopNative = onNative((e) => {
       if (e.type === 'mx') void this.mxReturned(e)
       else if (e.type === 'video') this.phoneTold(e)
       else if (e.action === 'play' ? this.paused : e.action === 'pause' && !this.paused) this.toggle()
@@ -960,6 +1139,7 @@ class Player {
       else if (e.action === 'stop') this.stop()
       else if (e.action === 'seek' && e.positionMs !== undefined) this.seek(e.positionMs / 1000)
     })
+    return () => { stopSound(); stopNative() }
   }
   // tellNative: the app shows this in the notification and on the lock screen.
   private tellNative() {
@@ -992,6 +1172,7 @@ class Player {
     if (this.loadedPath) this.loadedPath = at(this.loadedPath)
     const keys = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).map(([p, v]) => [at(p), v]))
     this.progress = keys(this.progress)
+    soundStore.moved(at)
     writePref('me.subDelays', JSON.stringify(keys(subDelays())))
     const late = pending()
     if (Object.keys(late).length) setPending(keys(late))

@@ -248,6 +248,30 @@ func TestRenameFolder_TakesEverythingAlong_AndUndo(t *testing.T) {
 	e.refused(e.s.Undo(ctx, r.Batch), "no longer be undone")
 }
 
+func TestRename_LoopsFollow(t *testing.T) {
+	e := library(t)
+	put := func(name, v string) {
+		if _, err := e.db.Exec(`INSERT INTO users(username, pass_hash, is_admin, created_at) VALUES(?,'x',0,0)`, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.db.Exec(`INSERT INTO user_settings(user_id, key, value) SELECT id, 'sound', ? FROM users WHERE username=?`, v, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("l1", `{"volumeCap":80,"loops":{"M/作品2/x.mp3":{"a":1,"b":2,"on":true},"M/作品/音声/02.mp3":{"a":3.5,"b":4,"on":false},"M/作品":7}}`)
+	put("l2", `not json`)
+	put("l3", `{"volumeCap":50}`)
+	put("l4", `{"loops":"odd"}`)
+	r := e.ok(e.s.Rename(ctx, []NewName{{"M/作品", "neu"}}, false))
+	all := `SELECT s.value FROM user_settings s JOIN users u ON u.id=s.user_id WHERE s.key='sound' AND u.username LIKE 'l_' ORDER BY u.username`
+	e.same("loops", []string{`{"volumeCap":80,"loops":{"M/作品2/x.mp3":{"a":1,"b":2,"on":true},"M/neu/音声/02.mp3":{"a":3.5,"b":4,"on":false}}}`,
+		`not json`, `{"volumeCap":50}`, `{"loops":"odd"}`}, e.strs(all))
+	e.ok(e.s.Undo(ctx, r.Batch))
+	if got := e.strs(all)[0]; !strings.Contains(got, `"M/作品/音声/02.mp3":{"a":3.5`) {
+		t.Fatal(got)
+	}
+}
+
 func TestRename_File_Beside_Kind_Work(t *testing.T) {
 	e := library(t)
 	a, err := e.s.About("M/Film.mkv")

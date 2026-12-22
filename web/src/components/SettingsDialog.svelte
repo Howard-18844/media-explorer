@@ -6,7 +6,9 @@
   import { player } from '../lib/player.svelte'
   import { clicks } from '../lib/clicks.svelte'
   import { files } from '../lib/files.svelte'
+  import { cards } from '../lib/cards.svelte'
   import ServicesSettings from './ServicesSettings.svelte'
+  import SoundSettings from './SoundSettings.svelte'
 
   let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
@@ -17,7 +19,7 @@
     onLogout: () => void
   } = $props()
 
-  type Tab = 'browse' | 'phone' | 'details' | 'services' | 'about'
+  type Tab = 'browse' | 'sound' | 'phone' | 'details' | 'services' | 'about'
   let dlg: HTMLDialogElement
   let tab = $state<Tab>('browse')
   let meta = $state<MetadataStatus | null>(null)
@@ -29,6 +31,7 @@
   const tabs = $derived(
     ([
       { v: 'browse', label: 'Browsing', hint: 'Hover previews, privacy and what lists show.' },
+      { v: 'sound', label: 'Sound and subtitles', hint: 'These follow you to every device you sign in on.' },
       native && { v: 'phone', label: 'This phone', hint: 'Playing in MX Player and the server this app uses.' },
       { v: 'details', label: 'Titles and tags', hint: 'What has been looked up on DLsite and r18.dev.' },
       services && { v: 'services', label: 'Proxy and keys', hint: 'Used to find works by their picture and to translate names. Admins only.' },
@@ -124,6 +127,7 @@
           <h4>Privacy and lists</h4>
           {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
           {@render toggle('s-click', clicks.single, 'Open with one click', 'A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.', (v) => clicks.set(v))}
+          {@render toggle('s-cards', !cards.compact, 'Full work cards', 'Circle, voices and tags under each work in the grid. Off: only the title.', (v) => cards.setCompact(!v))}
           {@render toggle('s-off', hideOffline, 'Hide offline items', 'Leave out what is on drives that are not plugged in.', onHideOffline)}
         </div>
         {#if files.allowed}
@@ -134,6 +138,9 @@
             </div>
           </div>
         {/if}
+
+      {:else if current.v === 'sound'}
+        <SoundSettings />
 
       {:else if current.v === 'phone'}
         <div class="group">

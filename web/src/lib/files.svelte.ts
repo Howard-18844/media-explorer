@@ -1,6 +1,7 @@
 // What the file actions show, wherever they were started: which window is open, and the line that
 // says what was done, with Undo. Layout fills in `changed` and says who may use them.
 import { ApiError, type Entry } from './api'
+import type { MenuItem } from '../components/ContextMenu.svelte'
 import { failures, filesApi, nameOf, told, type Change, type ChangeResult, type Doing } from './files'
 
 export type Ask = { what: 'rename' | 'names' | 'up' | 'delete'; entries: Entry[] }
@@ -62,6 +63,17 @@ class Files {
     return this.run('delete', () => filesApi.delete(paths), paths.map((from) => ({ from })))
   }
   undo(batch: number) { return this.run('undo', () => filesApi.undo(batch)) }
+
+  // The same lines in every menu; key: a list where the keys work too.
+  items(entries: Entry[], key = true): MenuItem[] {
+    const hidden = !this.allowed, disabled = !entries.some((e) => !e.offline)
+    return [
+      { label: entries.length > 1 ? `Rename ${entries.length} items…` : 'Rename…', key: key ? 'F2' : undefined, rule: true, hidden, disabled, action: () => this.start('rename', entries) },
+      { label: 'Name from details…', hidden: hidden || entries.length > 1 || !entries[0]?.work, disabled, action: () => this.start('names', entries) },
+      { label: 'Move up one level…', hidden, disabled, action: () => this.start('up', entries) },
+      { label: 'Delete', key: key ? 'Del' : undefined, hidden, disabled, action: () => this.start('delete', entries) },
+    ]
+  }
 
   // The window each action opens; a single file is deleted at once, since Undo is right there.
   start(what: Ask['what'], entries: Entry[]) {

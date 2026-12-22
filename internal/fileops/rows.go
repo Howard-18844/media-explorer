@@ -124,6 +124,20 @@ func moveMarks(tx *sql.Tx, root, from, to string) error {
 			return fmt.Errorf("move %s: %w", c.table, err)
 		}
 	}
+	return moveLoops(tx, root+"/"+from, root+"/"+to)
+}
+
+// moveLoops: the A-B loops of each user are one JSON object by path, inside
+// the sound settings. What is not a loop there is left out, as the page does.
+func moveLoops(tx *sql.Tx, from, to string) error {
+	_, err := tx.Exec(`UPDATE user_settings AS u SET value=json_set(u.value, '$.loops', json((
+			SELECT json_group_object(iif(l.key=?1 OR substr(l.key,1,length(?1)+1)=?1||'/', ?2||substr(l.key,length(?1)+1), l.key), json(l.value))
+			FROM json_each(u.value,'$.loops') l WHERE l.type='object')))
+		WHERE u.key='sound' AND CASE WHEN json_valid(u.value) THEN EXISTS(
+			SELECT 1 FROM json_each(u.value,'$.loops') l WHERE l.type='object' AND (l.key=?1 OR substr(l.key,1,length(?1)+1)=?1||'/')) END`, from, to)
+	if err != nil {
+		return fmt.Errorf("move loops: %w", err)
+	}
 	return nil
 }
 

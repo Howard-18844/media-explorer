@@ -26,6 +26,7 @@ type Work struct {
 	Released           string // YYYY-MM-DD
 	Rating             float64
 	Terms              []Term
+	Facts              *Facts // nil: not asked for, or not from DLsite
 }
 
 // Term is one tag or credit of a work.
@@ -228,10 +229,15 @@ type dlProduct struct {
 	Editions []struct {
 		Workno string `json:"workno"`
 		Lang   string `json:"lang"`
+		Label  string `json:"label"`
 	} `json:"language_editions"`
 	Translation struct {
-		Lang string `json:"lang"`
+		Lang     string `json:"lang"`
+		Original string `json:"original_workno"`
 	} `json:"translation_info"`
+	AgeCategory json.RawMessage `json:"age_category"`      // 1 all ages, 2 R-15, 3 adults only
+	Votes       json.RawMessage `json:"rate_count_detail"` // {"5": 768, …}
+	Site        string          `json:"site_id"`
 }
 
 func (c *Client) dlProduct(ctx context.Context, code, locale string) (dlProduct, error) {
@@ -264,6 +270,10 @@ func (c *Client) ASMRByCode(ctx context.Context, code string) (Work, error) {
 	if err := json.Unmarshal([]byte(strings.Trim(string(ja.Stars), `"`)), &stars); err == nil {
 		w.Rating = stars / 10
 	}
+	if average, _ := ja.votes(); average > 0 {
+		w.Rating = average
+	}
+	w.Facts = ja.facts()
 	// The English answer only adds the other name of each tag.
 	english := map[string]string{}
 	if en, err := c.dlProduct(ctx, code, "en_US"); err == nil {

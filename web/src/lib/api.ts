@@ -39,8 +39,15 @@ export type Work = {
   original?: string // the title as sold, when title is a Chinese edition's
   released?: string
   rating?: number
+  votes?: number // how many gave the stars rating is the average of
+  age?: 'all' | 'r15' | 'r18'
+  site?: string // DLsite's shop floor that sells it
+  playMs?: number // folders: how long everything in it plays
   terms?: Term[]
+  brief?: boolean // from a long listing: only the terms a card shows
 }
+// WorkEdition: one language edition of a work, and where it is here (copies).
+export type WorkEdition = { code: string; lang?: string; label?: string; current?: boolean; copies?: Entry[] }
 // FoundWork: a search result to pick from; cover is a picture's address on this server.
 export type FoundWork = { source: Work['source']; code: string; title: string; maker?: string; type?: string; cover?: string }
 // A search result with how far its cover is from the folder's picture (-1: not compared).
@@ -104,7 +111,7 @@ export type ContinueItem = {
   folder: string
   folderName: string
 }
-export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work }
+export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; editions?: WorkEdition[] }
 export type PlayInfo = {
   mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
   url: string
