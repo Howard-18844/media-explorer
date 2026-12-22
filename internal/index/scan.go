@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -34,10 +33,10 @@ type Scanner struct {
 	// Gate, when set, keeps offline volumes out of scans. nil means every
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
-	// Moving, when set, is held while one folder is read and written to the
-	// index. Whoever renames or moves files holds it too, so a scan never sees
-	// a change half made.
-	Moving *sync.Mutex
+	// Moving, when set, is held for a drive while one of its folders is read
+	// and written to the index. Whoever renames or moves files holds it too, so
+	// a scan never sees a change half made.
+	Moving *volumes.Locks
 
 	// pause, when set, is called between the folders of a full scan, which
 	// holds nothing at that point. Only Watcher.ScanAll sets it.
@@ -241,7 +240,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	if !s.online(root, rel) || volumes.InTrash(root, rel) {
 		return nil
 	}
-	unlock := s.hold()
+	unlock := s.hold(root, rel)
 	defer unlock()
 	log := slog.Default()
 	guard := s.guarded(root)
@@ -453,12 +452,11 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 }
 
 // hold takes Moving and returns what lets go of it (at most once).
-func (s *Scanner) hold() func() {
+func (s *Scanner) hold(root config.Root, rel string) func() {
 	if s.Moving == nil {
 		return func() {}
 	}
-	s.Moving.Lock()
-	return sync.OnceFunc(s.Moving.Unlock)
+	return s.Moving.Lock(s.Roots.List(), volumes.Ref{Root: root, Rel: rel})
 }
 
 func (s *Scanner) info(ent fs.DirEntry) (fs.FileInfo, error) {

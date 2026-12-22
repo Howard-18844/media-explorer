@@ -10,10 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -22,6 +20,7 @@ import (
 	"github.com/davidho/media-explorer/internal/db"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 type env struct {
@@ -48,8 +47,9 @@ func newEnv(t *testing.T) *env {
 		}
 	}
 	roots := pathsafe.New([]config.Root{{Name: "M", Path: filepath.Join(dir, "M")}, {Name: "R", Path: filepath.Join(dir, "R"), Removable: true}})
-	scan := &index.Scanner{Store: index.Store{DB: d}, Roots: roots, Moving: &sync.Mutex{}}
+	scan := &index.Scanner{Store: index.Store{DB: d}, Roots: roots, Moving: &volumes.Locks{}}
 	e.s = &Service{DB: d, Roots: roots, Scan: scan, Online: func(root, vol string) bool { return !e.off[root+"/"+vol] }}
+	t.Cleanup(func() { e.s.Stop() })
 	if _, err := d.Exec(`INSERT INTO users(id, username, pass_hash, is_admin, created_at) VALUES(1,'a','x',1,0),(2,'b','x',0,0);
 		INSERT INTO playlists(id, user_id, name, updated_at) VALUES(1,1,'p',0);
 		INSERT INTO tags(id, name) VALUES(1,'t');
@@ -141,7 +141,7 @@ func (e *env) disk() []string {
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			out = append(out, rel+"/")
-		} else {
+		} else if d.Name() != volumes.TrashMark {
 			b, _ := os.ReadFile(p)
 			out = append(out, rel+"="+string(b))
 		}
@@ -170,8 +170,18 @@ func (e *env) same(what string, want, got any) {
 	}
 }
 
+// drop takes away a Delete folder that has nothing left in it.
+func (e *env) drop(p string) {
+	e.t.Helper()
+	os.Remove(e.abs(p + "/" + volumes.TrashMark))
+	if err := os.Remove(e.abs(p)); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func (e *env) ok(r *Result) *Result {
 	e.t.Helper()
+	e.s.bg.Wait() // what goes on after the answer
 	if len(r.Failed) > 0 {
 		e.t.Fatalf("failed: %+v", r.Failed)
 	}
@@ -311,7 +321,12 @@ func TestRename_CaseOnly(t *testing.T) {
 	e := library(t)
 	before := e.state()
 	r := e.ok(e.s.Rename(ctx, []NewName{{"M/Film.mkv", "FILM.mkv"}, {"R/D1/a", "A"}}, false))
-	if there, _ := listed(e.abs("M"), "FILM.mkv"); !there {
+	d, err := e.s.open(e.s.Roots.List()[0], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if there, _ := listed(d, "FILM.mkv"); !there {
 		t.Fatal(e.disk())
 	}
 	e.same("marks", swap(swap(before.marks, "M/Film.mkv", "M/FILM.mkv"), "R/D1/a", "R/D1/A"), e.marks())
@@ -335,6 +350,20 @@ func TestRename_OntoWhatIsLeftOfAnother(t *testing.T) {
 	e.same("favourites", []string{"1", "2"}, e.strs(`SELECT user_id FROM favorites WHERE rel='gone' ORDER BY 1`))
 }
 
+func testMove(a, b string) error {
+	x, err := os.OpenRoot(filepath.Dir(a))
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	y, err := os.OpenRoot(filepath.Dir(b))
+	if err != nil {
+		return err
+	}
+	defer y.Close()
+	return moveIn(&dir{x, filepath.Dir(a)}, filepath.Base(a), &dir{y, filepath.Dir(b)}, filepath.Base(b))
+}
+
 // purge removes what the list shows at these paths now.
 func (e *env) purge(paths ...string) *Result {
 	list, _ := e.s.Trash()
@@ -348,7 +377,12 @@ func (e *env) purge(paths ...string) *Result {
 		}
 		items = append(items, d)
 	}
-	return e.s.Purge(items)
+	for i, p := range e.s.PlanPurge(items) {
+		if p.Error == "" {
+			items[i] = p.Doomed
+		}
+	}
+	return e.s.Purge(ctx, items)
 }
 
 // A list read earlier must not remove something else that has the name now.
@@ -364,15 +398,16 @@ func TestPurge_OnlyWhatWasListed(t *testing.T) {
 	os.WriteFile(e.abs("M/Film.mkv"), []byte("something else now"), 0o644)
 	e.scan()
 	e.ok(e.s.Delete(ctx, []string{"M/Film.mkv"}))
-	e.refused(e.s.Purge(old), "has changed")
-	e.refused(e.s.Purge([]Doomed{{Path: "M/Delete/Film.mkv"}}), "has changed")
+	if p := e.s.PlanPurge(old); !strings.Contains(p[0].Error, "has changed") {
+		t.Fatalf("%+v", p)
+	}
+	e.refused(e.s.Purge(ctx, old), "has changed")
+	e.refused(e.s.Purge(ctx, []Doomed{{Path: "M/Delete/Film.mkv"}}), "has changed")
 	e.exists("M/Delete/Film.mkv", true)
 	e.write("M/Delete/foreign.txt")
-	list, _ = e.s.Trash()
-	i := slices.IndexFunc(list, func(d Deleted) bool { return d.Path == "M/Delete/foreign.txt" })
-	os.WriteFile(e.abs("M/Delete/foreign.txt"), []byte("written again, longer"), 0o644)
-	e.refused(e.s.Purge([]Doomed{{list[i].Path, list[i].Stamp}}), "has changed")
-	e.ok(e.purge("M/Delete/Film.mkv", "M/Delete/foreign.txt"))
+	e.refused(e.purge("M/Delete/foreign.txt"), "Only what this app put")
+	e.exists("M/Delete/foreign.txt", true)
+	e.ok(e.purge("M/Delete/Film.mkv"))
 	e.exists("M/Delete/Film.mkv", false)
 }
 
@@ -413,15 +448,16 @@ func TestDelete_Restore_Purge(t *testing.T) {
 	if second.Name != "Film.mkv" {
 		t.Fatalf("%+v", second)
 	}
-	p := e.purge("M/Delete/Film (2).mkv", "M/Delete/foreign.txt")
+	p := e.purge("M/Delete/Film (2).mkv")
+	os.Remove(e.abs("M/Delete/foreign.txt"))
 	e.ok(p)
 	e.exists("M/Delete/Film (2).mkv", false)
 	for _, bad := range []string{"M/Film 2.srt", "M/Delete", "M", "M/Delete/作品/cover.jpg", "R/D1", "R/D1/Delete", "R/D1/a", "M/Delete/../Film 2.srt"} {
-		e.refused(e.purge(bad), "Only what is in Delete")
+		e.refused(e.purge(bad), "Only what this app put")
 	}
 	e.ok(e.s.Undo(ctx, r.Batch))
-	os.Remove(e.abs("M/Delete"))
-	os.Remove(e.abs("R/D1/Delete"))
+	e.drop("M/Delete")
+	e.drop("R/D1/Delete")
 	e.scan()
 	e.same("as before", before, e.state())
 }
@@ -499,7 +535,7 @@ func TestMoveUp(t *testing.T) {
 	e.scan()
 	e.same("scan", n, e.index())
 	e.ok(e.s.Undo(ctx, r.Batch))
-	os.Remove(e.abs("M/Delete"))
+	e.drop("M/Delete")
 	e.same("undone", before, e.state())
 }
 
@@ -514,7 +550,7 @@ func TestMoveUp_FolderInItsNamesake(t *testing.T) {
 	e.exists("M/k/2.mp3", true)
 	e.same("marks", swap(before.marks, "M/k/X/X", "M/k/X"), e.marks())
 	e.ok(e.s.Undo(ctx, r.Batch))
-	os.Remove(e.abs("M/Delete"))
+	e.drop("M/Delete")
 	e.same("undone", before, e.state())
 }
 
@@ -572,9 +608,11 @@ func TestCrash_Recover(t *testing.T) {
 		for _, late := range []bool{true, false} {
 			t.Run(fmt.Sprint(name, " after the disk: ", late), func(t *testing.T) {
 				want := library(t)
-				os.Mkdir(want.abs("M/Delete"), 0o755)
 				e := library(t)
-				os.Mkdir(e.abs("M/Delete"), 0o755)
+				if name == "delete" {
+					os.Mkdir(want.abs("M/Delete"), 0o755)
+					os.Mkdir(e.abs("M/Delete"), 0o755)
+				}
 				before := e.state()
 				if late {
 					want.ok(act(want))
@@ -587,7 +625,7 @@ func TestCrash_Recover(t *testing.T) {
 					t.Fatal(got)
 				}
 				// Started again, with a scan right after.
-				e.s = &Service{DB: e.db, Roots: e.s.Roots, Scan: &index.Scanner{Store: index.Store{DB: e.db}, Roots: e.s.Roots, Moving: &sync.Mutex{}}, Online: e.s.Online}
+				e.s = &Service{DB: e.db, Roots: e.s.Roots, Scan: &index.Scanner{Store: index.Store{DB: e.db}, Roots: e.s.Roots, Moving: &volumes.Locks{}}, Online: e.s.Online}
 				e.off["M/"] = true
 				e.s.Recover()
 				e.same("waits for its drive", []string{"started"}, e.strs(`SELECT state FROM file_ops`))
@@ -640,7 +678,8 @@ func TestLinksAndKeptFolders(t *testing.T) {
 		t.Fatal("removing followed a link")
 	}
 	os.Symlink(outside, e.abs("R/D2/Delete"))
-	e.refused(e.s.Delete(ctx, []string{"R/D2/a"}), "not a plain folder")
+	e.ok(e.s.Delete(ctx, []string{"R/D2/a/e.mp3"})) // not through the link
+	e.exists("R/D2/Delete (Media Explorer)/e.mp3", true)
 	os.Symlink("x.mp3", e.abs("M/作品2/rel.mp3"))
 	e.scan()
 	e.refused(e.s.MoveUp(ctx, []string{"M/作品2/rel.mp3"}, false), "link")
@@ -713,7 +752,7 @@ func TestScansMeanwhile(t *testing.T) {
 	}
 	close(stop)
 	<-done
-	os.Remove(e.abs("M/Delete"))
+	e.drop("M/Delete")
 	e.scan()
 	e.same("as before", before, e.state())
 }
@@ -763,7 +802,7 @@ func TestRecover_DriveGone(t *testing.T) {
 		if n++; n > 1 {
 			return syscall.EACCES
 		}
-		return moveFile(a, b)
+		return testMove(a, b)
 	}
 	e.s.Rename(ctx, []NewName{{"R/D1/a", "neu"}}, false)
 	e.s.commit, e.s.move = nil, nil
@@ -781,7 +820,7 @@ func TestRecover_DriveGone(t *testing.T) {
 func TestRename_DoneInSpiteOfAnError(t *testing.T) {
 	e := library(t)
 	before := e.marks()
-	e.s.move = func(a, b string) error { moveFile(a, b); return syscall.EIO }
+	e.s.move = func(a, b string) error { testMove(a, b); return syscall.EIO }
 	e.ok(e.s.Rename(ctx, []NewName{{"M/作品", "neu"}}, false))
 	e.same("marks", swap(before, "M/作品", "M/neu"), e.marks())
 }

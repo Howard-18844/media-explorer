@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -30,6 +30,7 @@ type Deleted struct {
 	At      int64  `json:"at,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
 	Stamp   string `json:"stamp,omitempty"` // which thing this is: another one can get the same path later
+	Partial bool   `json:"partial,omitempty"` // removing it for good was cut off; the rest is there
 }
 
 // Doomed is one thing to remove for good, as the page saw it.
@@ -49,7 +50,7 @@ type trashRow struct {
 }
 
 func (s *Service) trashRows() ([]*trashRow, error) {
-	rows, err := s.DB.Query(`SELECT t.id, t.root, t.rel, t.from_rel, t.is_dir, t.size, t.files, t.deleted_at,
+	rows, err := s.DB.Query(`SELECT t.id, t.root, t.rel, t.from_rel, t.is_dir, t.size, t.files, t.deleted_at, t.purging,
 		COALESCE((SELECT kind FROM trash_files f WHERE f.trash_id=t.id AND f.sub=''), iif(t.is_dir, 'dir', 'other'))
 		FROM trash t ORDER BY t.deleted_at DESC, t.id DESC`)
 	if err != nil {
@@ -59,7 +60,7 @@ func (s *Service) trashRows() ([]*trashRow, error) {
 	var out []*trashRow
 	for rows.Next() {
 		t := &trashRow{}
-		if err := rows.Scan(&t.ID, &t.root, &t.rel, &t.fromRel, &t.Dir, &t.Size, &t.Files, &t.At, &t.Kind); err != nil {
+		if err := rows.Scan(&t.ID, &t.root, &t.rel, &t.fromRel, &t.Dir, &t.Size, &t.Files, &t.At, &t.Partial, &t.Kind); err != nil {
 			return nil, err
 		}
 		t.Name, t.Path, t.From = path.Base(t.fromRel), client(t.root, t.rel), client(t.root, parentOf(t.fromRel))
@@ -111,32 +112,23 @@ func (s *Service) Trash() ([]Deleted, error) {
 	}
 	var foreign []Deleted
 	for _, d := range s.drives() {
-		dirRel, abs, err := s.trashDir(d.root, joinRel(d.path, "x"), false)
-		if err != nil {
-			continue
-		}
-		entries, err := os.ReadDir(abs)
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range entries {
-			rel := joinRel(dirRel, e.Name())
-			fi, err := os.Lstat(filepath.Join(abs, e.Name()))
+		s.eachTrash(d, func(rel string, in *dir, e fs.DirEntry) {
+			fi, err := in.Lstat(e.Name())
 			if err != nil {
-				continue // gone just now
+				return // gone just now
 			}
 			if t := known[d.root.Name+"\x00"+rel]; t != nil {
 				t.seen, t.Stamp = true, stamp(t.ID, t.At, fi)
-				continue
+				return
 			}
-			f := Deleted{Path: client(d.root.Name, rel), Name: e.Name(), Drive: driveName(d.root, rel), Dir: e.IsDir(), Kind: "other", Files: 1, Stamp: stamp(0, 0, fi)}
+			f := Deleted{Path: client(d.root.Name, rel), Name: e.Name(), Drive: driveName(d.root, rel), Dir: e.IsDir(), Kind: "other", Files: 1}
 			if e.IsDir() {
 				f.Kind, f.Files = "dir", 0
 			} else {
 				f.Size = fi.Size()
 			}
 			foreign = append(foreign, f)
-		}
+		})
 	}
 	out := []Deleted{}
 	for _, t := range rows {
@@ -152,12 +144,42 @@ func (s *Service) Trash() ([]Deleted, error) {
 	return append(out, foreign...), nil
 }
 
+// eachTrash calls fn for everything in the Delete folders of one drive. One
+// that can't be read is left out, whatever the others hold.
+func (s *Service) eachTrash(p place, fn func(rel string, in *dir, e fs.DirEntry)) {
+	t, err := s.open(p.root, p.path)
+	if err != nil {
+		return
+	}
+	defer t.Close()
+	entries, err := entriesOf(t.Root)
+	if err != nil {
+		return
+	}
+	for _, name := range trashDirs(t, entries) {
+		dirRel := joinRel(p.path, name)
+		d, err := s.open(p.root, dirRel)
+		if err != nil {
+			continue
+		}
+		in, err := entriesOf(d.Root)
+		if err != nil {
+			slog.Warn("fileops: reading a Delete folder", "root", p.root.Name, "err", err)
+		}
+		for _, e := range in {
+			if e.Name() != volumes.TrashMark {
+				fn(joinRel(dirRel, e.Name()), d, e)
+			}
+		}
+		d.Close()
+	}
+}
+
 // Restore puts things from Delete back where they were, with a number when
 // the name has been taken since.
 func (s *Service) Restore(ctx context.Context, ids []int64) *Result {
-	ctx = context.WithoutCancel(ctx)
 	r := newResult()
-	batch, end := s.begin()
+	batch := s.number()
 	rows, err := s.trashRows()
 	if err != nil {
 		r.fail("", err)
@@ -170,42 +192,55 @@ func (s *Service) Restore(ctx context.Context, ids []int64) *Result {
 			continue
 		}
 		found++
-		root, ok := s.root(t.root)
-		p := client(t.root, t.fromRel)
-		if !ok || !s.online(root, t.rel) {
-			r.fail(p, isOffline)
-			continue
-		}
-		if !s.ready(root, r) {
-			continue
-		}
-		if err := s.restore(root, batch, t, r); err != nil {
-			r.fail(p, err)
+		if err := s.restoreTurn(ctx, batch, t, r); err != nil {
+			r.fail(client(t.root, t.fromRel), err)
 		}
 	}
 	if err == nil && found < len(ids) {
 		r.fail("", notThere)
 	}
-	end()
-	return s.finish(ctx, r)
+	return s.finish(r)
+}
+
+func (s *Service) restoreTurn(ctx context.Context, batch int64, t *trashRow, r *Result) error {
+	defer tick(ctx)
+	root, ok := s.root(t.root)
+	if !ok {
+		return isOffline
+	}
+	if s.isStopping() {
+		return stopping
+	}
+	defer s.lock(volumes.Ref{Root: root, Rel: t.rel})()
+	if !s.online(root, t.rel) {
+		return isOffline
+	}
+	if err := s.ready(root, t.rel); err != nil {
+		return err
+	}
+	return s.restore(root, batch, t, r)
 }
 
 func (s *Service) restore(root config.Root, batch int64, t *trashRow, r *Result) error {
 	// Its folder may be known under a new name since it was read.
-	if err := s.DB.QueryRow(`SELECT from_rel FROM trash WHERE id=?`, t.ID).Scan(&t.fromRel); err != nil {
+	if err := s.DB.QueryRow(`SELECT from_rel FROM trash WHERE id=? AND root=? AND rel=? AND deleted_at=?`, t.ID, t.root, t.rel, t.At).Scan(&t.fromRel); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return notThere
+		}
 		return err
 	}
-	if err := s.present(root, t.rel); err != nil {
+	if _, err := s.present(root, t.rel); err != nil {
 		return err
 	}
 	if err := s.mkParents(root, parentOf(t.fromRel), r); err != nil {
 		return err
 	}
-	dir, err := s.folder(root, parentOf(t.fromRel))
+	d, err := s.open(root, parentOf(t.fromRel))
 	if err != nil {
 		return err
 	}
-	name, err := freeName(dir, path.Base(t.fromRel), t.Dir, nil)
+	name, err := freeName(d, path.Base(t.fromRel), t.Dir, nil)
+	d.Close()
 	if err != nil {
 		return err
 	}
@@ -218,72 +253,6 @@ func (s *Service) restore(root config.Root, batch int64, t *trashRow, r *Result)
 	}
 	r.did(root, o)
 	return nil
-}
-
-// Purge removes things in a Delete folder for good. Each path must name one
-// thing directly in it, and still be the thing that was listed.
-func (s *Service) Purge(items []Doomed) *Result {
-	r := newResult()
-	_, end := s.begin()
-	defer end()
-	for _, d := range items {
-		if err := s.purge(d); err != nil {
-			r.fail(d.Path, err)
-			continue
-		}
-		r.Done = append(r.Done, Change{From: d.Path})
-	}
-	return r
-}
-
-func (s *Service) purge(d Doomed) error {
-	root, rel, err := s.Roots.Split(d.Path)
-	if err != nil {
-		return err
-	}
-	parent := parentOf(rel)
-	if !volumes.InTrash(root, rel) || isTop(root, parent) || !isTop(root, parentOf(parent)) {
-		return Refusal("Only what is in Delete can be removed for good.")
-	}
-	if !s.online(root, rel) {
-		return isOffline
-	}
-	if err := s.recover(root.Name); err != nil {
-		return err
-	}
-	dir, err := s.folder(root, parent)
-	if err != nil {
-		return err
-	}
-	abs := filepath.Join(dir, path.Base(rel))
-	fi, err := os.Lstat(abs)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err == nil {
-		var id, at int64
-		if err := s.DB.QueryRow(`SELECT id, deleted_at FROM trash WHERE root=? AND rel=?`, root.Name, rel).Scan(&id, &at); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if d.Stamp != stamp(id, at, fi) {
-			return Refusal("It has changed since the list was read. Look at it again first.")
-		}
-	}
-	if err == nil && fi.IsDir() && s.holdsKept(abs) {
-		return Refusal("It holds a folder this app itself works from.")
-	}
-	if err := os.RemoveAll(abs); err != nil { // links inside are removed, not followed
-		return err
-	}
-	tx, err := s.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := s.forget(tx, root.Name, rel); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func (s *Service) forget(tx *sql.Tx, root, rel string) error {

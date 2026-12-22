@@ -24,6 +24,47 @@ type place struct {
 	path string // as the client wrote it
 }
 
+func (p place) ref() volumes.Ref { return volumes.Ref{Root: p.root, Rel: p.row.Rel} }
+
+// reserved reports whether rel would be at the top of a drive under a name
+// that is kept for the app's Delete folder.
+func reserved(root config.Root, rel string) bool {
+	return isTop(root, parentOf(rel)) && volumes.TrashName(path.Base(rel))
+}
+
+// again is p as it is once its drive is locked: somebody may have renamed it
+// or put something else there while it waited its turn.
+func (s *Service) again(p place) (place, error) {
+	now, err := s.find(p.path)
+	if err == nil && now.row.ID != p.row.ID {
+		return p, notThere
+	}
+	if err != nil {
+		return p, err
+	}
+	return now, nil
+}
+
+// turn runs f for p with its drive locked, once nothing is left open there.
+func (s *Service) turn(ctx context.Context, p place, r *Result, f func(p place) error) {
+	defer tick(ctx)
+	if s.isStopping() {
+		r.fail(p.path, stopping)
+		return
+	}
+	defer s.lock(p.ref())()
+	p, err := s.again(p)
+	if err == nil {
+		err = s.ready(p.root, p.row.Rel)
+	}
+	if err == nil {
+		err = f(p)
+	}
+	if err != nil {
+		r.fail(p.path, err)
+	}
+}
+
 // find looks a client path up in the index.
 func (s *Service) find(p string) (place, error) {
 	root, rel, err := s.Roots.Split(p)
@@ -65,13 +106,13 @@ func (s *Service) places(paths []string, r *Result) []place {
 	return out
 }
 
-// ready finishes what was cut off on a drive before anything new is done.
-func (s *Service) ready(root config.Root, r *Result) bool {
-	if err := s.recover(root.Name); err != nil {
-		r.fail(root.Name, Refusal("An earlier change on this drive could not be finished yet. Try again."))
-		return false
+// ready finishes what was cut off on the drive of rel before anything new is
+// done there. The caller holds its lock.
+func (s *Service) ready(root config.Root, rel string) error {
+	if s.recover(root, top(root, rel)) != nil {
+		return Refusal("An earlier change on this drive could not be finished yet. Try again.")
 	}
-	return true
+	return nil
 }
 
 // NewName is a file or folder and the name it is to have.
@@ -83,54 +124,64 @@ type NewName struct {
 // Rename gives each its new name. With beside, subtitles and lyrics named like
 // a file are renamed with it.
 func (s *Service) Rename(ctx context.Context, items []NewName, beside bool) *Result {
-	ctx = context.WithoutCancel(ctx) // a closed page doesn't stop it half way
 	r := newResult()
-	batch, end := s.begin()
+	batch := s.number()
 	// What is deepest first, so no path changes before its turn.
 	items = slices.Clone(items)
 	slices.SortStableFunc(items, func(a, b NewName) int { return strings.Count(b.Path, "/") - strings.Count(a.Path, "/") })
+	type job struct {
+		place
+		name string
+	}
+	var jobs []job
 	for _, it := range items {
 		p, err := s.find(it.Path)
 		if err == nil {
 			err = checkName(it.Name, p.row.Name, p.row.IsDir)
 		}
-		to := joinRel(p.row.ParentRel, it.Name)
-		if err == nil && volumes.InTrash(p.root, to) {
+		if err == nil && it.Name != p.row.Name && reserved(p.root, joinRel(p.row.ParentRel, it.Name)) {
 			err = Refusal("“Delete” is where deleted files go. Pick another name.")
 		}
 		if err != nil {
 			r.fail(it.Path, err)
+			tick(ctx)
 			continue
 		}
-		if it.Name == p.row.Name || !s.ready(p.root, r) {
-			continue
+		jobs = append(jobs, job{p, it.Name})
+	}
+	for _, j := range jobs {
+		s.turn(ctx, j.place, r, func(p place) error { return s.rename(p, j.name, batch, beside, r) })
+	}
+	return s.finish(r)
+}
+
+func (s *Service) rename(p place, name string, batch int64, beside bool, r *Result) error {
+	if name == p.row.Name {
+		return nil
+	}
+	var with []index.FileRow
+	if beside {
+		var err error
+		if with, err = s.beside(p.row); err != nil {
+			return err
 		}
-		var with []index.FileRow
-		if beside {
-			if with, err = s.beside(p.row); err != nil {
-				r.fail(it.Path, err)
-				continue
-			}
-		}
-		o := op{batch: batch, kind: kindRename, from: p.row.Rel, to: to, isDir: p.row.IsDir}
+	}
+	o := op{batch: batch, kind: kindRename, from: p.row.Rel, to: joinRel(p.row.ParentRel, name), isDir: p.row.IsDir}
+	if err := s.step(p.root, o); err != nil {
+		return err
+	}
+	r.did(p.root, o)
+	was, _ := splitName(p.row.Name, false)
+	now, _ := splitName(name, false)
+	for _, f := range with {
+		o := op{batch: batch, kind: kindRename, from: f.Rel, to: joinRel(f.ParentRel, now+strings.TrimPrefix(f.Name, was))}
 		if err := s.step(p.root, o); err != nil {
-			r.fail(it.Path, err)
+			r.fail(client(f.Root, f.Rel), err)
 			continue
 		}
 		r.did(p.root, o)
-		was, _ := splitName(p.row.Name, false)
-		now, _ := splitName(it.Name, false)
-		for _, f := range with {
-			o := op{batch: batch, kind: kindRename, from: f.Rel, to: joinRel(f.ParentRel, now+strings.TrimPrefix(f.Name, was))}
-			if err := s.step(p.root, o); err != nil {
-				r.fail(client(f.Root, f.Rel), err)
-				continue
-			}
-			r.did(p.root, o)
-		}
 	}
-	end()
-	return s.finish(ctx, r)
+	return nil
 }
 
 // beside lists the subtitles and lyrics that belong to a video or song by
@@ -187,38 +238,113 @@ func (s *Service) About(p string) (About, error) {
 	return a, err
 }
 
-// trashDir is the Delete folder of the drive that holds rel, made if needed.
-func (s *Service) trashDir(root config.Root, rel string, create bool) (dirRel, abs string, err error) {
+// trashDirs are the names of the app's own Delete folders in the open top
+// folder of a drive, the one to use first.
+func trashDirs(d *dir, entries []fs.DirEntry) (names []string) {
+	for _, want := range []string{volumes.TrashDir, volumes.TrashAlt} {
+		for _, exact := range []bool{true, false} {
+			for _, e := range entries {
+				if strings.EqualFold(e.Name(), want) && (e.Name() == want) == exact && marked(d, e.Name()) {
+					names = append(names, e.Name())
+				}
+			}
+		}
+	}
+	return names
+}
+
+func marked(d *dir, name string) bool {
+	in, err := enter(d.Root, name)
+	if err != nil {
+		return false
+	}
+	defer in.Close()
+	fi, err := in.Lstat(volumes.TrashMark)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// mark makes an empty folder the app's Delete folder.
+func mark(d *dir, name string) error {
+	in, err := enter(d.Root, name)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	f, err := in.OpenFile(volumes.TrashMark, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("Media Explorer keeps deleted files in this folder until they are removed for good.\nWithout this file the folder is treated like any other.\n")
+	return errors.Join(err, f.Close())
+}
+
+// trashDir opens the app's Delete folder of the drive that holds rel. With
+// create it is made if needed. A folder of that name with something in it that
+// the app did not make is the user's own, and left alone.
+func (s *Service) trashDir(root config.Root, rel string, create bool) (dirRel string, d *dir, err error) {
 	topRel := top(root, rel)
-	topAbs, err := s.folder(root, topRel)
+	t, err := s.open(root, topRel)
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
-	entries, err := os.ReadDir(topAbs)
+	defer t.Close()
+	entries, err := entriesOf(t.Root)
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
-	name := ""
-	for _, e := range entries {
-		if e.Name() == volumes.TrashDir || (name == "" && strings.EqualFold(e.Name(), volumes.TrashDir)) {
-			name = e.Name()
+	use := func(name string) (string, *dir, error) {
+		dirRel := joinRel(topRel, name)
+		d, err := s.open(root, dirRel)
+		return dirRel, d, err
+	}
+	if own := trashDirs(t, entries); len(own) > 0 {
+		return use(own[0])
+	}
+	if !create {
+		return "", nil, fs.ErrNotExist
+	}
+	for _, name := range []string{volumes.TrashDir, volumes.TrashAlt} {
+		var there []string
+		for _, e := range entries {
+			if strings.EqualFold(e.Name(), name) {
+				there = append(there, e.Name())
+			}
 		}
-	}
-	if name == "" {
-		if !create {
-			return "", "", fs.ErrNotExist
+		switch len(there) {
+		case 0:
+			if err := t.Mkdir(name, 0o777); err != nil {
+				return "", nil, err
+			}
+			if err := mark(t, name); err != nil {
+				_ = t.Remove(name)
+				return "", nil, err
+			}
+		case 1:
+			name = there[0]
+			at := joinRel(topRel, name)
+			if rel == at || below(rel, at) || !empty(t, name) {
+				continue
+			}
+			if err := mark(t, name); err != nil {
+				return "", nil, err
+			}
+		default:
+			continue
 		}
-		name = volumes.TrashDir
-		if err := os.Mkdir(filepath.Join(topAbs, name), 0o777); err != nil {
-			return "", "", err
-		}
+		s.unwatch(filepath.Join(t.abs, name))
+		return use(name)
 	}
-	dirRel = joinRel(topRel, name)
-	abs, err = s.folder(root, dirRel)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", "", Refusal("“Delete” at the top of this drive is not a plain folder, so nothing can be put there.")
+	return "", nil, Refusal("This drive has folders of your own called “Delete” and “Delete (Media Explorer)”, so there is no place for deleted files. Rename one of them.")
+}
+
+func empty(d *dir, name string) bool {
+	in, err := enter(d.Root, name)
+	if err != nil {
+		return false
 	}
-	return dirRel, abs, err
+	defer in.Close()
+	list, err := entriesOf(in)
+	return err == nil && len(list) == 0
 }
 
 // toTrash moves rel to its drive's Delete folder.
@@ -227,23 +353,24 @@ func (s *Service) toTrash(root config.Root, batch int64, rel string, r *Result) 
 		return isOffline
 	}
 	// Looked at before the Delete folder is made, so nothing is left behind.
-	dir, err := s.folder(root, parentOf(rel))
+	isDir, err := s.present(root, rel)
 	if err != nil {
 		return err
 	}
-	fi, err := os.Lstat(filepath.Join(dir, path.Base(rel)))
+	return s.intoTrash(root, op{batch: batch, kind: kindDelete, from: rel, isDir: isDir}, r)
+}
+
+func (s *Service) intoTrash(root config.Root, o op, r *Result) error {
+	dirRel, d, err := s.trashDir(root, o.from, true)
 	if err != nil {
 		return err
 	}
-	dirRel, abs, err := s.trashDir(root, rel, true)
+	name, err := freeName(d, path.Base(o.from), o.isDir, nil)
+	d.Close()
 	if err != nil {
 		return err
 	}
-	name, err := freeName(abs, path.Base(rel), fi.IsDir(), nil)
-	if err != nil {
-		return err
-	}
-	o := op{batch: batch, kind: kindDelete, from: rel, to: joinRel(dirRel, name), isDir: fi.IsDir()}
+	o.to = joinRel(dirRel, name)
 	if err := s.step(root, o); err != nil {
 		return err
 	}
@@ -253,26 +380,52 @@ func (s *Service) toTrash(root config.Root, batch int64, rel string, r *Result) 
 
 // Delete moves each to the Delete folder at the top of its own drive.
 func (s *Service) Delete(ctx context.Context, paths []string) *Result {
-	ctx = context.WithoutCancel(ctx)
+	return s.DeleteIf(ctx, paths, nil, nil)
+}
+
+// DeleteIf deletes each of paths for which check finds nothing against it.
+// check is called right before, with the drives of the path and of what beside
+// names locked, so nothing this app does can change the answer.
+func (s *Service) DeleteIf(ctx context.Context, paths []string, beside func(p string) []volumes.Ref, check func(p string, r *Result) error) *Result {
 	r := newResult()
-	batch, end := s.begin()
+	batch := s.number()
 	for _, p := range s.places(paths, r) {
-		if !s.ready(p.root, r) {
+		if check == nil {
+			s.turn(ctx, p, r, func(p place) error { return s.toTrash(p.root, batch, p.row.Rel, r) })
 			continue
 		}
-		if err := s.toTrash(p.root, batch, p.row.Rel, r); err != nil {
-			r.fail(p.path, err)
-		}
+		func() {
+			defer tick(ctx)
+			if s.isStopping() {
+				r.fail(p.path, stopping)
+				return
+			}
+			defer s.lock(append(beside(p.path), p.ref())...)()
+			p, err := s.again(p)
+			if err == nil {
+				err = s.ready(p.root, p.row.Rel)
+			}
+			if err == nil {
+				err = check(p.path, r)
+			}
+			if err == nil {
+				err = s.toTrash(p.root, batch, p.row.Rel, r)
+			}
+			if err != nil && !errors.Is(err, ErrAsk) {
+				r.fail(p.path, err)
+			}
+		}()
 	}
-	end()
-	return s.finish(ctx, r)
+	return s.finish(r)
 }
+
+// ErrAsk is what check answers when it has put a question in the result.
+var ErrAsk = errors.New("the user has to be asked")
 
 // Undo takes back everything one press of a button did, last step first.
 func (s *Service) Undo(ctx context.Context, batch int64) *Result {
-	ctx = context.WithoutCancel(ctx)
 	r := newResult()
-	next, end := s.begin()
+	next := s.number()
 	list, err := s.ops(`batch=? AND state='done' AND kind<>? ORDER BY id DESC`, batch, kindUndo)
 	if err != nil {
 		r.fail("", err)
@@ -281,76 +434,61 @@ func (s *Service) Undo(ctx context.Context, batch int64) *Result {
 		r.fail("", Refusal("That can no longer be undone."))
 	}
 	for i := range list {
-		// Undoing the later steps may have moved this one's paths.
-		now, err := s.ops(`id=? AND state='done'`, list[i].id)
-		if err != nil || len(now) == 0 {
-			continue
-		}
-		o := now[0]
-		root, ok := s.root(o.root)
-		p := client(o.root, o.to)
-		switch {
-		case !ok:
-			r.fail(p, notThere)
-			continue
-		case !s.online(root, o.to):
-			r.fail(p, isOffline)
-			continue
-		case volumes.InTrash(root, o.to) && o.kind != kindDelete:
-			r.fail(p, Refusal("It is in Delete now. Put it back first."))
-			continue
-		case volumes.InTrash(root, o.from) && o.kind != kindRestore:
-			// The folder it came from has been deleted since: back "there"
-			// would be inside Delete, where nobody would find it.
-			r.fail(p, Refusal("The folder it was in is in Delete. Put that one back first."))
-			continue
-		}
-		if !s.ready(root, r) {
-			continue
-		}
-		back := op{batch: next, kind: kindUndo, undoes: o.id, isDir: o.isDir}
-		if o.kind == kindRestore { // back to Delete, under any free name
-			err = s.undoRestore(root, o, back, r)
-		} else if err = s.present(root, o.to); err != nil {
-			// Gone, or its drive is: no folders are made for it.
-		} else if err = s.mkParents(root, parentOf(o.from), r); err == nil {
-			back.from, back.to = o.to, o.from
-			if err = s.step(root, back); err == nil {
-				r.did(root, back)
-			}
-		}
-		if err != nil {
-			r.fail(p, err)
-		}
+		s.undo(ctx, list[i], next, r)
 	}
-	end()
+	s.finish(r)
 	r.Batch = 0
-	return s.finish(ctx, r)
+	return r
 }
 
-// present checks that rel is on the disk.
-func (s *Service) present(root config.Root, rel string) error {
-	dir, err := s.folder(root, parentOf(rel))
-	if err != nil {
-		return err
+func (s *Service) undo(ctx context.Context, o op, next int64, r *Result) {
+	defer tick(ctx)
+	root, ok := s.root(o.root)
+	if !ok {
+		r.fail(client(o.root, o.to), notThere)
+		return
 	}
-	_, err = os.Lstat(filepath.Join(dir, path.Base(rel)))
-	return err
+	if s.isStopping() {
+		r.fail(client(o.root, o.to), stopping)
+		return
+	}
+	defer s.lock(volumes.Ref{Root: root, Rel: o.to})()
+	// Undoing the later steps may have moved this one's paths.
+	now, err := s.ops(`id=? AND state='done'`, o.id)
+	if err != nil || len(now) == 0 {
+		return
+	}
+	o = now[0]
+	if err := s.undoOne(root, o, next, r); err != nil {
+		r.fail(client(o.root, o.to), err)
+	}
 }
 
-func (s *Service) undoRestore(root config.Root, o, back op, r *Result) error {
-	if err := s.present(root, o.to); err != nil {
+func (s *Service) undoOne(root config.Root, o op, next int64, r *Result) error {
+	switch {
+	case !s.online(root, o.to):
+		return isOffline
+	case volumes.InTrash(root, o.to) && o.kind != kindDelete:
+		return Refusal("It is in Delete now. Put it back first.")
+	case volumes.InTrash(root, o.from) && o.kind != kindRestore:
+		// The folder it came from has been deleted since: back "there" would
+		// be inside Delete, where nobody would find it.
+		return Refusal("The folder it was in is in Delete. Put that one back first.")
+	}
+	if err := s.ready(root, o.to); err != nil {
 		return err
 	}
-	dirRel, abs, err := s.trashDir(root, o.to, true)
-	if err != nil {
+	// Gone, or its drive is: no folders are made for it.
+	if _, err := s.present(root, o.to); err != nil {
 		return err
 	}
-	name, err := freeName(abs, path.Base(o.to), o.isDir, nil)
-	if err != nil {
+	back := op{batch: next, kind: kindUndo, undoes: o.id, isDir: o.isDir, from: o.to, to: o.from}
+	if o.kind == kindRestore { // back to Delete, under any free name
+		return s.intoTrash(root, back, r)
+	}
+	if err := s.mkParents(root, parentOf(o.from), r); err != nil {
 		return err
 	}
-	back.from, back.to = o.to, joinRel(dirRel, name)
 	if err := s.step(root, back); err != nil {
 		return err
 	}
@@ -358,12 +496,29 @@ func (s *Service) undoRestore(root config.Root, o, back op, r *Result) error {
 	return nil
 }
 
+// present checks that rel is on the disk.
+func (s *Service) present(root config.Root, rel string) (isDir bool, err error) {
+	d, err := s.open(root, parentOf(rel))
+	if err != nil {
+		return false, err
+	}
+	defer d.Close()
+	fi, err := d.Lstat(path.Base(rel))
+	if err != nil {
+		return false, err
+	}
+	return fi.IsDir(), nil
+}
+
 // mkParents makes the folders above something put back that have gone since.
 func (s *Service) mkParents(root config.Root, rel string, r *Result) error {
 	if isTop(root, rel) {
 		return nil
 	}
-	_, err := s.folder(root, rel)
+	d, err := s.open(root, rel)
+	if err == nil {
+		return d.Close()
+	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -373,11 +528,11 @@ func (s *Service) mkParents(root config.Root, rel string, r *Result) error {
 	if err := s.mkParents(root, parentOf(rel), r); err != nil {
 		return err
 	}
-	dir, err := s.folder(root, parentOf(rel))
-	if err != nil {
+	if d, err = s.open(root, parentOf(rel)); err != nil {
 		return err
 	}
-	if err := os.Mkdir(filepath.Join(dir, path.Base(rel)), 0o777); err != nil {
+	defer d.Close()
+	if err := d.Mkdir(path.Base(rel), 0o777); err != nil {
 		return err
 	}
 	r.touch(root.Name, parentOf(rel))

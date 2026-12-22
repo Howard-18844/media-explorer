@@ -14,6 +14,7 @@ CREATE INDEX file_ops_started ON file_ops(root) WHERE state='started';
 CREATE TABLE trash(
   id INTEGER PRIMARY KEY, root TEXT NOT NULL, rel TEXT NOT NULL, from_rel TEXT NOT NULL,
   is_dir INTEGER NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, deleted_at INTEGER NOT NULL,
+  purging INTEGER NOT NULL DEFAULT 0, -- being removed for good, perhaps only in part
   UNIQUE(root, rel));
 -- What the index knew about them (sub: the path below the deleted item, ""
 -- itself), so what is put back keeps its length and the day it was added.

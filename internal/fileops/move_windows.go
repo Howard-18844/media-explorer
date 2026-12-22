@@ -2,20 +2,22 @@ package fileops
 
 import (
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows"
 )
 
-// moveFile renames from to to and never replaces anything, nor copies to
-// another drive.
-func moveFile(from, to string) error {
-	a, err := windows.UTF16PtrFromString(long(from))
+// moveIn renames x in from to y in to and never replaces anything, nor copies
+// to another drive. Only the call that takes paths can promise that here; the
+// folders are open meanwhile.
+func moveIn(from *dir, x string, to *dir, y string) error {
+	a, err := windows.UTF16PtrFromString(long(filepath.Join(from.abs, x)))
 	if err != nil {
 		return err
 	}
-	b, err := windows.UTF16PtrFromString(long(to))
+	b, err := windows.UTF16PtrFromString(long(filepath.Join(to.abs, y)))
 	if err != nil {
 		return err
 	}
@@ -34,7 +36,15 @@ func long(p string) string {
 	return `\\?\` + filepath.Clean(p)
 }
 
-func syncDir(string) error { return nil }
+func respellIn(d *dir, a, b string) error { return moveIn(d, a, d, b) }
+
+func syncDir(*dir) error { return nil }
+
+// What is mounted in a folder shows as a kind of link here, which is never
+// gone into, so there is nothing to look for.
+func device(fs.FileInfo) uint64       { return 0 }
+func links(fs.FileInfo) uint64        { return 1 }
+func holdsMount(string) (bool, error) { return false, nil }
 
 func inUse(err error) bool {
 	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)

@@ -1,0 +1,132 @@
+package volumes
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/davidho/media-explorer/internal/config"
+)
+
+// Deleted files go to a folder at the top of their own drive: TrashDir, or
+// TrashAlt where the user has a TrashDir of their own. The app's own one holds
+// the file TrashMark; without it the folder is the user's, and media like any
+// other.
+const (
+	TrashDir  = "Delete"
+	TrashAlt  = "Delete (Media Explorer)"
+	TrashMark = ".media-explorer-delete"
+)
+
+// TrashName reports whether a folder of that name could be the app's. Any
+// spelling of its case counts: on many drives they are the same folder.
+func TrashName(name string) bool {
+	return strings.EqualFold(name, TrashDir) || strings.EqualFold(name, TrashAlt)
+}
+
+// IsTrash reports whether dir is a Delete folder of the app.
+func IsTrash(dir string) bool {
+	if !TrashName(filepath.Base(dir)) {
+		return false
+	}
+	fi, err := os.Lstat(filepath.Join(dir, TrashMark))
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// InTrash reports whether rel is a Delete folder of the app or something in
+// one, be it the one of this root's drive or of another root inside this one.
+// It is never indexed, so listings, search and libraries don't know it. The
+// disk is asked only for paths with such a name in them.
+func InTrash(root config.Root, rel string) bool {
+	for start := 0; start < len(rel); {
+		end := len(rel)
+		if i := strings.IndexByte(rel[start:], '/'); i >= 0 {
+			end = start + i
+		}
+		if TrashName(rel[start:end]) && IsTrash(filepath.Join(root.Path, filepath.FromSlash(rel[:end]))) {
+			return true
+		}
+		start = end + 1
+	}
+	return false
+}
+
+// Ref is a place on a drive.
+type Ref struct {
+	Root config.Root
+	Rel  string
+}
+
+// Locks holds one lock for each drive, so that a drive that hangs keeps
+// nobody waiting who works on another.
+type Locks struct {
+	mu sync.Mutex
+	m  map[string]*sync.Mutex
+}
+
+// Lock takes the locks of the drives that hold refs, and returns what lets go
+// of them (at most once). roots are all roots: one inside another shares its
+// lock.
+func (l *Locks) Lock(roots []config.Root, refs ...Ref) (unlock func()) {
+	var keys []string
+	for _, r := range refs {
+		keys = append(keys, driveKey(roots, r))
+	}
+	slices.Sort(keys) // everybody in the same order
+	keys = slices.Compact(keys)
+	list := make([]*sync.Mutex, len(keys))
+	l.mu.Lock()
+	if l.m == nil {
+		l.m = map[string]*sync.Mutex{}
+	}
+	for i, k := range keys {
+		if l.m[k] == nil {
+			l.m[k] = &sync.Mutex{}
+		}
+		list[i] = l.m[k]
+	}
+	l.mu.Unlock()
+	for _, m := range list {
+		m.Lock()
+	}
+	return sync.OnceFunc(func() {
+		for _, m := range list {
+			m.Unlock()
+		}
+	})
+}
+
+// driveKey is the top of the drive that holds r, or of the outermost root
+// around it.
+func driveKey(roots []config.Root, r Ref) string {
+	norm := func(p string) string {
+		p = filepath.Clean(p)
+		if runtime.GOOS == "windows" {
+			p = strings.ToLower(p)
+		}
+		return p
+	}
+	key := norm(volPath(r.Root, VolumeOf(r.Root, r.Rel)))
+	for again := true; again; {
+		again = false
+		for _, o := range roots {
+			base := norm(o.Path)
+			rest, ok := strings.CutPrefix(key, strings.TrimSuffix(base, string(filepath.Separator))+string(filepath.Separator))
+			if !ok {
+				continue
+			}
+			up := base
+			if o.Removable {
+				first, _, _ := strings.Cut(rest, string(filepath.Separator))
+				up = filepath.Join(base, first)
+			}
+			if up != key {
+				key, again = up, true
+			}
+		}
+	}
+	return key
+}

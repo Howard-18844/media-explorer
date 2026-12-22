@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"reflect"
-	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +14,7 @@ import (
 	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/fileops"
 	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 type changed struct {
@@ -37,13 +38,14 @@ func filesEnv(t *testing.T, files ...string) (*env, *client) {
 		}
 	}
 	d := e.deps
-	scan := &index.Scanner{Store: d.Store, Roots: d.Roots, Bus: d.Bus, Moving: &sync.Mutex{}}
+	scan := &index.Scanner{Store: d.Store, Roots: d.Roots, Bus: d.Bus, Moving: &volumes.Locks{}}
 	d.Files = &fileops.Service{DB: e.db, Roots: d.Roots, Scan: scan, Bus: d.Bus, Online: d.Vols.Online}
 	d.Dupes = &dupes.Service{DB: e.db, Roots: d.Roots, Q: d.Q, Online: d.Vols.Online, Files: d.Files}
 	d.Q.Handle(dupes.Kind, d.Dupes.Handle)
 	if err := scan.ScanDir(t.Context(), d.Roots.List()[0], "", true); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(d.Files.Stop)
 	srv := httptest.NewServer(New(d))
 	t.Cleanup(srv.Close)
 	e.srv = srv
@@ -102,7 +104,12 @@ func TestFiles_RenameDeleteUndo(t *testing.T) {
 		t.Fatal(code) // not said that it is for good
 	}
 	c.getJSON("/api/files/deleted", &bin)
-	if r := c.change("/api/files/purge", m{"items": []m{{"path": "media/Delete/1.mp3", "stamp": bin.Items[0].Stamp}}, "forGood": true}); len(r.Done) != 1 {
+	var plan struct{ Items []fileops.Purging }
+	c.sendJSON("POST", "/api/files/purge/plan", m{"items": []m{{"path": "media/Delete/1.mp3", "stamp": bin.Items[0].Stamp}}}, &plan)
+	if len(plan.Items) != 1 || plan.Items[0].Files != 1 || plan.Items[0].Bytes != 4 {
+		t.Fatalf("%+v", plan)
+	}
+	if r := c.change("/api/files/purge", m{"items": []m{{"path": "media/Delete/1.mp3", "stamp": plan.Items[0].Stamp}}, "forGood": true}); len(r.Done) != 1 {
 		t.Fatalf("%+v", r)
 	}
 	if _, err := os.Stat(filepath.Join(e.media, "Delete", "1.mp3")); err == nil {
@@ -135,6 +142,34 @@ func TestFiles_UpAndNames(t *testing.T) {
 	}
 }
 
+// Work that takes long is answered at once and asked about later.
+func TestFiles_Task(t *testing.T) {
+	old := taskPatience
+	taskPatience = 0
+	defer func() { taskPatience = old }()
+	_, c := filesEnv(t, "a/1.mp3", "a/2.mp3")
+	var r struct {
+		Task         int64
+		Count, Total int
+		Result       *changed
+	}
+	if code := c.sendJSON("POST", "/api/files/delete", m{"paths": []string{"media/a/1.mp3", "media/a/2.mp3"}}, &r); code != 202 || r.Task == 0 || r.Total != 2 {
+		t.Skipf("done at once: %d %+v", code, r)
+	}
+	id := strconv.FormatInt(r.Task, 10)
+	for i := 0; r.Result == nil; i++ {
+		if code := c.getJSON("/api/files/task?id="+id, &r); code != 200 || i > 20 {
+			t.Fatalf("%d %+v", code, r)
+		}
+	}
+	if len(r.Result.Done) != 2 || r.Result.Batch == 0 || r.Count != 2 {
+		t.Fatalf("%+v", r)
+	}
+	if code := c.getJSON("/api/files/task?id=1", nil); code != 404 {
+		t.Fatal(code)
+	}
+}
+
 func TestFiles_Refusals(t *testing.T) {
 	e, c := filesEnv(t, "a/1.mp3")
 	u := e.user("guest")
@@ -142,14 +177,14 @@ func TestFiles_Refusals(t *testing.T) {
 		"/api/files/rename": {"items": []m{{"path": "media/a", "name": "b"}}}, "/api/files/names": {"paths": []string{"media/a"}, "template": "{rj}"},
 		"/api/files/up": {"paths": []string{"media/a"}}, "/api/files/up/plan": {"paths": []string{"media/a"}},
 		"/api/files/delete": {"paths": []string{"media/a"}}, "/api/files/undo": {"batch": 1}, "/api/files/restore": {"ids": []int{1}},
-		"/api/files/purge": {"items": []m{{"path": "media/a"}}, "forGood": true}, "/api/dupes/start": {}, "/api/dupes/stop": {}, "/api/dupes/delete": {"paths": []string{"media/a"}},
+		"/api/files/purge": {"items": []m{{"path": "media/a"}}, "forGood": true}, "/api/files/purge/plan": {"items": []m{{"path": "media/a"}}}, "/api/dupes/start": {}, "/api/dupes/stop": {}, "/api/dupes/delete": {"paths": []string{"media/a"}},
 	}
 	for p, b := range posts {
 		if code := u.sendJSON("POST", p, b, nil); code != 403 {
 			t.Errorf("%s as a guest: %d", p, code)
 		}
 	}
-	for _, p := range []string{"/api/files/about?path=media/a", "/api/files/changes", "/api/files/deleted", "/api/dupes", "/api/dupes/groups"} {
+	for _, p := range []string{"/api/files/about?path=media/a", "/api/files/task?id=1", "/api/files/changes", "/api/files/deleted", "/api/dupes", "/api/dupes/groups"} {
 		if code := u.getJSON(p, nil); code != 403 {
 			t.Errorf("%s as a guest: %d", p, code)
 		}

@@ -333,10 +333,8 @@ func (w *Watcher) addTree(dir string) {
 		if p != dir && w.hiddenSkipped(d.Name()) {
 			return filepath.SkipDir
 		}
-		if strings.EqualFold(d.Name(), volumes.TrashDir) {
-			if root, rel, ok := w.locate(p); ok && volumes.InTrash(root, rel) {
-				return filepath.SkipDir
-			}
+		if volumes.IsTrash(p) {
+			return filepath.SkipDir
 		}
 		addOne(p)
 		return nil

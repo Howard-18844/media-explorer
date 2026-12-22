@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/media"
-	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 // pathCol is a column that holds paths: below the root in column root, or,
@@ -180,10 +179,7 @@ func exec(tx *sql.Tx, list ...stmt) error {
 
 // apply brings the database in step with o, which the disk has already seen.
 func (s *Service) apply(tx *sql.Tx, o op) error {
-	root, ok := s.root(o.root)
-	if !ok {
-		return fmt.Errorf("unknown root %q", o.root)
-	}
+	in, out := o.in, o.out
 	// Details of a work point to it by path; they are checked at the end.
 	if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
 		return err
@@ -195,7 +191,6 @@ func (s *Service) apply(tx *sql.Tx, o op) error {
 		append([]any{o.id}, treeArgs(o.root, o.to)...)}); err != nil {
 		return err
 	}
-	in, out := volumes.InTrash(root, o.to), volumes.InTrash(root, o.from)
 	if in {
 		// The name is new in there: whatever is stored about it is of
 		// something removed by hand.

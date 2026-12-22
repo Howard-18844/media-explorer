@@ -3,13 +3,17 @@ package dupes
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/davidho/media-explorer/internal/fileops"
 	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 // Member is one copy.
@@ -193,11 +197,12 @@ const (
 )
 
 // Delete moves copies to their drive's Delete folder. Each goes only if
-// another copy that is not being deleted is on a connected drive right now,
-// unchanged since it was compared, and really another file.
-func (s *Service) Delete(ctx context.Context, paths []string, works bool) (*fileops.Result, error) {
-	s.del.Lock()
-	defer s.del.Unlock()
+// another copy that is not being deleted is there right then: on a connected
+// drive, not in a Delete folder, unchanged since it was compared, and really
+// another file. Works are not compared byte for byte, so one goes only if a
+// copy that stays has as many media files and bytes, or the user has accepted
+// just that difference.
+func (s *Service) Delete(ctx context.Context, paths []string, works bool, accepted []fileops.Smaller) (*fileops.Result, error) {
 	var list []Group
 	var err error
 	if works {
@@ -208,62 +213,77 @@ func (s *Service) Delete(ctx context.Context, paths []string, works bool) (*file
 	if err != nil {
 		return nil, err
 	}
-	going := map[string]bool{}
-	for _, p := range paths {
-		going[p] = true
-	}
 	goes := func(m Member) bool {
-		p := m.Row.Root + "/" + m.Row.Rel
-		for q := range going {
-			if p == q || strings.HasPrefix(p, q+"/") {
-				return true
+		p := m.path()
+		return slices.ContainsFunc(paths, func(q string) bool { return p == q || strings.HasPrefix(p, q+"/") })
+	}
+	// others are the copies of p that stay.
+	others := func(p string) (mine *Member, stay []Member) {
+		for _, g := range list {
+			if i := slices.IndexFunc(g.Members, func(m Member) bool { return m.path() == p }); i >= 0 {
+				return &g.Members[i], slices.DeleteFunc(slices.Clone(g.Members), goes)
 			}
 		}
-		return false
+		return nil, nil
 	}
-	var ok []string
-	failed := []fileops.Failure{}
-	for _, p := range slices.Compact(slices.Sorted(slices.Values(paths))) {
-		why := error(noCopy)
-		for _, g := range list {
-			i := slices.IndexFunc(g.Members, func(m Member) bool { return m.Row.Root+"/"+m.Row.Rel == p })
-			if i < 0 {
+	beside := func(p string) []volumes.Ref {
+		var refs []volumes.Ref
+		_, stay := others(p)
+		for _, m := range stay {
+			for _, r := range s.Roots.List() {
+				if r.Name == m.Row.Root {
+					refs = append(refs, volumes.Ref{Root: r, Rel: m.Row.Rel})
+				}
+			}
+		}
+		return refs
+	}
+	return s.Files.DeleteIf(ctx, paths, beside, func(p string, r *fileops.Result) error {
+		m, stay := others(p)
+		if m == nil {
+			return noCopy
+		}
+		mine, err := s.look(*m, works)
+		if err != nil {
+			return noCopy
+		}
+		var best *fileops.Smaller
+		for _, o := range stay {
+			other, err := s.look(o, works)
+			if err != nil || os.SameFile(mine.fi, other.fi) || mine.quick != other.quick {
 				continue
 			}
-			mine, err := s.look(g.Members[i], works)
-			if err != nil {
-				break
+			if !works || (other.files >= mine.files && other.bytes >= mine.bytes) {
+				return nil
 			}
-			why = noOther
-			for _, m := range g.Members {
-				if goes(m) {
-					continue
-				}
-				if other, err := s.look(m, works); err == nil && !os.SameFile(mine.fi, other.fi) && mine.quick == other.quick {
-					why = nil
-					break
-				}
+			ask := fileops.Smaller{Path: p, Name: m.Row.Name, Files: mine.files, Bytes: mine.bytes, Keep: o.path(), KeepFiles: other.files, KeepBytes: other.bytes}
+			if slices.Contains(accepted, ask) {
+				return nil
 			}
-			break
+			if best == nil || ask.KeepFiles > best.KeepFiles || (ask.KeepFiles == best.KeepFiles && ask.KeepBytes > best.KeepBytes) {
+				best = &ask
+			}
 		}
-		if why != nil {
-			failed = append(failed, fileops.Failure{Path: p, Name: p[strings.LastIndexByte(p, '/')+1:], Error: why.Error()})
-			continue
+		if best == nil {
+			return noOther
 		}
-		ok = append(ok, p)
-	}
-	r := s.Files.Delete(ctx, ok)
-	r.Failed = append(r.Failed, failed...)
-	return r, nil
+		r.Ask = append(r.Ask, *best)
+		return fileops.ErrAsk
+	}), nil
 }
+
+func (m Member) path() string { return m.Row.Root + "/" + m.Row.Rel }
 
 type seen struct {
 	fi    os.FileInfo
 	quick string
+	files int // media of a work
+	bytes int64
 }
 
-// look checks a copy on the disk: there, and unless it is a work's folder,
-// the very bytes at its start, middle and end that were compared.
+// look checks a copy on the disk: there, and unless it is a work, the very
+// bytes at its start, middle and end that were compared. Of a work it counts
+// the media.
 func (s *Service) look(m Member, works bool) (seen, error) {
 	for _, r := range s.Roots.List() {
 		if r.Name != m.Row.Root {
@@ -272,19 +292,40 @@ func (s *Service) look(m Member, works bool) (seen, error) {
 		if !s.online(r, m.Row.Rel) {
 			break
 		}
+		if volumes.InTrash(r, m.Row.Rel) {
+			return seen{}, errChanged
+		}
 		if works {
 			abs, err := s.Roots.Abs(r, m.Row.Rel)
 			if err != nil {
 				return seen{}, err
 			}
-			fi, err := os.Lstat(abs)
-			if err == nil && fi.IsDir() {
-				var in []os.DirEntry
-				if in, err = os.ReadDir(abs); err == nil && len(in) == 0 {
-					err = errChanged
-				}
+			out := seen{}
+			if out.fi, err = os.Lstat(abs); err != nil {
+				return out, err
 			}
-			return seen{fi: fi}, err
+			err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err // not all of it can be read: no copy to rely on
+				}
+				if d.IsDir() && volumes.IsTrash(p) {
+					return filepath.SkipDir
+				}
+				if k := media.KindOf(d.Name()); !d.Type().IsRegular() || (k != media.KindVideo && k != media.KindAudio) {
+					return nil
+				}
+				fi, err := d.Info()
+				if err != nil {
+					return err
+				}
+				out.files++
+				out.bytes += fi.Size()
+				return nil
+			})
+			if err == nil && out.files == 0 {
+				err = errChanged // nothing in it to play
+			}
+			return out, err
 		}
 		h, fi, err := s.open(todo{root: r, rel: m.Row.Rel, size: m.Row.Size, mt: m.Row.MTime})
 		if err != nil {
@@ -292,7 +333,7 @@ func (s *Service) look(m Member, works bool) (seen, error) {
 		}
 		defer h.Close()
 		q, err := quickSum(h, m.Row.Size)
-		return seen{fi, q}, err
+		return seen{fi: fi, quick: q}, err
 	}
 	return seen{}, errors.New("its drive is not connected")
 }

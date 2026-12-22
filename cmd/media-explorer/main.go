@@ -117,7 +117,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		slog.Error("initial volume check failed", "err", err)
 	}
 
-	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor, Moving: &sync.Mutex{}}
+	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor, Moving: &volumes.Locks{}}
 	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	watcher.Idle = gate
 	files.Scan, files.Watch = scanner, watcher
@@ -136,7 +136,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			files.Recover()
+			files.RecoverDrive(root, v.Name)
 			watcher.WatchTree(filepath.Join(root.Path, v.Rel))
 			if err := watcher.Rescan(ctx, root, v.Rel); err != nil && ctx.Err() == nil {
 				slog.Error("rescan of returned volume failed", "root", v.Root, "volume", v.Name, "err", err)
@@ -219,7 +219,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	// Stop background work and wait for it before the db closes (deferred).
 	cancel()
 	drained := make(chan struct{})
-	go func() { wg.Wait(); close(drained) }()
+	go func() { files.Stop(); wg.Wait(); close(drained) }()
 	select {
 	case <-drained:
 	case <-shutCtx.Done():

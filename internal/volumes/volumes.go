@@ -435,21 +435,3 @@ func (m *Monitor) MarkOffline(root, name, reason string) {
 	}
 	m.bus.Publish(events.Event{Type: "volume", Data: v})
 }
-
-// TrashDir is the folder at the top of each drive that deleted files go to.
-// Any spelling of its case counts: on many drives they are the same folder.
-const TrashDir = "Delete"
-
-// InTrash reports whether rel is a drive's Delete folder or something in it.
-// It is never indexed, so listings, search and libraries don't know it.
-func InTrash(root config.Root, rel string) bool {
-	if root.Removable {
-		_, rest, ok := strings.Cut(rel, "/")
-		if !ok {
-			return false
-		}
-		rel = rest
-	}
-	first, _, _ := strings.Cut(rel, "/")
-	return strings.EqualFold(first, TrashDir)
-}

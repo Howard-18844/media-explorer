@@ -48,7 +48,7 @@ func newEnv(t *testing.T, roots ...config.Root) *env {
 	e := &env{t: t, dir: dir, db: d, off: map[string]bool{}, scan: &index.Scanner{Store: index.Store{DB: d}, Roots: ps}}
 	online := func(root, vol string) bool { return !e.off[root] }
 	c, stop := context.WithCancel(ctx)
-	t.Cleanup(func() { stop(); time.Sleep(30 * time.Millisecond) })
+	t.Cleanup(func() { stop(); e.s.Files.Stop(); time.Sleep(30 * time.Millisecond) })
 	q := jobs.New(d, 1)
 	e.s = &Service{DB: d, Roots: ps, Online: online, Q: q, Files: &fileops.Service{DB: d, Roots: ps, Scan: e.scan, Online: online}}
 	q.Handle(Kind, e.s.Handle)
@@ -154,7 +154,7 @@ func TestDelete_OneAlwaysStays(t *testing.T) {
 	e.search()
 	del := func(paths ...string) *fileops.Result {
 		t.Helper()
-		r, err := e.s.Delete(ctx, paths, false)
+		r, err := e.s.Delete(ctx, paths, false, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +197,7 @@ func TestSameFileTwice(t *testing.T) {
 	e.want(e.groups(), [][]string{})
 	// Even if the disk could not tell when they were read.
 	e.db.Exec(`UPDATE file_hashes SET disk_id=''`)
-	r, err := e.s.Delete(ctx, []string{"A/in/1.mkv"}, false)
+	r, err := e.s.Delete(ctx, []string{"A/in/1.mkv"}, false, nil)
 	if err != nil || len(r.Done) != 0 || !e.there("a/in/1.mkv") {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -277,10 +277,98 @@ func TestWorks(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Key != "RJ1" || len(list[0].Members) != 2 || list[0].Wasted != 2 {
 		t.Fatalf("%+v %v", list, err)
 	}
-	r, _ := e.s.Delete(ctx, []string{"A/RJ1", "B/copy"}, true)
+	r, _ := e.s.Delete(ctx, []string{"A/RJ1", "B/copy"}, true, nil)
 	e.want(len(r.Failed), 2)
-	r, _ = e.s.Delete(ctx, []string{"A/RJ1"}, true)
+	r, _ = e.s.Delete(ctx, []string{"A/RJ1"}, true, nil)
 	if len(r.Done) != 1 || !e.there("a/Delete/RJ1/1.mp3") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// A copy in the Delete folder of a root inside another one is no copy that
+// stays, and a folder of the user's own that is called Delete is.
+func TestDelete_NestedRoots(t *testing.T) {
+	e := newEnv(t, config.Root{Name: "A", Path: "a"}, config.Root{Name: "In", Path: "a/in"})
+	e.write("a/1.mkv", big)
+	e.write("a/in/2.mkv", big)
+	e.search()
+	r := e.s.Files.Delete(ctx, []string{"In/2.mkv"})
+	if len(r.Done) != 1 || !e.there("a/in/Delete/2.mkv") {
+		t.Fatalf("%+v", r)
+	}
+	// As if it had been found and compared through the outer root before.
+	fi, _ := os.Stat(filepath.Join(e.dir, "a/in/Delete/2.mkv"))
+	e.db.Exec(`INSERT INTO files(root, rel, parent_rel, name, is_dir, kind, size, mtime, added_at) VALUES('A','in/Delete','in','Delete',1,'dir',0,1,1)`)
+	e.db.Exec(`INSERT INTO files(root, rel, parent_rel, name, is_dir, kind, size, mtime, added_at) VALUES('A','in/Delete/2.mkv','in/Delete','2.mkv',0,'video',?,?,1)`, fi.Size(), fi.ModTime().UnixMilli())
+	e.db.Exec(`INSERT OR REPLACE INTO file_hashes(root, rel, size, mtime, quick, full) SELECT 'A','in/Delete/2.mkv',size,mtime,quick,full FROM file_hashes WHERE rel='1.mkv'`)
+	e.db.Exec(`UPDATE file_hashes SET mtime=? WHERE rel='in/Delete/2.mkv'`, fi.ModTime().UnixMilli())
+	e.want(len(e.groups()), 1)
+	r, _ = e.s.Delete(ctx, []string{"A/1.mkv"}, false, nil)
+	if len(r.Failed) != 1 || !e.there("a/1.mkv") {
+		t.Fatalf("%+v", r)
+	}
+	e.search()
+	e.want(e.groups(), [][]string{}) // and a scan leaves it out
+
+	e = newEnv(t)
+	e.write("a/1.mkv", big)
+	e.write("b/delete/mine.mkv", big)
+	e.search()
+	e.want(e.groups(), [][]string{{"A/1.mkv", "B/delete/mine.mkv"}})
+	r, _ = e.s.Delete(ctx, []string{"A/1.mkv"}, false, nil)
+	e.want(len(r.Done), 1)
+}
+
+// The copy that stays is looked at again before each single one goes.
+func TestDelete_StayingCopyGoesMeanwhile(t *testing.T) {
+	e := newEnv(t)
+	e.write("a/1.mkv", big)
+	e.write("a/2.mkv", big)
+	e.write("b/3.mkv", big)
+	e.search()
+	n := 0
+	e.s.Files.Online = func(root, vol string) bool {
+		if root == "A" && e.there("a/Delete/1.mkv") && n == 0 { // right after the first went
+			n++
+			os.Remove(filepath.Join(e.dir, "b/3.mkv"))
+		}
+		return true
+	}
+	r, _ := e.s.Delete(ctx, []string{"A/1.mkv", "A/2.mkv"}, false, nil)
+	if len(r.Done) != 1 || len(r.Failed) != 1 || !e.there("a/2.mkv") || n != 1 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestDelete_WorkThatHoldsMore(t *testing.T) {
+	e := newEnv(t)
+	e.write("a/RJ1/1.wav", "xxxx")
+	e.write("a/RJ1/2.wav", "xxxx")
+	e.write("b/RJ1/1.mp3", "x")
+	e.write("b/RJ1/cover.jpg", "a big picture does not count as media")
+	e.scan.ScanAll(ctx)
+	for _, root := range []string{"A", "B"} {
+		e.db.Exec(`INSERT INTO works(root, rel, state, code, title, checked_at) VALUES(?,'RJ1','ok','RJ1','T',1)`, root)
+	}
+	del := func(ok ...fileops.Smaller) *fileops.Result {
+		r, err := e.s.Delete(ctx, []string{"A/RJ1"}, true, ok)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := del()
+	want := fileops.Smaller{Path: "A/RJ1", Name: "RJ1", Files: 2, Bytes: 8, Keep: "B/RJ1", KeepFiles: 1, KeepBytes: 1}
+	if len(r.Done)+len(r.Failed) != 0 || !reflect.DeepEqual(r.Ask, []fileops.Smaller{want}) {
+		t.Fatalf("%+v", r)
+	}
+	// Accepted, but it has become even less since.
+	other := want
+	other.KeepBytes = 2
+	if r = del(other); len(r.Done) != 0 || len(r.Ask) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	if r = del(want); len(r.Done) != 1 || !e.there("b/RJ1/1.mp3") {
 		t.Fatalf("%+v", r)
 	}
 }

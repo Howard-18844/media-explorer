@@ -2,11 +2,13 @@ package api
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
-	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/fileops"
@@ -28,6 +30,8 @@ func (s *server) registerFiles(mux *http.ServeMux) {
 			h(w, r)
 		})))
 	}
+	admin("GET /api/files/task", s.filesTask)
+	admin("POST /api/files/purge/plan", s.filesPurgePlan)
 	admin("GET /api/files/about", s.fileAbout)
 	admin("POST /api/files/rename", s.filesRename)
 	admin("POST /api/files/names", s.filesNames)
@@ -115,6 +119,38 @@ func (s *server) canChange(w http.ResponseWriter, paths []string) bool {
 	return true
 }
 
+// taskReply is work that takes longer than an answer should.
+type taskReply struct {
+	Task   int64           `json:"task"`
+	Count  int             `json:"count"`
+	Total  int             `json:"total"`
+	Result *fileops.Result `json:"result,omitempty"`
+}
+
+// change does the work f and answers with its result, or, when it takes
+// longer than a moment, with a task to ask about.
+func (s *server) change(w http.ResponseWriter, r *http.Request, total int, f func(ctx context.Context) *fileops.Result) {
+	t := s.Files.Start(r.Context(), total, f)
+	if res := t.Wait(r.Context(), taskPatience); res != nil {
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, taskReply{Task: t.ID, Count: t.Count(), Total: t.Total})
+}
+
+var taskPatience = 1500 * time.Millisecond
+
+func (s *server) filesTask(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
+	t := s.Files.Task(id)
+	if t == nil {
+		writeErr(w, http.StatusNotFound, "that work is not known any more")
+		return
+	}
+	res := t.Wait(r.Context(), 700*time.Millisecond) // saves asking all the time
+	writeJSON(w, http.StatusOK, taskReply{Task: t.ID, Count: t.Count(), Total: t.Total, Result: res})
+}
+
 func (s *server) fileAbout(w http.ResponseWriter, r *http.Request) {
 	a, err := s.Files.About(r.URL.Query().Get("path"))
 	if err != nil {
@@ -137,7 +173,7 @@ func (s *server) filesRename(w http.ResponseWriter, r *http.Request) {
 		paths[i] = it.Path
 	}
 	if s.canChange(w, paths) {
-		writeJSON(w, http.StatusOK, s.Files.Rename(r.Context(), in.Items, in.Beside))
+		s.change(w, r, len(in.Items), func(ctx context.Context) *fileops.Result { return s.Files.Rename(ctx, in.Items, in.Beside) })
 	}
 }
 
@@ -171,7 +207,7 @@ func (s *server) filesUp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"items": s.Files.PlanUp(in.Paths, in.Contents)})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Files.MoveUp(r.Context(), in.Paths, in.Contents))
+	s.change(w, r, len(in.Paths), func(ctx context.Context) *fileops.Result { return s.Files.MoveUp(ctx, in.Paths, in.Contents) })
 }
 
 func (s *server) filesDelete(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +215,7 @@ func (s *server) filesDelete(w http.ResponseWriter, r *http.Request) {
 		Paths []string `json:"paths"`
 	}
 	if decodeBody(w, r, &in, true) && s.canChange(w, in.Paths) {
-		writeJSON(w, http.StatusOK, s.Files.Delete(r.Context(), in.Paths))
+		s.change(w, r, len(in.Paths), func(ctx context.Context) *fileops.Result { return s.Files.Delete(ctx, in.Paths) })
 	}
 }
 
@@ -188,7 +224,7 @@ func (s *server) filesUndo(w http.ResponseWriter, r *http.Request) {
 		Batch int64 `json:"batch"`
 	}
 	if decodeBody(w, r, &in, true) {
-		writeJSON(w, http.StatusOK, s.Files.Undo(r.Context(), in.Batch))
+		s.change(w, r, 0, func(ctx context.Context) *fileops.Result { return s.Files.Undo(ctx, in.Batch) })
 	}
 }
 
@@ -221,7 +257,7 @@ func (s *server) filesRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "name what to put back")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Files.Restore(r.Context(), in.IDs))
+	s.change(w, r, len(in.IDs), func(ctx context.Context) *fileops.Result { return s.Files.Restore(ctx, in.IDs) })
 }
 
 // filesPurge removes things in Delete for good. The page names each of them,
@@ -238,12 +274,27 @@ func (s *server) filesPurge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "forGood must be true: this can't be undone")
 		return
 	}
-	paths := make([]string, len(in.Items))
-	for i, d := range in.Items {
+	if s.canChange(w, doomedPaths(in.Items)) {
+		s.change(w, r, len(in.Items), func(ctx context.Context) *fileops.Result { return s.Files.Purge(ctx, in.Items) })
+	}
+}
+
+func doomedPaths(items []fileops.Doomed) []string {
+	paths := make([]string, len(items))
+	for i, d := range items {
 		paths[i] = d.Path
 	}
-	if s.canChange(w, paths) {
-		writeJSON(w, http.StatusOK, s.Files.Purge(in.Items))
+	return paths
+}
+
+// filesPurgePlan counts everything that would go for good, for the question
+// asked first. What it answers is what filesPurge wants to be sent.
+func (s *server) filesPurgePlan(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Items []fileops.Doomed `json:"items"`
+	}
+	if decodeBody(w, r, &in, true) && s.canChange(w, doomedPaths(in.Items)) {
+		writeJSON(w, http.StatusOK, map[string]any{"items": s.Files.PlanPurge(in.Items)})
 	}
 }
 
@@ -358,19 +409,19 @@ func (s *server) dupesDelete(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Paths []string `json:"paths"`
 		Works bool     `json:"works"`
+		// Accept are works the user lets go although the copy that stays holds
+		// less: as the answer without it asked, both numbers included.
+		Accept []fileops.Smaller `json:"accept"`
 	}
 	if !decodeBody(w, r, &in, true) || !s.canChange(w, in.Paths) {
 		return
 	}
-	res, err := s.Dupes.Delete(r.Context(), in.Paths, in.Works)
-	if err != nil {
-		var no fileops.Refusal
-		if errors.As(err, &no) {
-			writeErr(w, http.StatusConflict, string(no))
-			return
+	s.change(w, r, len(in.Paths), func(ctx context.Context) *fileops.Result {
+		res, err := s.Dupes.Delete(ctx, in.Paths, in.Works, in.Accept)
+		if err != nil {
+			slog.Error("dupes: delete", "err", err)
+			return &fileops.Result{Done: []fileops.Change{}, Failed: []fileops.Failure{{Error: "The duplicates could not be read, so nothing was changed. Try again."}}}
 		}
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+		return res
+	})
 }

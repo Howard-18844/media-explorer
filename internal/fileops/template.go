@@ -4,14 +4,10 @@ import (
 	"cmp"
 	"database/sql"
 	"errors"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 // Placeholders are what a name can be made of, in the order they are offered.
@@ -133,21 +129,22 @@ func (s *Service) fill(pr *Preview, p place, tmpl string) error {
 	if name == p.row.Name {
 		return nil
 	}
-	if volumes.InTrash(p.root, joinRel(p.row.ParentRel, name)) {
+	if reserved(p.root, joinRel(p.row.ParentRel, name)) {
 		return Refusal("“Delete” is where deleted files go. Pick another name.")
 	}
 	if !s.online(p.root, p.row.Rel) {
 		return isOffline
 	}
-	dir, err := s.folder(p.root, p.row.ParentRel)
+	d, err := s.open(p.root, p.row.ParentRel)
 	if err != nil {
 		return err
 	}
-	fi, err := os.Lstat(filepath.Join(dir, p.row.Name))
+	defer d.Close()
+	fi, err := d.Lstat(p.row.Name)
 	if err != nil {
 		return err
 	}
-	if ok, _, err := free(dir, name, fi); err != nil {
+	if ok, _, err := free(d, name, fi); err != nil {
 		return err
 	} else if !ok {
 		return errTaken

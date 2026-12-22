@@ -20,7 +20,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -57,7 +56,6 @@ type Service struct {
 	Files  *fileops.Service
 
 	turn time.Duration // 0: turnTime; tests shorten it
-	del  sync.Mutex    // one deletion at a time, so two never take both copies
 }
 
 // Status is how the search is going.
