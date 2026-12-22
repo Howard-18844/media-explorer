@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { sfw } from '../lib/sfw.svelte'
   import { folderOf, HISTORY, isFavorites, isHome, isLibrary, isListPage } from '../lib/nav'
   let { path, error = $bindable(''), libName = '', onGo }: {
     path: string; error?: string; libName?: string; onGo: (p: string) => void
@@ -67,7 +68,7 @@
     <div class="crumbs" bind:this={row} onclick={(e) => { if (e.target === e.currentTarget) edit() }}>
       {#each segs as s, i (s.path)}
         {#if i > 0}<span class="sep">›</span>{/if}
-        <button class="seg" onclick={() => onGo(s.path)}>{s.name}</button>
+        <button class="seg" onclick={() => onGo(s.path)}>{sfw.name(s.path, s.name)}</button>
       {/each}
     </div>
   {/if}

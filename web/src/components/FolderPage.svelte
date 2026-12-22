@@ -1,5 +1,8 @@
 <script lang="ts">
   import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
+  import { blockedTags } from '../lib/blocked.svelte'
+  import BlockedNote from './BlockedNote.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import { tick } from 'svelte'
   import type { Entry, FolderData, TermKind } from '../lib/api'
@@ -31,7 +34,7 @@
   } = $props()
 
   const tracks = $derived(data.tracks)
-  const folders = $derived((data.folders ?? []).filter((f) => !(hideWatched && f.watched)))
+  const folders = $derived(blockedTags.seen(data.folders ?? []).filter((f) => !(hideWatched && f.watched)))
   const hidden = $derived(hideWatched ? tracks.filter((t) => t.watched).length : 0)
   const folderArt = (f: Entry) => f.item?.tile || f.cover || (f.mosaic?.length ? '/api/thumb/' + f.mosaic[0] + '?' : '')
   const total = $derived(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0))
@@ -56,7 +59,8 @@
     }
     return null
   })
-  const bg = $derived(data.backdrop || data.poster || '')
+  const bg = $derived(sfw.pic(data.backdrop || data.poster))
+  const bgVideo = $derived(sfw.pic(data.backdropVideo))
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
   let list: HTMLOListElement | undefined = $state()
@@ -65,13 +69,13 @@
     if (!h) return
     tick().then(() => list?.querySelector<HTMLElement>('[data-hl]')?.scrollIntoView({ block: 'center' }))
   })
-  const name = $derived(splitCode(data.title || data.entry.name))
+  const name = $derived(splitCode(sfw.name(data.entry.path, data.title || data.entry.name)))
 </script>
 
-<div class="page" class:has-bg={!!bg || !!data.backdropVideo}>
-  {#if data.backdropVideo && !reduceMotion}
+<div class="page" class:has-bg={!!bg || !!bgVideo}>
+  {#if bgVideo && !reduceMotion}
     <!-- cover.mp4 stands in for a missing backdrop image: muted, looping, behind the shade. -->
-    <video class="bg video" src={data.backdropVideo} autoplay muted loop playsinline
+    <video class="bg video" src={bgVideo} autoplay muted loop playsinline
       disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1"></video>
   {:else if bg}
     <div class="bg" class:blur={!data.backdrop} style="background-image:url('{bg}')" aria-hidden="true"></div>
@@ -117,6 +121,7 @@
     <div class="bar">
       <ViewSwitch mode="tracks" onPick={onBrowse} />
       <button class="toggle" aria-pressed={hideWatched} onclick={onHideWatched}>Hide watched</button>
+      {#if data.folders?.some((f) => f.blocked)}<BlockedNote count={data.folders.filter((f) => f.blocked).length} />{/if}
     </div>
 
     {#if folders.length}
@@ -126,7 +131,7 @@
           <li>
             <button class="folder" data-go={f.offline ? undefined : itemLoc(f.path)} class:off={tileBadges(f, false).offline} onclick={() => onOpenFolder(f)}>
               <span class="fart" data-cover={f.path}>{#if art}<ThumbImg url={art + '&v=256'} kind="dir" iconSize={24} />{:else}<KindIcon kind="dir" size={24} />{/if}</span>
-              <span class="fname" title={f.name}>{tr(f.label ?? f.name)}</span>
+              <span class="fname" title={tipOf(f)}>{nameOf(f)}</span>
               {#if f.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" /></span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
             </button>
           </li>
@@ -148,7 +153,7 @@
                   <span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
                 {:else}{i + 1}{/if}
               </span>
-              <span class="tname" title={t.name}>{tr(t.label ?? t.name)}</span>
+              <span class="tname" title={tipOf(t)}>{nameOf(t)}</span>
               {#if resumeAt(p) > 0}
                 <span class="tprog" title="Stopped at {fmtTime(p!.positionMs)}"><span style="width:{fraction(p) * 100}%"></span></span>
                 <span class="at">{fmtTime(p!.positionMs)}</span>

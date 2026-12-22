@@ -26,6 +26,7 @@ export type Entry = {
   stars?: number // the user's rating, 1 to 5
   work?: Work // details looked up for this file or folder
   label?: string // the name to show when its own is only a code
+  blocked?: boolean // it, or the work it is part of, has a tag the user never wants to see
   item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[]; mainKind?: 'audio' | 'video' }
 }
 // month: when a work came out, '2025-08' (or just a year).

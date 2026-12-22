@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import { onMount } from 'svelte'
   import { player } from '../lib/player.svelte'
@@ -74,10 +74,10 @@
   const cur = $derived(player.current)
   const isAudio = $derived(cur?.kind === 'audio')
   const art = $derived(player.source.poster || (cur?.thumb ? cur.thumb + '&v=512' : ''))
-  const bg = $derived(player.source.backdrop || player.source.poster || '')
+  const bg = $derived(sfw.pic(player.source.backdrop || player.source.poster))
   // A song plays over its folder's cover.mp4 when there is one (muted, looping, paused with the song).
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const coverVid = $derived(isAudio && !reduceMotion ? player.source.coverVideo || '' : '')
+  const coverVid = $derived(isAudio && !reduceMotion ? sfw.pic(player.source.coverVideo) : '')
   let coverEl: HTMLVideoElement | undefined = $state()
   $effect(() => {
     const v = coverEl
@@ -218,8 +218,8 @@
       <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
     </button>
     <div class="titles">
-      <span class="title" title={cur?.name}>{tr(cur?.label ?? cur?.name ?? '')}</span>
-      {#if player.source.title}<span class="from">{player.source.title}</span>{/if}
+      <span class="title" title={cur && tipOf(cur)}>{cur ? nameOf(cur) : ''}</span>
+      {#if sfw.beside(cur?.path, player.source.title)}<span class="from">{player.source.title}</span>{/if}
     </div>
     {#if cur && !isAudio}
       <button class="fit" title={say('How the picture fills the screen')} onclick={() => (fit = FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>{say(FIT_LABEL[fit])}</button>
@@ -234,7 +234,7 @@
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video bind:this={video} playsinline preload="auto" class:hidden={isAudio}
     style:object-fit={fit} style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}
-    poster={!isAudio && cur?.thumb && !player.error ? cur.thumb + '&v=512' : undefined}
+    poster={!isAudio && cur?.thumb && !player.error && !sfw.hidesPic(cur.thumb) ? cur.thumb + '&v=512' : undefined}
     onclick={videoClick} ondblclick={videoDbl}></video>
   <canvas class="still" class:held bind:this={still} aria-hidden="true" style:object-fit={fit}
     style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}></canvas>

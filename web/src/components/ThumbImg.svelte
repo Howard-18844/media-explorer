@@ -3,6 +3,7 @@
   import type { Entry } from '../lib/api'
   import { tracker, parseAsset } from '../lib/thumbs'
   import KindIcon from './KindIcon.svelte'
+  import { sfw } from '../lib/sfw.svelte'
 
   // An <img> that understands the thumbnail endpoints: 202 -> shimmer until the SSE "thumb" event
   // (then re-request with a fresh URL); 404/other -> generic kind icon.
@@ -80,7 +81,7 @@
 </script>
 
 {#if phase === 'ok'}
-  <img class:fade={fade || late} class:loaded class:probe {src} alt="" draggable="false" decoding="async" use:arriving
+  <img class:fade={fade || late} class:loaded class:probe class:veil={sfw.hidesPic(url)} {src} alt="" draggable="false" decoding="async" use:arriving
     onload={() => { loaded = true; onload?.() }} onerror={failed} />
 {:else if !quiet && phase === 'pending'}
   <div class="shimmer" aria-hidden="true"></div>
@@ -91,6 +92,8 @@
 <style>
   img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
   img.probe { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  /* SFW mode: nothing but its colours is left. */
+  img.veil { filter: blur(36px) !important; transform: scale(1.5) !important; }
   img.fade { opacity: 0; transition: opacity 0.25s; }
   img.fade.loaded { opacity: 1; }
   .shimmer {

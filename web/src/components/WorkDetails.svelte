@@ -3,6 +3,8 @@
   import type { TermKind, Work } from '../lib/api'
   import WorkFinder from './WorkFinder.svelte'
   import { tr } from '../lib/translate.svelte'
+  import { sfw } from '../lib/sfw.svelte'
+  import BlockTags from './BlockTags.svelte'
 
   // What was looked up about a folder or file, and a way to correct it.
   let { work, path, own = true, shown = '', onTerm, onChanged }: {
@@ -36,16 +38,18 @@
 
 <div class="work">
   {#if work}
+    {#if !sfw.hides(path)}
     {#if work.title !== shown}<p class="wt">{tr(work.title)}</p>{/if}
     {#if work.original}<p class="alt" lang="ja">{work.original}</p>{:else if tr(work.title) !== work.title}<p class="alt" lang="ja">{work.title}</p>{/if}
     {#if work.altTitle}<p class="alt">{work.altTitle}</p>{/if}
+    {/if}
     <p class="facts">
       <a href={link} target="_blank" rel="noopener noreferrer">{work.code}</a>
       {#if work.rating}<span class="rate"><Icon name="star" size={13} fill />{work.rating.toFixed(1)}</span>{/if}
     </p>
     {#each ROWS as r (r.kind)}
       {@const list = r.kind === 'month' ? (work.released ? [{ kind: r.kind, name: work.released, alt: '' }] : []) : (work.terms ?? []).filter((t) => t.kind === r.kind)}
-      {#if list.length}
+      {#if list.length && !((r.kind === 'tag' || r.kind === 'series') && sfw.hides(path))}
         <div class="row">
           <span class="lab">{rowLabel(r)}</span>
           <span class="terms">
@@ -53,6 +57,7 @@
               <button class="term" title={t.alt ? t.alt + ': show everything' : r.kind === 'month' ? 'Show everything from this month' : 'Show everything'}
                 onclick={() => onTerm(t.kind, r.kind === 'month' ? t.name.slice(0, 7) : t.name)}>{t.name}</button>
             {/each}
+            {#if r.kind === 'tag'}<span class="never"><BlockTags tags={list.map((t) => t.name)} /></span>{/if}
           </span>
         </div>
       {/if}
@@ -77,5 +82,6 @@
   .terms { display: flex; flex-wrap: wrap; gap: 5px; }
   .term { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--hover); color: var(--text); font-size: 13px; font-weight: 500; text-align: left; }
   .term:hover { background: var(--selected); }
+  .never { align-self: center; margin-left: 4px; font-size: 12px; }
   .fix { justify-self: start; padding: 0; background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; }
 </style>

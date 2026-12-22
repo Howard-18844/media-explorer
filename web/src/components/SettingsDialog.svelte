@@ -5,6 +5,8 @@
   import { native } from '../lib/native'
   import { player } from '../lib/player.svelte'
   import ServicesSettings from './ServicesSettings.svelte'
+  import BlockedList from './BlockedList.svelte'
+  import { sfw } from '../lib/sfw.svelte'
 
   let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
@@ -121,7 +123,9 @@
         <div class="group">
           <h4>Privacy and lists</h4>
           {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
+          {@render toggle('s-sfw', sfw.on, 'SFW mode', 'Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.', (v) => sfw.set(v))}
           {@render toggle('s-off', hideOffline, 'Hide offline items', 'Leave out what is on drives that are not plugged in.', onHideOffline)}
+          <BlockedList />
         </div>
 
       {:else if current.v === 'phone'}

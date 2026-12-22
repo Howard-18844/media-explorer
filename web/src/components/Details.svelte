@@ -16,7 +16,7 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import type { Entry } from '../lib/api'
   import type { Sel } from '../lib/selection'
   import type { SortBy } from '../lib/sort'
@@ -69,7 +69,7 @@
   {/snippet}
   {#snippet cell({ entry: e })}
     <div class="row" class:offline={e.offline} style="grid-template-columns:{COLS}">
-      <span class="name" title={e.name}><KindIcon kind={e.kind} size={16} /><span class="t">{tr(e.label ?? e.name)}</span>
+      <span class="name" title={tipOf(e)}><KindIcon kind={e.kind} size={16} /><span class="t">{nameOf(e)}</span>
         {#if e.favorite}<span class="fav" role="img" aria-label="Favourite"><Icon name="heart" size={13} fill /></span>{/if}
         {#if e.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}</span>
       <span class="t">{type(e)}</span>
@@ -78,7 +78,7 @@
       <span class="t">{e.width && e.height ? `${e.width}×${e.height}` : ''}</span>
       <span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
       {#if inLibrary}<span class="t">{e.added ? new Date(e.added).toLocaleString() : ''}</span>
-        <span class="t">{e.location ?? ''}{e.offline ? ' · offline' : ''}</span>{/if}
+        <span class="t">{sfw.beside(e.path, e.location)}{e.offline ? ' · offline' : ''}</span>{/if}
     </div>
   {/snippet}
 </Grid>

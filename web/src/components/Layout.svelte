@@ -20,7 +20,11 @@
   import { watchActivity } from '../lib/active'
   import { playable } from '../lib/playlist'
   import { debounce } from '../lib/debounce'
-  import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, searchActive, searchParams, type Filters } from '../lib/search'
+  import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, search, searchActive, searchQuery, type Filters, type SearchSort } from '../lib/search'
+  import { readSeed, readSort } from '../lib/sort'
+  import { sfw } from '../lib/sfw.svelte'
+  import { blockedTags } from '../lib/blocked.svelte'
+  import { lengths } from '../lib/lengths.svelte'
   import { affectsLibrary, defaultSort, inVolume, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
   import Toolbar from './Toolbar.svelte'
   import Libraries from './Libraries.svelte'
@@ -244,7 +248,9 @@
   }
   let results = $state<Entry[]>([])
   const shownResults = $derived(visibleEntries(results, false, hideWatched))
-  let truncated = $state(false)
+  let total = $state(0)
+  let leftOut = $state(0) // results with a tag the user never wants to see
+  let searchSort = $state<SearchSort>({ by: 'name', order: 'asc', ...readSort('search'), seed: readSeed() })
   let searchLoading = $state(false)
   let searchErr = $state('')
   let searchNonce = $state(0)
@@ -258,18 +264,20 @@
   })
   const hereFolder = $derived(folderOf(current))
   let searchSeq = 0
+  let lastQ = ''
   let searchCall: AbortController | undefined // the running request; a newer search calls it off
-  const runSearch = debounce(async (p: ReturnType<typeof searchParams>) => {
+  const runSearch = debounce(async (p: string) => {
     const seq = ++searchSeq
-    searchCall?.abort()
     searchCall = new AbortController()
     try {
-      const r = await api.search(p, searchCall.signal)
+      const r = await search(p, searchCall.signal)
+      await sfw.know(r.entries)
       if (seq !== searchSeq) return
-      results = r.entries ?? []
+      results = r.entries
       const was = previewEntry?.path
       previewEntry = (was && results.find((e) => e.path === was)) || previewEntry
-      truncated = !!r.truncated
+      total = r.total
+      leftOut = r.hidden ?? 0
       searchErr = ''
     } catch (e) {
       if (seq !== searchSeq) return
@@ -280,18 +288,23 @@
   }, SEARCH_DEBOUNCE_MS)
   $effect(() => {
     void searchNonce
-    const p = searchParams(searchQ, filters, hereFolder)
+    const p = searchQuery(searchQ, filters, hereFolder, searchSort, blockedTags.show)
+    // A newer search calls the running one off at once, and only typing is waited for.
+    searchSeq++
+    searchCall?.abort()
+    const typed = searchQ !== lastQ
+    lastQ = searchQ
     if (!searchActive(searchQ, filters)) {
       runSearch.cancel()
-      searchSeq++
-      searchCall?.abort()
       results = []
+      total = leftOut = 0
       searchLoading = false
       searchErr = ''
       return
     }
     searchLoading = true
     runSearch(p)
+    if (!typed) runSearch.flush()
   })
   function clearSearch() {
     searchQ = ''
@@ -358,12 +371,22 @@
     const set = (n: number | undefined) => patchEntries((e) => (e.path === entry.path ? { ...e, stars: n || undefined } : e))
     refreshSeq++
     set(stars)
-    markQueue = markQueue.then(() => api.setRating(entry.path, stars)).then(() => { if (searching && filters.stars) searchNonce++; scheduleRefresh() }, () => {
+    markQueue = markQueue.then(() => api.setRating(entry.path, stars)).then(() => { if (searching) searchNonce++; scheduleRefresh() }, () => {
       toast = 'Could not save that. Try again.'
       set(before)
     })
   }
   $effect(() => { document.documentElement.classList.toggle('private', player.privacy) })
+  $effect(() => { void sfw.hides(player.current?.path); untrack(() => player.retell()) })
+  onMount(() => void blockedTags.load())
+  // Another list of blocked tags: what is remembered was marked by the old one.
+  $effect(() => {
+    if (!blockedTags.changed) return
+    pages.clear()
+    coming.clear()
+    keptLists.clear()
+    untrack(() => { searchNonce++; scheduleRefresh() })
+  })
   // A file played to its end: the server marks it, so only the shown copies change.
   player.onWatched = (path) => {
     refreshSeq++
@@ -372,6 +395,7 @@
   }
   // Details were corrected: fetch what is shown again.
   function workChanged() {
+    sfw.refresh()
     if (searching) searchNonce++
     scheduleRefresh()
   }
@@ -475,6 +499,12 @@
   // 'home' has no listing; a folder page ('item:<path>') loads its page data instead.
   type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView; folder?: FolderData }
   async function fetchListing(path: string): Promise<Listing> {
+    const l = await fetchPage(path)
+    const f = l.folder
+    await sfw.know(f ? [f.entry, ...f.tracks, ...(f.folders ?? [])] : l.entries, [folderOf(path)].filter(Boolean))
+    return l
+  }
+  async function fetchPage(path: string): Promise<Listing> {
     if (isHome(path) || isListPage(path)) return { entries: [], lib: null, view: 'items' }
     if (isFavorites(path)) return { entries: (await api.favorites()).entries, lib: null, view: 'items' }
     if (isItemPage(path)) {
@@ -823,6 +853,7 @@
       closeEvents = api.events((type, data) => {
         if (type === 'dir' || type === 'volume' || type === 'library') coming.clear()
         if (type === 'dir') {
+          lengths.forget()
           if (typeof data === 'string') invalidateMains(data)
           const hit = isLibrary(current)
             ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
@@ -900,17 +931,17 @@
     <main bind:this={main}>
       {#if searching}
         <div class="col">
-          <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {truncated} loading={searchLoading} error={searchErr}
-            onChange={setFilters} onClose={clearSearch} />
+          <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {total} loading={searchLoading} error={searchErr}
+            onChange={setFilters} onSearch={(q, f) => { searchQ = q; setFilters(f) }} onClose={clearSearch} />
           <div class="grow">
-            <Browser path="search" flat entries={shownResults} {view} {tileSize} {settings} emptyText={searchLoading || !searchActive(searchQ, filters) ? '' : results.length ? 'Everything found is hidden by “Hide watched”.' : 'Nothing matches.'}
+            <Browser path="search" flat entries={shownResults} left={leftOut} onSort={(s) => (searchSort = s)} {view} {tileSize} {settings} emptyText={searchLoading || !searchActive(searchQ, filters) ? '' : results.length ? 'Everything found is hidden by “Hide watched”.' : 'Nothing matches.'}
               onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry}
               onSelectionChange={selectionChanged} onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])}
               onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} onMark={mark} toggles={[watchedToggle]} />
           </div>
         </div>
       {:else if isHome(current)}
-        <Home {libs} onOpen={openContinue} onGo={go} onOffline={offlineToast} />
+        {#key blockedTags.changed}<Home {libs} onOpen={openContinue} onGo={go} onOffline={offlineToast} />{/key}
       {:else if isListPage(current)}
         <ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} />
       {:else if isItemPage(current) && folderData}
@@ -983,8 +1014,8 @@
   main::after { content: ''; position: absolute; inset: 0; z-index: 31; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
   .app.fs main { border-radius: 0; box-shadow: none; }
   .app.fs main::after { display: none; }
-  .col { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .grow { flex: 1; min-height: 0; }
+  .col { position: relative; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .grow { flex: 1; min-height: 0; order: 1; } /* on phones the filters lie below it */
   /* The right panel keeps its width whatever is (or is not) selected, so the layout never jumps. */
   .preview { width: 300px; flex: none; overflow: hidden; }
   /* Pages where nothing can be selected use the whole width. */

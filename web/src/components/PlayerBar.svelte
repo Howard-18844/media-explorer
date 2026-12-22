@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { player } from '../lib/player.svelte'
   import { say, sayTrack } from '../lib/playerText.svelte'
   import { fmtTime } from '../lib/time'
@@ -52,8 +52,8 @@
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
       </button>
       <span class="txt">
-        <span class="name" title={cur!.name}>{tr(cur!.label ?? cur!.name)}</span>
-        <span class="sub" title={player.source.folder}>{player.source.title}</span>
+        <span class="name" title={tipOf(cur!)}>{nameOf(cur!)}</span>
+        <span class="sub" title={sfw.beside(cur!.path, player.source.folder)}>{sfw.beside(cur!.path, player.source.title)}</span>
       </span>
     {/if}
   </div>

@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
   import { splitCode } from '../lib/code'
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
   import ThumbImg from './ThumbImg.svelte'
@@ -83,7 +83,7 @@
     clearTimeout(pressTimer)
     onLeave(entry.id)
   })
-  const name = $derived(splitCode(tr(entry.label ?? entry.name)))
+  const name = $derived(splitCode(nameOf(entry)))
 </script>
 
 <div class="tile" data-go={entry.kind !== 'dir' || entry.offline ? undefined : isItem ? itemLoc(entry.path) : entry.path} class:offline={badges.offline} role="presentation" onpointerenter={enter} onpointerleave={leave} onpointermove={move}
@@ -132,18 +132,18 @@
         {/if}
       </div>
     {/if}
-    <button class="more" aria-label="More for {entry.name}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
+    <button class="more" aria-label="More for {nameOf(entry)}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
       ondblclick={(e) => e.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
     {#if showProg}<div class="prog" aria-hidden="true"><span style="width:{fraction(prog) * 100}%"></span></div>{/if}
     {#if isItem || badges.location || badges.offline}
       <div class="badges">
         {#if isItem}<span class="badge" aria-hidden="true"><KindIcon kind="dir" size={16} /></span>{/if}
-        {#if badges.location}<span class="badge text loc">{badges.location}</span>{/if}
+        {#if badges.location && !sfw.hides(entry.path)}<span class="badge text loc">{badges.location}</span>{/if}
         {#if badges.offline}<span class="badge text off"><Icon name="drive" size={12} />Offline</span>{/if}
       </div>
     {/if}
   </div>
-  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{name.title}</div>
+  <div class="label" title={tipOf(entry)}>{name.title}</div>
   {#if name.code}<div class="code">{name.code}</div>{/if}
 </div>
 
