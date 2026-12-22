@@ -127,6 +127,7 @@ func (s *server) handler() http.Handler {
 	s.registerWorkPage(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
+	s.registerSound(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
