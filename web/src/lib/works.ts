@@ -86,7 +86,7 @@ export function rowPicture(e: Entry, poster = ''): string {
   const url = e.kind === 'dir' ? e.item?.tile || e.cover || (e.mosaic?.length ? `/api/thumb/${e.mosaic[0]}` : '') : e.thumb || (e.kind === 'audio' ? poster : '')
   if (!url) return ''
   const [path, query = ''] = url.split('?')
-  if (!/^\/api\/(thumb|art)\//.test(path)) return url
+  if (!/^\/api\/(thumb|art|cover)\//.test(path)) return url
   const rest = query.split('&').filter((p) => p && !p.startsWith('v='))
   return path + '?' + [...rest, 'v=256'].join('&')
 }

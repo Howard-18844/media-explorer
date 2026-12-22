@@ -9,6 +9,7 @@
   import PlaylistDialog from './PlaylistDialog.svelte'
   import Home from './Home.svelte'
   import FolderPage from './FolderPage.svelte'
+  import CoverDialog from './CoverDialog.svelte'
   import PlayerStage from './PlayerStage.svelte'
   import PlayerBar from './PlayerBar.svelte'
   import Playlist from './Playlist.svelte'
@@ -381,6 +382,22 @@
   function workChanged() {
     if (searching) searchNonce++
     scheduleRefresh()
+  }
+  // coversChanged: another cover, position or PV for a folder. Any remembered page may show it, and
+  // so does the player when it plays from there.
+  async function coversChanged(path: string) {
+    pages.clear()
+    keptLists.clear()
+    coming.clear()
+    workChanged()
+    listPage?.reload()
+    const from = player.source.folder
+    if (!player.active || !(from === path || from.startsWith(path + '/') || path.startsWith(from + '/'))) return
+    const d = await fetchListing(itemLoc(from)).then((l) => l.folder, () => undefined)
+    if (!d || player.source.folder !== from) return
+    if (player.source.poster !== undefined) player.source = { ...player.source, poster: d.poster, backdrop: d.backdrop, coverVideo: d.coverVideo }
+    const now = new Map(tracksOf(d).map((t) => [t.path, t]))
+    player.patchAll((e) => { const t = now.get(e.path); return t ? { ...e, thumb: t.thumb, coverVideo: t.coverVideo } : e })
   }
   function openImage(e: Entry, images: Entry[]) {
     viewer = { images, startId: e.id }
@@ -958,6 +975,9 @@
   {/if}
   {#if actions.addTo}
     <PlaylistDialog entries={actions.addTo} onDone={(m) => { toast = m; listPage?.reload() }} onClose={() => (actions.addTo = null)} />
+  {/if}
+  {#if actions.cover}
+    {#key actions.cover}<CoverDialog {...actions.cover} onChanged={coversChanged} onToast={(m) => (toast = m)} onClose={() => (actions.cover = null)} />{/key}
   {/if}
   {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   {#if treeOpen || previewOpen}

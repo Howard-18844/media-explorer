@@ -228,6 +228,7 @@
             action: () => onMark('favorite', marked(), !menu!.entry.favorite),
           },
           { label: 'Add to playlist…', hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
+          { label: 'Cover and PV…', hidden: menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
           { label: 'Tags…', disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
           { label: 'Properties', action: () => onPreview(menu!.entry) },
         ]

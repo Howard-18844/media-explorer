@@ -11,6 +11,7 @@
   import { fmtTime } from '../lib/time'
   import { createGestures, type Hud, type Zoom } from '../lib/gestures'
   import { native } from '../lib/native'
+  import { positionOf } from '../lib/covers'
 
   // Mounted while something is queued, so the element (and audio) survives closing the view.
   let { visible, onMark }: { visible: boolean; onMark: OnMark } = $props()
@@ -77,7 +78,9 @@
   const bg = $derived(player.source.backdrop || player.source.poster || '')
   // A song plays over its folder's cover.mp4 when there is one (muted, looping, paused with the song).
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const coverVid = $derived(isAudio && !reduceMotion ? player.source.coverVideo || '' : '')
+  const clip = $derived(isAudio && !reduceMotion ? cur?.coverVideo || player.source.coverVideo || '' : '')
+  let badClip = $state('') // one the browser can't play: the still stands in
+  const coverVid = $derived(clip === badClip ? '' : clip)
   let coverEl: HTMLVideoElement | undefined = $state()
   $effect(() => {
     const v = coverEl
@@ -212,7 +215,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section bind:this={stageEl} class="stage" class:locked={player.locked} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pcancel} class:visible class:audio={isAudio} class:fs={player.fullscreen} aria-label={say('Player')} aria-hidden={!visible}>
-  {#if isAudio && bg}<div class="bg" style="background-image:url('{bg}')" aria-hidden="true"></div>{/if}
+  {#if isAudio && bg}<div class="bg" style="background-image:url('{bg}')" style:background-position={positionOf(bg) || null} aria-hidden="true"></div>{/if}
   <div class="top">
     <button class="back" bind:this={backBtn} onclick={() => player.closeView()} aria-label={say('Back to folder')} title="{say('Back')} (Esc)">
       <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
@@ -271,7 +274,7 @@
         {#if coverVid}
           <!-- Fetched only once the view shows it (the effect plays it); a new folder's clip starts afresh. -->
           {#key coverVid}
-            <video class="covervid" bind:this={coverEl} src={coverVid} muted loop playsinline preload="none" aria-hidden="true"></video>
+            <video class="covervid" bind:this={coverEl} src={coverVid} style:object-position={positionOf(coverVid) || null} onerror={() => (badClip = coverVid)} muted loop playsinline preload="none" aria-hidden="true"></video>
           {/key}
         {:else if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
       </div>
