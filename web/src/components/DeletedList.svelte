@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { filesApi, nameOf, type Deleted } from '../lib/files'
-  import { files } from '../lib/files.svelte'
+  import { ApiError } from '../lib/api'
+  import { filesApi, type Deleted } from '../lib/files'
+  import { files, LOST } from '../lib/files.svelte'
   import { humanSize } from './Details.svelte'
   import Icon from './Icon.svelte'
   import KindIcon from './KindIcon.svelte'
@@ -8,7 +9,7 @@
   let items = $state.raw<Deleted[] | null>(null)
   let error = $state('')
   let picked = $state.raw<Set<string>>(new Set())
-  let sure = $state(false) // asking before removing for good
+  let asked = $state.raw<Deleted[] | null>(null) // asking before removing exactly these for good
   let going = $state(false)
 
   async function load() {
@@ -17,6 +18,7 @@
       items = l
       error = ''
       picked = new Set([...picked].filter((p) => l.some((d) => d.path === p)))
+      if (!going && asked?.some((a) => !l.some((d) => d.path === a.path && d.stamp === a.stamp))) asked = null
     } catch (e) { error = (e as Error).message || 'The server could not be reached.' }
   }
   $effect(() => { void files.changes; void load() })
@@ -34,22 +36,24 @@
     const n = new Set(picked)
     if (!n.delete(p)) n.add(p)
     picked = n
-    sure = false
+    asked = null
   }
   async function restore() {
     const ids = back.map((d) => d.id!)
     await files.run('restore', () => filesApi.restore(ids))
   }
   async function purge() {
-    const list = doomed.map((d) => d.path), n = list.length, bytes = size(doomed)
+    if (!asked || going) return
+    const list = asked, n = list.length, bytes = size(list)
     going = true
     try {
       const r = await filesApi.purge(list)
       const bad = r.failed.length
       files.say(r.done.length ? `Removed ${r.done.length === 1 ? '1 item' : r.done.length + ' items'} for good` : 'Nothing was removed',
         bad ? `${bad} of ${n} could not be removed. ${r.failed[0].error}` : bytes ? `${humanSize(bytes)} freed.` : '')
-    } catch (e) { files.say('Nothing was removed', (e as Error).message) }
-    going = sure = false
+    } catch (e) { files.say(e instanceof ApiError ? 'Nothing was removed' : 'No answer from the server', e instanceof ApiError ? e.message : LOST) }
+    going = false
+    asked = null
     picked = new Set()
     void load()
   }
@@ -83,14 +87,14 @@
   {/if}
 </div>
 {#if items?.length}
-  <footer class:ask={sure}>
-    {#if sure}
-      <p role="alert"><b>Remove {doomed.length === 1 ? `“${nameOf(doomed[0].path)}”` : `${doomed.length.toLocaleString()} items`} for good?</b> This can't be undone.</p>
-      <button class="btn" onclick={() => (sure = false)} disabled={going}>Keep them</button>
-      <button class="btn danger" onclick={purge} disabled={going}>{going ? 'Removing…' : 'Remove for good'}</button>
+  <footer class:ask={asked}>
+    {#if asked}
+      <p role="alert"><b>Remove {asked.length === 1 ? `“${asked[0].name}”` : `${asked.length.toLocaleString()} items`} for good?</b> This can't be undone.</p>
+      <button class="btn" onclick={() => (asked = null)} disabled={going}>Keep them</button>
+      <button class="btn danger" onclick={purge} disabled={going || files.busy}>{going ? 'Removing…' : 'Remove for good'}</button>
     {:else}
       <span class="sum">{chosen.length ? `${chosen.length.toLocaleString()} chosen · ${humanSize(size(chosen))}` : `${items.length.toLocaleString()} ${items.length === 1 ? 'item' : 'items'} · ${humanSize(size(items))}`}</span>
-      <button class="btn" disabled={!doomed.length} onclick={() => (sure = true)}>{chosen.length ? 'Remove for good…' : 'Empty Delete…'}</button>
+      <button class="btn" disabled={!doomed.length || files.busy} onclick={() => (asked = doomed)}>{chosen.length ? 'Remove for good…' : 'Empty Delete…'}</button>
       <button class="btn primary" disabled={!back.length || files.busy} onclick={restore}>Put back</button>
     {/if}
   </footer>

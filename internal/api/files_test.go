@@ -98,10 +98,11 @@ func TestFiles_RenameDeleteUndo(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	c.change("/api/files/delete", m{"paths": []string{"media/b/1.mp3"}})
-	if code := c.sendJSON("POST", "/api/files/purge", m{"paths": []string{"media/Delete/1.mp3"}}, nil); code != 400 {
+	if code := c.sendJSON("POST", "/api/files/purge", m{"items": []m{{"path": "media/Delete/1.mp3"}}}, nil); code != 400 {
 		t.Fatal(code) // not said that it is for good
 	}
-	if r := c.change("/api/files/purge", m{"paths": []string{"media/Delete/1.mp3"}, "forGood": true}); len(r.Done) != 1 {
+	c.getJSON("/api/files/deleted", &bin)
+	if r := c.change("/api/files/purge", m{"items": []m{{"path": "media/Delete/1.mp3", "stamp": bin.Items[0].Stamp}}, "forGood": true}); len(r.Done) != 1 {
 		t.Fatalf("%+v", r)
 	}
 	if _, err := os.Stat(filepath.Join(e.media, "Delete", "1.mp3")); err == nil {
@@ -141,7 +142,7 @@ func TestFiles_Refusals(t *testing.T) {
 		"/api/files/rename": {"items": []m{{"path": "media/a", "name": "b"}}}, "/api/files/names": {"paths": []string{"media/a"}, "template": "{rj}"},
 		"/api/files/up": {"paths": []string{"media/a"}}, "/api/files/up/plan": {"paths": []string{"media/a"}},
 		"/api/files/delete": {"paths": []string{"media/a"}}, "/api/files/undo": {"batch": 1}, "/api/files/restore": {"ids": []int{1}},
-		"/api/files/purge": {"paths": []string{"media/a"}, "forGood": true}, "/api/dupes/start": {}, "/api/dupes/stop": {}, "/api/dupes/delete": {"paths": []string{"media/a"}},
+		"/api/files/purge": {"items": []m{{"path": "media/a"}}, "forGood": true}, "/api/dupes/start": {}, "/api/dupes/stop": {}, "/api/dupes/delete": {"paths": []string{"media/a"}},
 	}
 	for p, b := range posts {
 		if code := u.sendJSON("POST", p, b, nil); code != 403 {
@@ -155,7 +156,7 @@ func TestFiles_Refusals(t *testing.T) {
 	}
 	for p, b := range map[string]m{
 		"/api/files/delete": {"paths": []string{"drives/Off/x"}}, "/api/files/rename": {"items": []m{{"path": "drives/Off/x", "name": "b"}}},
-		"/api/files/up": {"paths": []string{"media/a", "drives/Off/x"}}, "/api/files/purge": {"paths": []string{"drives/Off/Delete/x"}, "forGood": true},
+		"/api/files/up": {"paths": []string{"media/a", "drives/Off/x"}}, "/api/files/purge": {"items": []m{{"path": "drives/Off/Delete/x"}}, "forGood": true},
 	} {
 		if code := c.sendJSON("POST", p, b, nil); code != 409 {
 			t.Errorf("%s on a drive that is away: %d", p, code)

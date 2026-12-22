@@ -233,7 +233,7 @@
   // F2 and Delete, as in any file manager. Only while the list has the focus.
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape' && picking) picking = false
-    if (!files.allowed || keysBlocked(e) || player.viewOpen || isTyping(e.target as Element) || e.ctrlKey || e.metaKey || e.altKey || !picked.length) return
+    if (!files.allowed || keysBlocked(e) || player.viewOpen || !(e.target as Element).closest('[role=listbox]') || isTyping(e.target as Element) || e.ctrlKey || e.metaKey || e.altKey || !picked.length) return
     if (e.key === 'F2') files.start('rename', picked)
     else if (e.key === 'Delete' && !e.shiftKey) files.start('delete', picked)
     else return

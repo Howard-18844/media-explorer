@@ -6,7 +6,7 @@
   import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, HISTORY, PLAYLISTS, isListPage } from '../lib/nav'
   import { actions } from '../lib/actions.svelte'
   import { files } from '../lib/files.svelte'
-  import { filesApi, movedEntries, movedPath, type Change } from '../lib/files'
+  import { canGuess, filesApi, movedEntries, movedPath, type Change } from '../lib/files'
   import FileActions from './FileActions.svelte'
   import Icon from './Icon.svelte'
   import ListPage from './ListPage.svelte'
@@ -385,12 +385,19 @@
   // Files were renamed, moved or deleted. Before the server has answered (sure: false) only the
   // open lists change; then every place that knows the old paths follows, and all is read again.
   $effect(() => { files.allowed = isAdmin })
+  let guessed: { entries: Entry[]; results: Entry[]; was: { entries: Entry[]; results: Entry[] } } | null = null
   files.changed = (done: Change[], sure: boolean) => {
+    if (!sure && !(canGuess(entries, done) && canGuess(results, done))) return false
+    // Lists read again meanwhile are true already.
+    if (guessed && entries === guessed.entries) entries = guessed.was.entries
+    if (guessed && results === guessed.results) results = guessed.was.results
+    const was = { entries, results }
     refreshSeq++ // an answer already on its way predates this
     coming.clear()
     entries = movedEntries(entries, done, isBrowseLoc(current) && !isLibrary(current) && !isFavorites(current) && !isBelow(current) ? current : null)
     results = movedEntries(results, done, null)
-    if (!sure) return
+    guessed = sure ? null : { entries, results, was }
+    if (!sure) return true
     void refreshTree(done)
     pages.clear()
     keptLists.clear()
@@ -403,6 +410,7 @@
     const now = here ? movedPath(here, done) : here
     if (now !== here) void go(now === null ? (parentOf(done.find((c) => c.from && !c.to && (here + '/').startsWith(c.from + '/'))?.from ?? '') ?? HOME) : current.slice(0, current.length - here.length) + now, null, true)
     else scheduleRefresh()
+    return true
   }
   // Details were corrected: fetch what is shown again.
   function workChanged() {

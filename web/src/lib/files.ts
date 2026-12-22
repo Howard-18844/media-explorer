@@ -8,7 +8,7 @@ export type ChangeResult = { batch?: number; done: Change[]; failed: Failure[]; 
 export type UpPlan = { path: string; to: string; name: string; newName?: string; count: number; renamed?: { path: string; name: string }[]; error?: string }
 export type NamePreview = { path: string; name: string; dir?: boolean; newName?: string; missing?: string[]; cut?: boolean; error?: string }
 export type Deleted = {
-  id?: number; path: string; name: string; drive: string; from?: string; dir?: boolean; kind: Entry['kind']; size: number; files: number; at?: number; offline?: boolean
+  id?: number; path: string; name: string; drive: string; from?: string; dir?: boolean; kind: Entry['kind']; size: number; files: number; at?: number; offline?: boolean; stamp?: string
 }
 export type Recent = { batch: number; kind: 'rename' | 'move' | 'delete' | 'restore'; count: number; from: string; to: string; at: number }
 export type DupeStatus = {
@@ -31,7 +31,7 @@ export const filesApi = {
   changes: () => call<{ changes: Recent[] }>('GET', '/api/files/changes'),
   deleted: () => call<{ items: Deleted[] }>('GET', '/api/files/deleted'),
   restore: (ids: number[]) => call<ChangeResult>('POST', '/api/files/restore', { ids }),
-  purge: (paths: string[]) => call<ChangeResult>('POST', '/api/files/purge', { paths, forGood: true }),
+  purge: (list: Deleted[]) => call<ChangeResult>('POST', '/api/files/purge', { items: list.map(({ path, stamp }) => ({ path, stamp })), forGood: true }),
   dupes: () => call<DupeStatus>('GET', '/api/dupes'),
   dupesStart: (minSize: number, now: boolean) => call<DupeStatus>('POST', '/api/dupes/start', { minSize, now }),
   dupesStop: () => call<DupeStatus>('POST', '/api/dupes/stop'),
@@ -74,6 +74,13 @@ export function movedEntries(list: Entry[], done: Change[], here: string | null)
     out.push(name === e.name ? { ...e, path } : { ...e, path, name, label: undefined })
   }
   return same ? list : out
+}
+
+// canGuess: whether a list may show the changes before the server has made them. Not when a new
+// name is taken there: two rows would stand for one file, and the next key press could hit the wrong one.
+export function canGuess(list: Entry[], done: Change[]): boolean {
+  const to = new Set(done.map((c) => c.to))
+  return !list.some((e) => to.has(e.path))
 }
 
 const TOLD = { rename: 'Renamed', move: 'Moved', delete: 'Deleted', restore: 'Put back' }

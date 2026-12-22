@@ -228,8 +228,8 @@ func (s *server) filesRestore(w http.ResponseWriter, r *http.Request) {
 // so nothing goes that the user did not see.
 func (s *server) filesPurge(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Paths   []string `json:"paths"`
-		ForGood bool     `json:"forGood"`
+		Items   []fileops.Doomed `json:"items"`
+		ForGood bool             `json:"forGood"`
 	}
 	if !decodeBody(w, r, &in, true) {
 		return
@@ -238,8 +238,12 @@ func (s *server) filesPurge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "forGood must be true: this can't be undone")
 		return
 	}
-	if s.canChange(w, in.Paths) {
-		writeJSON(w, http.StatusOK, s.Files.Purge(in.Paths))
+	paths := make([]string, len(in.Items))
+	for i, d := range in.Items {
+		paths[i] = d.Path
+	}
+	if s.canChange(w, paths) {
+		writeJSON(w, http.StatusOK, s.Files.Purge(in.Items))
 	}
 }
 

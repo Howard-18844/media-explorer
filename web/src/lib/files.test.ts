@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Entry } from './api'
-import { onDrive, failures, movedEntries, movedPath, nameParts, told } from './files'
+import { ApiError, type Entry } from './api'
+import { canGuess, onDrive, failures, movedEntries, movedPath, nameParts, told } from './files'
+import { files } from './files.svelte'
 
 const e = (path: string, p: Partial<Entry> = {}) => ({ id: 1, name: path.slice(path.lastIndexOf('/') + 1), path, kind: 'audio', size: 1, mtime: 1, ...p }) as Entry
 
@@ -20,6 +21,26 @@ describe('after a change', () => {
     expect(movedEntries(l, done, 'M/a').map((x) => [x.name, x.label])).toEqual([['zwei.mp3', undefined]])
     expect(movedEntries(l, done, null).map((x) => x.path)).toEqual(['M/1.mp3', 'M/a/zwei.mp3'])
     expect(movedEntries(l, [{ from: 'M/x', to: 'M/y' }], 'M/a')).toBe(l)
+  })
+  it('shows no guess when the new name is taken', () => {
+    const l = [e('M/a.mp3'), e('M/b.mp3')]
+    expect(canGuess(l, [{ from: 'M/a.mp3', to: 'M/b.mp3' }])).toBe(false)
+    expect(canGuess(l, [{ from: 'M/a.mp3', to: 'M/c.mp3' }])).toBe(true)
+    expect(canGuess(l, [{ from: 'M/a.mp3' }])).toBe(true)
+  })
+  it('a refused change leads a selection back, and no answer is not called a refusal', async () => {
+    const seen: unknown[] = []
+    files.changed = (done, sure) => { seen.push([done, sure, files.last]); return true }
+    const guess = [{ from: 'M/a', to: 'M/b' }]
+    await files.run('rename', () => Promise.reject(new ApiError('No.', 400)), guess)
+    expect(seen).toEqual([[guess, false, guess], [[], true, [{ from: 'M/b', to: 'M/a' }]]])
+    expect(files.said?.text).toBe('Nothing was changed')
+    await files.run('rename', () => Promise.reject(new TypeError('Failed to fetch')), guess)
+    expect(files.said?.text).toBe('No answer from the server')
+    seen.length = 0
+    files.changed = (done, sure) => { seen.push([sure, files.last]); return sure }
+    await files.run('rename', () => Promise.reject(new ApiError('No.', 400)), guess)
+    expect(seen[1]).toEqual([true, []])
   })
   it('names a copy without its drive', () => {
     expect(onDrive({ path: 'Movies/a/b.mkv', drive: 'Movies' })).toBe('a/b.mkv')

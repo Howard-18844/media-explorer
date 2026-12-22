@@ -28,7 +28,7 @@
     try {
       const r = await filesApi.dupeGroups(works, more ? (groups?.length ?? 0) : 0)
       if (n !== seq) return
-      groups = more ? [...(groups ?? []), ...r.groups] : r.groups
+      groups = more ? [...(groups ?? []), ...r.groups.filter((g) => !groups?.some((h) => h.key === g.key))] : r.groups
       total = r.total
       wasted = r.wasted
       error = ''

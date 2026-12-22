@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -28,6 +29,17 @@ type Deleted struct {
 	Files   int    `json:"files"`
 	At      int64  `json:"at,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	Stamp   string `json:"stamp,omitempty"` // which thing this is: another one can get the same path later
+}
+
+// Doomed is one thing to remove for good, as the page saw it.
+type Doomed struct {
+	Path  string `json:"path"`
+	Stamp string `json:"stamp"`
+}
+
+func stamp(id, at int64, fi fs.FileInfo) string {
+	return fmt.Sprintf("%d.%d.%t.%d.%d", id, at, fi.IsDir(), fi.Size(), fi.ModTime().UnixNano())
 }
 
 type trashRow struct {
@@ -109,14 +121,18 @@ func (s *Service) Trash() ([]Deleted, error) {
 		}
 		for _, e := range entries {
 			rel := joinRel(dirRel, e.Name())
+			fi, err := os.Lstat(filepath.Join(abs, e.Name()))
+			if err != nil {
+				continue // gone just now
+			}
 			if t := known[d.root.Name+"\x00"+rel]; t != nil {
-				t.seen = true
+				t.seen, t.Stamp = true, stamp(t.ID, t.At, fi)
 				continue
 			}
-			f := Deleted{Path: client(d.root.Name, rel), Name: e.Name(), Drive: driveName(d.root, rel), Dir: e.IsDir(), Kind: "other", Files: 1}
+			f := Deleted{Path: client(d.root.Name, rel), Name: e.Name(), Drive: driveName(d.root, rel), Dir: e.IsDir(), Kind: "other", Files: 1, Stamp: stamp(0, 0, fi)}
 			if e.IsDir() {
 				f.Kind, f.Files = "dir", 0
-			} else if fi, err := e.Info(); err == nil {
+			} else {
 				f.Size = fi.Size()
 			}
 			foreign = append(foreign, f)
@@ -205,23 +221,23 @@ func (s *Service) restore(root config.Root, batch int64, t *trashRow, r *Result)
 }
 
 // Purge removes things in a Delete folder for good. Each path must name one
-// thing directly in it.
-func (s *Service) Purge(paths []string) *Result {
+// thing directly in it, and still be the thing that was listed.
+func (s *Service) Purge(items []Doomed) *Result {
 	r := newResult()
 	_, end := s.begin()
 	defer end()
-	for _, p := range paths {
-		if err := s.purge(p, r); err != nil {
-			r.fail(p, err)
+	for _, d := range items {
+		if err := s.purge(d); err != nil {
+			r.fail(d.Path, err)
 			continue
 		}
-		r.Done = append(r.Done, Change{From: p})
+		r.Done = append(r.Done, Change{From: d.Path})
 	}
 	return r
 }
 
-func (s *Service) purge(p string, r *Result) error {
-	root, rel, err := s.Roots.Split(p)
+func (s *Service) purge(d Doomed) error {
+	root, rel, err := s.Roots.Split(d.Path)
 	if err != nil {
 		return err
 	}
@@ -243,6 +259,15 @@ func (s *Service) purge(p string, r *Result) error {
 	fi, err := os.Lstat(abs)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	if err == nil {
+		var id, at int64
+		if err := s.DB.QueryRow(`SELECT id, deleted_at FROM trash WHERE root=? AND rel=?`, root.Name, rel).Scan(&id, &at); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if d.Stamp != stamp(id, at, fi) {
+			return Refusal("It has changed since the list was read. Look at it again first.")
+		}
 	}
 	if err == nil && fi.IsDir() && s.holdsKept(abs) {
 		return Refusal("It holds a folder this app itself works from.")

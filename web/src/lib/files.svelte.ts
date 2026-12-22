@@ -1,12 +1,14 @@
 // What the file actions show, wherever they were started: which window is open, and the line that
 // says what was done, with Undo. Layout fills in `changed` and says who may use them.
-import type { Entry } from './api'
+import { ApiError, type Entry } from './api'
 import { failures, filesApi, nameOf, told, type Change, type ChangeResult, type Doing } from './files'
 
 export type Ask = { what: 'rename' | 'names' | 'up' | 'delete'; entries: Entry[] }
 export type Page = 'deleted' | 'dupes' | 'changes'
 export type Said = { text: string; bad?: string; batch?: number; seq: number }
 
+// Without an answer the server may still have done it.
+export const LOST = 'The connection was lost, so it may have been done. Look at the list or at Recent changes.'
 const OFF = 'Its drive is not connected. Connect it and try again.'
 
 class Files {
@@ -16,8 +18,9 @@ class Files {
   said = $state.raw<Said | null>(null)
   busy = $state(false)
   changes = $state(0) // goes up with every change, for lists that are open
-  // sure: the server did it; before that a list only shows what is about to be.
-  changed: (done: Change[], sure: boolean) => void = () => {}
+  // sure: the server did it, and what was only shown before is taken back; before that a list
+  // shows what is about to be, or answers false and shows nothing yet.
+  changed: (done: Change[], sure: boolean) => boolean = () => false
   last: Change[] = [] // the change being shown, so a selection can follow its files
   private seq = 0
 
@@ -27,10 +30,12 @@ class Files {
   async run(kind: Doing | 'undo', call: () => Promise<ChangeResult>, guess: Change[] = []): Promise<ChangeResult | null> {
     this.busy = true
     this.last = guess
-    if (guess.length) this.changed(guess, false)
+    if (guess.length && !this.changed(guess, false)) this.last = guess = []
+    // A selection goes back to the old names, then on to what was really done.
+    const undone = guess.filter((c) => c.to).map((c) => ({ from: c.to, to: c.from })).reverse()
     try {
       const r = await call()
-      this.last = [...guess, ...r.done]
+      this.last = [...undone, ...r.done]
       this.changed(r.done, true)
       const n = r.done.length
       const first = r.done[0]
@@ -39,14 +44,17 @@ class Files {
       this.say(text, [failures(r.failed), r.note ?? ''].filter(Boolean).join(' '), n && kind !== 'undo' ? r.batch : undefined)
       return r
     } catch (e) {
+      this.last = undone
       this.changed([], true)
       const m = (e as Error).message
-      this.say('Nothing was changed', m === 'offline' ? OFF : m === 'admin' ? 'Only an admin can change files.' : m || 'The server could not be reached. Try again.')
+      if (!(e instanceof ApiError)) this.say('No answer from the server', LOST)
+      else this.say('Nothing was changed', m === 'offline' ? OFF : m === 'admin' ? 'Only an admin can change files.' : m || 'The server could not be reached. Try again.')
       return null
     } finally {
       this.busy = false
       this.changes++
-      setTimeout(() => (this.last = []), 500)
+      const mine = this.last
+      setTimeout(() => { if (this.last === mine) this.last = [] }, 500)
     }
   }
   delete(entries: Entry[]) {

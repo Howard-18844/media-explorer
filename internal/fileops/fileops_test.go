@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -310,6 +311,47 @@ func TestRename_OntoWhatIsLeftOfAnother(t *testing.T) {
 	e.same("favourites", []string{"1", "2"}, e.strs(`SELECT user_id FROM favorites WHERE rel='gone' ORDER BY 1`))
 }
 
+// purge removes what the list shows at these paths now.
+func (e *env) purge(paths ...string) *Result {
+	list, _ := e.s.Trash()
+	var items []Doomed
+	for _, p := range paths {
+		d := Doomed{Path: p}
+		for _, t := range list {
+			if t.Path == p {
+				d.Stamp = t.Stamp
+			}
+		}
+		items = append(items, d)
+	}
+	return e.s.Purge(items)
+}
+
+// A list read earlier must not remove something else that has the name now.
+func TestPurge_OnlyWhatWasListed(t *testing.T) {
+	e := library(t)
+	e.ok(e.s.Delete(ctx, []string{"M/Film.mkv"}))
+	list, err := e.s.Trash()
+	if err != nil || len(list) != 1 || list[0].Stamp == "" {
+		t.Fatalf("%+v %v", list, err)
+	}
+	old := []Doomed{{list[0].Path, list[0].Stamp}}
+	e.ok(e.s.Restore(ctx, []int64{list[0].ID}))
+	os.WriteFile(e.abs("M/Film.mkv"), []byte("something else now"), 0o644)
+	e.scan()
+	e.ok(e.s.Delete(ctx, []string{"M/Film.mkv"}))
+	e.refused(e.s.Purge(old), "has changed")
+	e.refused(e.s.Purge([]Doomed{{Path: "M/Delete/Film.mkv"}}), "has changed")
+	e.exists("M/Delete/Film.mkv", true)
+	e.write("M/Delete/foreign.txt")
+	list, _ = e.s.Trash()
+	i := slices.IndexFunc(list, func(d Deleted) bool { return d.Path == "M/Delete/foreign.txt" })
+	os.WriteFile(e.abs("M/Delete/foreign.txt"), []byte("written again, longer"), 0o644)
+	e.refused(e.s.Purge([]Doomed{{list[i].Path, list[i].Stamp}}), "has changed")
+	e.ok(e.purge("M/Delete/Film.mkv", "M/Delete/foreign.txt"))
+	e.exists("M/Delete/Film.mkv", false)
+}
+
 func TestDelete_Restore_Purge(t *testing.T) {
 	e := library(t)
 	before := e.state()
@@ -347,11 +389,11 @@ func TestDelete_Restore_Purge(t *testing.T) {
 	if second.Name != "Film.mkv" {
 		t.Fatalf("%+v", second)
 	}
-	p := e.s.Purge([]string{"M/Delete/Film (2).mkv", "M/Delete/foreign.txt"})
+	p := e.purge("M/Delete/Film (2).mkv", "M/Delete/foreign.txt")
 	e.ok(p)
 	e.exists("M/Delete/Film (2).mkv", false)
 	for _, bad := range []string{"M/Film 2.srt", "M/Delete", "M", "M/Delete/作品/cover.jpg", "R/D1", "R/D1/Delete", "R/D1/a", "M/Delete/../Film 2.srt"} {
-		e.refused(e.s.Purge([]string{bad}), "Only what is in Delete")
+		e.refused(e.purge(bad), "Only what is in Delete")
 	}
 	e.ok(e.s.Undo(ctx, r.Batch))
 	os.Remove(e.abs("M/Delete"))
@@ -569,7 +611,7 @@ func TestLinksAndKeptFolders(t *testing.T) {
 		t.Skip("no links here: ", err)
 	}
 	e.ok(e.s.Delete(ctx, []string{"M/作品"}))
-	e.ok(e.s.Purge([]string{"M/Delete/作品"}))
+	e.ok(e.purge("M/Delete/作品"))
 	if _, err := os.Stat(filepath.Join(outside, "keep.txt")); err != nil {
 		t.Fatal("removing followed a link")
 	}
