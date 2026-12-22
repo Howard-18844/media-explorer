@@ -1,4 +1,5 @@
 import type { SubTrack } from './subtitles'
+import type { Pv } from './covers'
 export type Entry = {
   id: number
   name: string
@@ -12,6 +13,8 @@ export type Entry = {
   broken?: string
   thumb?: string // a picture, a video's frame, or a song's art
   cover?: string // a plain folder's cover picture
+  coverVideo?: string // songs: the clip chosen for their folder, looping while they play
+  coverStill?: boolean // songs: a picture was chosen for their folder
   mosaic?: number[]
   location?: string
   offline?: boolean
@@ -112,7 +115,7 @@ export type ContinueItem = {
   folder: string
   folderName: string
 }
-export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; editions?: WorkEdition[] }
+export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; editions?: WorkEdition[]; pv?: Pv }
 export type PlayInfo = {
   mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
   url: string
@@ -281,7 +284,7 @@ export const api = {
   },
   events(on: (type: string, data: any) => void): () => void {
     const es = new EventSource('/api/events')
-    for (const t of ['thumb', 'dir', 'volume', 'library']) {
+    for (const t of ['thumb', 'dir', 'volume', 'library', 'covers']) {
       es.addEventListener(t, (e) => {
         try {
           on(t, JSON.parse((e as MessageEvent).data))

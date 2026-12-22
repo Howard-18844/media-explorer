@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
@@ -54,6 +56,11 @@ type Deps struct {
 	TranscodeLimit int
 	// Meta looks up details of ASMR and JAV works; nil: turned off.
 	Meta *metadata.Service
+	// Covers keeps covers from DLsite; nil: none.
+	Covers *covers.Service
+	// Rescan indexes one folder now, for a file just put there; nil: it waits
+	// for the watcher.
+	Rescan func(ctx context.Context, root config.Root, rel string) error
 	// AdultFolders are words (lower case) in the names of folders of ASMR and
 	// JAV works, for SFW mode.
 	AdultFolders []string
@@ -125,6 +132,7 @@ func (s *server) handler() http.Handler {
 	s.registerWorks(in)
 	s.registerSearch(in)
 	s.registerWorkPage(in)
+	s.registerCovers(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	s.registerSound(in)

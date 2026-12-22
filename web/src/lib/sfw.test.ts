@@ -65,3 +65,12 @@ describe('blocked tags', () => {
     blockedTags.show = false
   })
 })
+
+it('hides pictures kept from DLsite unless their work is for all ages', () => {
+  sfw.set(true)
+  expect(sfw.hidesPic('/api/cover/ab.jpg?rated=0&v=256')).toBe(true)
+  expect(sfw.hidesPic('/api/cover/ab.jpg?rated=1&v=256')).toBe(false)
+  expect(sfw.hidesPic('/api/covers/sample?code=RJ1&rated=0')).toBe(true)
+  sfw.set(false)
+  expect(sfw.hidesPic('/api/cover/ab.jpg?rated=0&v=256')).toBe(false)
+})

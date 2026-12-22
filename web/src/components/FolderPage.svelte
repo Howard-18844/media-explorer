@@ -23,6 +23,10 @@
   import CodeChip from './CodeChip.svelte'
   import TrackList from './TrackList.svelte'
   import SimilarWorks from './SimilarWorks.svelte'
+  import PosterTools from './PosterTools.svelte'
+  import SampleVideo from './SampleVideo.svelte'
+  import ContextMenu from './ContextMenu.svelte'
+  import { firstTrack, positionOf } from '../lib/covers'
 
   let { data, highlight = null, hideWatched = false, onPlay, onBrowse, onOpenFolder, onMark, onHideWatched, onTerm, onWork, onOpenWork }: {
     data: FolderData
@@ -58,7 +62,7 @@
     return parts.join(' · ')
   })
   // With watched tracks hidden, Play starts at the first one that is left.
-  const first = $derived((hideWatched && tracks.find((t) => !t.watched)) || tracks[0])
+  const first = $derived(firstTrack(tracks, data.pv, hideWatched))
   // The track a "Resume" button continues: the highlighted one when it has a position, else the
   // first track the user stopped part-way through.
   const resume = $derived.by(() => {
@@ -73,25 +77,45 @@
   const bgVideo = $derived(sfw.pic(data.backdropVideo))
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
+  const bgAt = $derived(positionOf(bg)) // where the picture was moved to, if it was
+
+  let menu = $state<{ x: number; y: number } | null>(null)
+  let more: HTMLButtonElement | undefined = $state()
+  function openMenu() {
+    const r = more!.getBoundingClientRect()
+    menu = { x: r.left, y: r.bottom + 6 }
+  }
+  const covers = (view?: 'position') => (actions.cover = { path: data.entry.path, name: name.title, view })
+
+  // The PV large: in the player like any video; DLsite's sample is not one of the files.
+  let sample = $state('')
+  function openPv() {
+    const pv = data.pv
+    if (pv?.entry) void player.play([pv.entry], 0, { folder: data.entry.path, title: name.title }, { startMs: 0 })
+    else if (pv?.sample) { if (!player.paused) player.toggle(); sample = pv.sample }
+  }
+
   const secret = $derived(sfw.hides(data.entry.path))
   const name = $derived(titleOf(sfw.name(data.entry.path, tr(data.title || data.entry.name)), own ? work?.code : ''))
 </script>
 
+{#snippet tools()}<PosterTools path={data.entry.path} name={name.title} pv={data.pv} onOpen={openPv} />{/snippet}
+
 <div class="page" class:has-bg={!!bg || !!bgVideo}>
   {#if bgVideo && !reduceMotion}
     <!-- cover.mp4 stands in for a missing backdrop image: muted, looping, behind the shade. -->
-    <video class="bg video" src={bgVideo} autoplay muted loop playsinline
+    <video class="bg video" src={bgVideo} style:object-position={positionOf(bgVideo) || null} autoplay muted loop playsinline
       disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1"></video>
   {:else if bg}
-    <div class="bg" class:blur={!data.backdrop} style="background-image:url('{bg}')" aria-hidden="true"></div>
+    <div class="bg" class:blur={!data.backdrop} style="background-image:url('{bg}')" style:background-position={bgAt || null} aria-hidden="true"></div>
   {/if}
   <div class="shade" aria-hidden="true"></div>
   <div class="content">
     <div class="hero">
       {#if data.poster}
-        {#key data.entry.path}<div class="poster" data-cover={data.entry.path} data-shape="own"><ThumbImg url={data.poster} kind="dir" iconSize={56} /></div>{/key}
+        {#key data.entry.path}<div class="poster" data-cover={data.entry.path} data-shape="own"><ThumbImg url={data.poster} kind="dir" iconSize={56} />{@render tools()}</div>{/key}
       {:else}
-        <div class="poster icon"><KindIcon kind={tracks[0]?.kind ?? 'dir'} size={56} /></div>
+        <div class="poster icon"><KindIcon kind={tracks[0]?.kind ?? 'dir'} size={56} />{@render tools()}</div>
       {/if}
       <div class="info">
         <h1>{name.title}{#if (work || name.code) && !secret}{' '}<span class="hcode"><CodeChip code={work?.code ?? name.code} /></span>{/if}</h1>
@@ -111,12 +135,13 @@
             </button>
             <button class="btn" onclick={() => onPlay(resume.track, 0)}>Start over</button>
           {:else if tracks.length}
-            <button class="btn primary" onclick={() => onPlay(first, 0)}>
+            <button class="btn primary" onclick={() => onPlay(first!, 0)}>
               <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>Play
             </button>
           {/if}
           <MarkButtons entry={data.entry} {onMark} compact />
           {#if tracks.length || data.folders?.length}<button class="iconbtn" aria-label="Add to playlist" title="Add to playlist" onclick={() => (actions.addTo = [data.entry])}><Icon name="plus" /></button>{/if}
+          <button class="iconbtn" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={!!menu} bind:this={more} onclick={openMenu}><Icon name="dots" /></button>
           <span class="yours"><span aria-hidden="true">Your rating</span><Stars entry={data.entry} /></span>
         </div>
         <div class="wd">
@@ -156,6 +181,11 @@
     {#if work}<SimilarWorks path={data.entry.path} code={work.code} onOpen={onOpenWork} />{/if}
   </div>
 </div>
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) more?.focus() }}
+    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }]} />
+{/if}
+{#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 
 <style>
   .page { position: relative; height: 100%; overflow: hidden auto; isolation: isolate; background: var(--bg); }

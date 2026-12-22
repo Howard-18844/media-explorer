@@ -27,6 +27,7 @@ type Facts struct {
 	Root     string // the code all its editions share
 	Langs    []string // every language it can be had in here: "ja", "en", "zh-hant", …
 	Editions []Edition
+	Media    Media // its pictures and sample videos
 }
 
 // Edition is one language edition of a work.
@@ -40,7 +41,7 @@ var (
 // facts reads them from DLsite's answer. Whatever is missing or has another
 // form than expected is left out: it never costs the work its details.
 func (p dlProduct) facts() *Facts {
-	f := &Facts{Age: p.age(), Lang: p.Translation.Lang, Langs: p.langs()}
+	f := &Facts{Age: p.age(), Lang: p.Translation.Lang, Langs: p.langs(), Media: p.media()}
 	if siteRe.MatchString(p.Site) {
 		f.Site = p.Site
 	}
@@ -127,6 +128,11 @@ func storeFacts(tx *sql.Tx, code string, f *Facts) error {
 		ON CONFLICT(code) DO UPDATE SET age=excluded.age, votes=excluded.votes, site=excluded.site, lang=excluded.lang, root=excluded.root, langs=excluded.langs`,
 		code, f.Age, f.Votes, f.Site, f.Lang, f.Root, langs); err != nil {
 		return err
+	}
+	if len(f.Media.Pictures) > 0 {
+		if err := StoreMedia(tx, code, f.Media); err != nil {
+			return err
+		}
 	}
 	list, listed := f.Editions, false
 	for _, e := range list {

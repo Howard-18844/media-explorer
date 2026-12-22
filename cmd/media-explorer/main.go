@@ -23,6 +23,7 @@ import (
 	"github.com/davidho/media-explorer/internal/api"
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/db"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
@@ -158,6 +159,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		return err
 	}
 	clients := &ai.Clients{S: svc}
+	art := &covers.Service{DB: database, Dir: filepath.Join(dataDir, "covers"), Idle: gate, Bus: bus}
 	var meta *metadata.Service
 	if cfg.Metadata {
 		meta = &metadata.Service{DB: database, C: metadata.NewClient(svc.Proxy()), Bus: bus,
@@ -166,6 +168,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 			Pages:    ai.Vision{Clients: clients},
 			ReadFile: func(root, rel string) ([]byte, error) { return readIndexed(roots, root, rel) }}
 		svc.OnChange(func() { meta.C.SetProxy(svc.Proxy()) })
+		art.C, meta.Then = meta.C, art.Pass
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.Run(ctx) }()
 	}
@@ -179,6 +182,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
+		Covers: art, Rescan: watcher.RescanDir,
 		AdultFolders: append(append([]string{}, cfg.ASMRFolders...), cfg.JAVFolders...),
 		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients,
 		Health: func() map[string]any {

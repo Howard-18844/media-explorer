@@ -26,7 +26,8 @@ func (s *server) registerMarks(mux *http.ServeMux) {
 // a folder being watched: not its cover clip, nothing hidden. The first two
 // terms are spelled like the files_lengths index so it can be used.
 const mediaWhere = `c.is_dir=0 AND c.kind IN ('audio','video')
-	AND (c.name NOT LIKE 'cover.%' OR c.name LIKE 'cover.%.%') AND c.name NOT LIKE '.%' AND c.rel NOT LIKE '.%' AND c.rel NOT LIKE '%/.%'`
+	AND (c.name NOT LIKE 'cover.%' OR c.name LIKE 'cover.%.%') AND c.name NOT LIKE '.%' AND c.rel NOT LIKE '.%' AND c.rel NOT LIKE '%/.%'
+	AND NOT EXISTS(SELECT 1 FROM cover_files a WHERE a.root=c.root AND a.rel=c.rel)`
 
 // markSet is one user's watched files and favourites.
 type markSet struct {
@@ -385,6 +386,7 @@ func (d *Deps) coversFor(rows []index.FileRow, l *listing) (map[int64]index.File
 	if err != nil {
 		return nil, err
 	}
+	l.audio = holdsAudio
 	dirs := map[string][2]string{}
 	perDir := map[string][]string{} // files in one folder share the search
 	for _, f := range rows {

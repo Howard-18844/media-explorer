@@ -41,6 +41,8 @@ class Sfw {
   }
   // hidesPic: the same for a picture or clip, by its address.
   hidesPic(url: string | undefined): boolean {
+    // Pictures and samples from DLsite are not files here: their address says when they are not for all ages.
+    if (this.on && url && /[?&]rated=0\b/.test(url)) return true
     const id = this.on && url ? idOf(url) : 0
     if (!id) return false
     this.want(id, '')

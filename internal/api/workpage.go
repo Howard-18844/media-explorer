@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/metadata"
@@ -112,6 +113,9 @@ func (s *server) trackTree(uid int64, row index.FileRow, direct []index.FileRow)
 	below, err := s.Store.Select(context.Background(), `f.root=? AND f.rel > ? AND f.rel < ? AND f.parent_rel<>?
 			AND (f.is_dir=1 OR f.kind IN ('audio','video'))`, "", []any{row.Root, row.Rel + "/", row.Rel + "0", row.Rel}, treeMax+1, nil)
 	if err != nil || len(below) > treeMax {
+		return nil, err
+	}
+	if below, err = covers.NotArt(s.Store.DB, below); err != nil {
 		return nil, err
 	}
 	top, err := s.Store.Children(row.Root, row.Rel)
