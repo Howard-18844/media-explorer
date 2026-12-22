@@ -172,7 +172,7 @@
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
   .actions .iconbtn { width: 36px; height: 36px; border-radius: 999px; color: inherit; }
   .actions :global(.marks.compact) { gap: 8px; }
-  .yours { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--muted); font-size: 13px; }
+  .yours { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
   .kinds { margin: 0 4px 0 6px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .toggle { height: 32px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; }
@@ -193,7 +193,7 @@
     .poster { height: 168px; }
     h1 { font-size: 23px; }
     .info { min-width: 100%; }
-    .yours { margin-left: 0; width: 100%; }
+    .yours { width: 100%; }
     .kinds { display: none; }
   }
   @media (pointer: coarse) { .actions .btn { height: 42px; } .actions :global(.m), .actions .iconbtn { width: 42px; height: 42px; } .toggle { height: 40px; } }
