@@ -72,6 +72,24 @@ func TestStore_KeepsFactsByCode(t *testing.T) {
 	}
 }
 
+// One edition's answer names the original, another's only has the list, and
+// its first is not the original: still one group.
+func TestStore_EditionsStayOneGroup(t *testing.T) {
+	s, _ := newService(t)
+	list := []Edition{{"RJ01000001", "JPN", ""}, {"RJ01000002", "ENG", ""}}
+	for i, f := range []Facts{{Root: "RJ01000001", Editions: list}, {Root: "RJ01000002", Editions: list}, {Root: "RJ01000002", Lang: "KO_KR"}} {
+		code := []string{"RJ01000002", "RJ01000001", "RJ01000003"}[i]
+		if err := s.save("m", code, Work{Source: "dlsite", Code: code, Facts: &f}, "ok", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows, roots int
+	s.DB.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT root) FROM work_editions`).Scan(&rows, &roots)
+	if rows != 3 || roots != 1 {
+		t.Errorf("%d editions under %d roots", rows, roots)
+	}
+}
+
 // Works looked up before facts were kept are asked for once more, once.
 func TestPass_FillsInFacts(t *testing.T) {
 	s, web := newService(t)

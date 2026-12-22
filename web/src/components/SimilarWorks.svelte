@@ -6,14 +6,18 @@
 
   // Works of the library like this one, each with the reason. Last on the page, so it can arrive
   // after the rest without moving anything.
-  let { path, onOpen }: { path: string; onOpen: (e: Entry) => void } = $props()
+  let { path, code, onOpen }: { path: string; code: string; onOpen: (e: Entry) => void } = $props()
   let list = $state.raw<SimilarWorks | null>(null)
   let failed = $state(false)
   let width = $state(1024)
   let again = $state(0)
 
+  // The values: a refresh of the same work asks for nothing new, a corrected one does.
+  const here = $derived(path)
+  const which = $derived(code)
   $effect(() => {
-    const p = path
+    const p = here
+    void which
     void again
     failed = false
     list = (keptLists.get('similar:' + p) as SimilarWorks | undefined) ?? null
@@ -33,7 +37,7 @@
   <section aria-labelledby="similar-title">
     <h2 id="similar-title">Similar works</h2>
     <ul>
-      {#each list.entries as e (e.path)}<li><WorkCard entry={e} why={whyText(list.why[e.path])} small={width < 768} {onOpen} /></li>{/each}
+      {#each list.entries as e (e.path)}<li><WorkCard entry={e} why={whyText(list.why[e.path], e.work)} small={width < 768} {onOpen} /></li>{/each}
     </ul>
   </section>
 {:else if failed}

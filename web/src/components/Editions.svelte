@@ -12,7 +12,7 @@
   } = $props()
   const here = $derived(editions.filter((e) => e.current || e.copies?.length))
   const missing = $derived(editions.filter((e) => !e.current && !e.copies?.length))
-  const inside = (e: Entry) => path === e.path || path.startsWith(e.path + '/')
+  const inside = (e: Entry) => path === e.path || path.startsWith(e.path + '/') || e.path.startsWith(path + '/')
 </script>
 
 <div class="eds">

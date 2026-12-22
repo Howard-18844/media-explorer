@@ -100,7 +100,7 @@ func Editions(db *sql.DB, code string) ([]Edition, error) {
 			at[e.Code] = i
 			all = append(all, e)
 		}
-		if k.Root != "" {
+		if k.Root != "" && !contains(all[i].Copies, k) {
 			all[i].Copies = append(all[i].Copies, k)
 			have[e.Lang] = true
 		}

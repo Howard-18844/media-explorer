@@ -145,7 +145,7 @@
     {:else if !data.folders?.length}
       <p class="none">No audio or video files in this folder. “All files” shows what else is here.</p>
     {/if}
-    {#if work}<SimilarWorks path={data.entry.path} onOpen={onOpenWork} />{/if}
+    {#if work}<SimilarWorks path={data.entry.path} code={work.code} onOpen={onOpenWork} />{/if}
   </div>
 </div>
 

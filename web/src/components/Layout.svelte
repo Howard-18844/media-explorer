@@ -921,8 +921,11 @@
       {:else if isListPage(current)}
         <ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} />
       {:else if isItemPage(current) && folderData}
+        <!-- A page of its own for each folder: going from one work to another starts at the top. -->
+        {#key folderData.entry.path}
         <FolderPage data={folderData} {highlight} onPlay={playFolder} onBrowse={() => go(folderOf(current))}
           onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} onOpenWork={openWork} />
+        {/key}
       {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
           onMark={mark} {toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}

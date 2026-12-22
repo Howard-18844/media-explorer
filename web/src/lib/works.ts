@@ -73,11 +73,11 @@ export const KIND: Record<TermKind, string> = {
 export const kindLabel = (kind: TermKind, w?: Work) => (w?.source === 'r18' && kind === 'maker' ? 'Studio' : w?.source === 'r18' && kind === 'actor' ? 'Cast' : KIND[kind])
 
 // whyText: why a work is offered, from the names it shares, most telling first.
-export function whyText(why: Term[] | undefined): string {
+export function whyText(why: Term[] | undefined, w?: Work): string {
   const t = why?.[0]
   if (!t) return ''
   if (t.kind === 'tag') return 'Same tags: ' + why!.filter((x) => x.kind === 'tag').slice(0, 2).map((x) => x.name).join(', ')
-  return `Same ${KIND[t.kind].toLowerCase()}: ${t.name}`
+  return `Same ${kindLabel(t.kind, w).toLowerCase()}: ${t.name}`
 }
 
 // rowPicture: the small picture of a row in a list of files. poster is the work's cover, for a

@@ -106,6 +106,27 @@ func storeFacts(tx *sql.Tx, code string, f *Facts) error {
 	if !listed && (len(list) > 0 || f.Root != code) {
 		list = append(list[:len(list):len(list)], Edition{Code: code, Lang: f.Lang})
 	}
+	if len(list) == 0 {
+		return nil
+	}
+	// What is known under another root is the same group: an answer for one
+	// edition may name the original where another's only has the list.
+	codes := []string{f.Root}
+	for _, e := range list {
+		codes = append(codes, e.Code)
+	}
+	b, err := json.Marshal(codes)
+	if err != nil {
+		return err
+	}
+	const others = `root<>? AND root IN (SELECT root FROM work_editions WHERE code IN (SELECT value FROM json_each(?)))`
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO work_editions(root, code, lang, label, pos)
+		SELECT ?, code, lang, label, pos FROM work_editions WHERE `+others, f.Root, f.Root, string(b)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM work_editions WHERE `+others, f.Root, string(b)); err != nil {
+		return err
+	}
 	for i, e := range list {
 		if _, err := tx.Exec(`INSERT INTO work_editions(root, code, lang, label, pos) VALUES(?,?,?,?,?)
 			ON CONFLICT(root, code) DO UPDATE SET lang=iif(excluded.lang<>'', excluded.lang, lang),

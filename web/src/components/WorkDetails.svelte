@@ -24,13 +24,13 @@
   } = $props()
 
   // A long listing carries only the names on its cards; the rest is fetched when looked at.
-  let full = $state.raw<{ of: Work; work: Work } | null>(null)
-  const work = $derived(full && full.of === given ? full.work : given)
+  let full = $state.raw<{ path: string; work: Work } | null>(null)
+  const work = $derived(given?.brief && full?.path === path && full.work.code === given.code ? full.work : given)
   $effect(() => {
-    const g = given
-    if (!g?.brief) return
+    if (!given?.brief) return
+    const p = path
     let current = true
-    workApi.full(path).then((r) => { if (current && r.work) full = { of: g, work: r.work } }, () => {})
+    workApi.full(p).then((r) => { if (current && r.work) full = { path: p, work: r.work } }, () => {})
     return () => { current = false }
   })
 
