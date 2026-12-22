@@ -35,6 +35,7 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 20 | Find duplicate files across all drives | Not started | |
 | 21 | A folder of folders shown as a series, Netflix style: episodes on the left, preview on the right (PV, else the video) | Not started | |
 | 22 | Combine 2 or more folders into a series | Not started | |
+| 73 | A small picture for every row in Tracks and in All files | Not started | Asked on 2026-12-22; a still picture for now |
 
 ## Player
 

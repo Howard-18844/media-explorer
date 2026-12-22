@@ -186,7 +186,7 @@ func searchWhere(sf searchFilters, root *config.Root, rel string) (string, []any
 }
 
 // workAge is the age rating of a work h with facts k: JAV has none to look up.
-const workAge = `CASE WHEN h.source='r18' THEN 'adult' ELSE COALESCE(k.age, '') END`
+const workAge = `CASE WHEN h.source='r18' THEN 'r18' ELSE COALESCE(k.age, '') END`
 
 // workWhere is what a search asks of a work itself, for workCond.
 func workWhere(sf searchFilters) (conds []string, args []any) {
@@ -304,7 +304,7 @@ func searchFiltersOf(qs url.Values, uid int64) (searchFilters, error) {
 			sf.ages[i] = ""
 		case metadata.AgeAll, metadata.AgeR15, metadata.AgeAdult:
 		default:
-			return sf, errors.New("age must be all, r15, adult or unknown")
+			return sf, errors.New("age must be all, r15, r18 or unknown")
 		}
 	}
 	// kind is one kind or several with commas between them.

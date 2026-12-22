@@ -19,7 +19,8 @@
   import { lengths } from '../lib/lengths.svelte'
   import BlockedNote from './BlockedNote.svelte'
   import Icon from './Icon.svelte'
-  import { splitCode } from '../lib/code'
+  import { cards } from '../lib/cards.svelte'
+  import { hasCard } from '../lib/works'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
   import ContextMenu from './ContextMenu.svelte'
@@ -98,8 +99,8 @@
   $effect(() => { if (sortBy === 'duration' && !onSort) void lengths.want(entries) })
   const sorted = $derived(onSort ? entries : sortEntries(entries, sortBy, order, !inLibrary, { seed, folderMs: sortBy === 'duration' ? lengths.ms : undefined }))
 
-  // Works show their code on a line of its own under the title.
-  const coded = $derived(sorted.some((e) => splitCode(e.label ?? e.name).code))
+  // Full cards say more under the title.
+  const full = $derived(!cards.compact && sorted.some(hasCard))
 
   // Selection is held as indices into `sorted` (what the lib operates on) and
   // re-mapped by entry path whenever the sorted list changes (re-sort or reload),
@@ -283,7 +284,7 @@
   </div>
   {#if entries.length === 0}<p class="empty">{leftOut && emptyText ? 'Everything here has a tag you never want to see.' : emptyText}</p>{/if}
   {#if view === 'grid'}
-    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {tileSize} labelH={coded ? 60 : 44} label="Files" onOpen={open}
+    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {tileSize} labelH={full ? 106 : 44} label="Files" onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
       {#snippet tile(e: Entry, size: number)}
         <Tile entry={e} {size} {inLibrary} hovering={hoverId === e.id} hoverSound={settings.hoverSound}

@@ -2,7 +2,7 @@ import { call, type SearchResult, type TermCount, type TermKind, type TermList, 
 import type { SortBy } from './sort'
 
 export type CreditKind = Exclude<TermKind, 'tag' | 'month'>
-export type Age = 'all' | 'r15' | 'adult' | 'unknown'
+export type Age = 'all' | 'r15' | 'r18' | 'unknown'
 export type Progress = 'new' | 'started' | 'finished'
 export type Range = { from: number; to: number } // both ends included, 0: open
 export type Filters = {
@@ -121,7 +121,7 @@ export const KINDS = [
   { v: 'image', label: 'Pictures' }, { v: 'subtitle', label: 'Subtitles' }, { v: 'other', label: 'Other files' },
 ]
 export const AGES: { v: Age; label: string }[] = [
-  { v: 'all', label: 'All ages' }, { v: 'r15', label: 'R-15' }, { v: 'adult', label: 'Adults only' }, { v: 'unknown', label: 'Not known' },
+  { v: 'all', label: 'All ages' }, { v: 'r15', label: 'R-15' }, { v: 'r18', label: 'Adults only' }, { v: 'unknown', label: 'Not known' },
 ]
 export const PROGRESS: { v: Progress; label: string }[] = [
   { v: 'new', label: 'Not started' }, { v: 'started', label: 'In progress' }, { v: 'finished', label: 'Finished' },

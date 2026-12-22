@@ -26,7 +26,7 @@ type Work struct {
 	Released           string // YYYY-MM-DD
 	Rating             float64
 	Terms              []Term
-	Facts              Facts
+	Facts              *Facts // nil: not asked for, or not from DLsite
 }
 
 // Term is one tag or credit of a work.
@@ -229,11 +229,16 @@ type dlProduct struct {
 	Editions []struct {
 		Workno string `json:"workno"`
 		Lang   string `json:"lang"`
+		Label  string `json:"label"`
 	} `json:"language_editions"`
 	Translation struct {
-		Lang string `json:"lang"`
+		Lang     string `json:"lang"`
+		Original string `json:"original_workno"`
 	} `json:"translation_info"`
-	facts Facts
+	AgeCategory json.RawMessage `json:"age_category"`      // 1 all ages, 2 R-15, 3 adults only
+	Votes       json.RawMessage `json:"rate_count_detail"` // {"5": 768, …}
+	Site        string          `json:"site_id"`
+	Options     json.RawMessage `json:"options"` // "SND#JPN#DLP#REV", its languages among them
 }
 
 func (c *Client) dlProduct(ctx context.Context, code, locale string) (dlProduct, error) {
@@ -252,7 +257,6 @@ func (c *Client) dlProduct(ctx context.Context, code, locale string) (dlProduct,
 	if len(list) == 0 || list[0].Workno == "" {
 		return dlProduct{}, ErrNotFound
 	}
-	list[0].facts = dlFacts(b)
 	return list[0], nil
 }
 
@@ -262,11 +266,15 @@ func (c *Client) ASMRByCode(ctx context.Context, code string) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	w := Work{Source: "dlsite", Code: ja.Workno, Title: ja.Name, Released: day(ja.Released), Facts: ja.facts}
+	w := Work{Source: "dlsite", Code: ja.Workno, Title: ja.Name, Released: day(ja.Released)}
 	var stars float64
 	if err := json.Unmarshal([]byte(strings.Trim(string(ja.Stars), `"`)), &stars); err == nil {
 		w.Rating = stars / 10
 	}
+	if average, _ := ja.votes(); average > 0 {
+		w.Rating = average
+	}
+	w.Facts = ja.facts()
 	// The English answer only adds the other name of each tag.
 	english := map[string]string{}
 	if en, err := c.dlProduct(ctx, code, "en_US"); err == nil {

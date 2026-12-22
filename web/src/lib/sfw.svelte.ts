@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { call, type Entry } from './api'
 import { tr } from './translate.svelte'
+import { cardOf, type Card } from './works'
 
 // SFW mode: covers of works not rated for all ages are blurred and their titles are not shown,
 // everywhere. It is apart from "Blur covers", which blurs every picture there is.
@@ -114,3 +115,8 @@ export const sfw = new Sfw()
 export const nameOf = (e: Entry): string => sfw.name(e.path, tr(e.label ?? e.name))
 // tipOf is what shows on resting on it: the name of the file.
 export const tipOf = (e: Entry): string | undefined => (sfw.hides(e.path) ? undefined : e.label ? `${e.label} (${e.name})` : e.name)
+// cardFor is what the card of an entry says: in SFW mode without what tells what a hidden one is.
+export function cardFor(e: Entry): Card {
+  const c = cardOf(e, nameOf(e))
+  return sfw.hides(e.path) ? { ...c, code: '', tags: [] } : c
+}

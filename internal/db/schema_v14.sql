@@ -1,9 +1,7 @@
 -- Search, sorting, the tag blocklist and SFW mode.
 
--- What DLsite says about a work besides its tags. By code, not by folder: a
--- copy or a moved folder is the same work. age: 'all', 'r15' or 'adult', ''
--- when unknown. langs: ',ja,zh-hant,', '' when unknown.
-CREATE TABLE work_facts(code TEXT PRIMARY KEY, age TEXT NOT NULL DEFAULT '', langs TEXT NOT NULL DEFAULT '');
+-- The languages of a work, by code: ',ja,zh-hant,', '' when unknown.
+ALTER TABLE work_facts ADD COLUMN langs TEXT NOT NULL DEFAULT '';
 
 -- Tags a user never wants to see.
 CREATE TABLE blocked_tags(
@@ -20,8 +18,6 @@ CREATE TABLE saved_searches(
 
 -- Finding a tag by its other name without reading every tag there is.
 CREATE INDEX work_terms_alt ON work_terms(kind, alt);
--- The same index as before with the playing time in it, so the total of a
--- folder is added up without reading the files' rows.
+-- files_lengths has everything this one has, and the playing time.
 DROP INDEX files_media;
-CREATE INDEX files_media ON files(root, rel, name, duration_ms) WHERE is_dir=0 AND kind IN ('audio','video');
 CREATE INDEX files_subs ON files(root, parent_rel, name) WHERE kind='subtitle';

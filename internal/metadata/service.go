@@ -435,8 +435,10 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 			return err
 		}
 	}
-	if err := saveFacts(tx, w); err != nil {
-		return err
+	if w.Facts != nil && w.Code != "" {
+		if err := storeFacts(tx, w.Code, w.Facts); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

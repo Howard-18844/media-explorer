@@ -18,8 +18,8 @@ describe('search', () => {
     expect(query('x', F({ kinds: ['video', 'audio'], tags: ['t'], notTags: ['u'], progress: ['new', 'started'], here: true }), 'media/a'))
       .toBe('q=x&kind=video,audio&tag=t&notag=u&progress=new,started&in=media/a')
     expect(query('x', F({ here: true }))).toBe('q=x')
-    expect(query('', F({ stars: { from: 3, to: 0 }, rating: { from: 4, to: 4.5 }, minutes: { from: 0, to: 10 }, ages: ['adult'], langs: ['ja'], subs: true })))
-      .toBe('age=adult&lang=ja&stars=3&rating=4&ratingTo=4.5&minutesTo=10&subs=1')
+    expect(query('', F({ stars: { from: 3, to: 0 }, rating: { from: 4, to: 4.5 }, minutes: { from: 0, to: 10 }, ages: ['r18'], langs: ['ja'], subs: true })))
+      .toBe('age=r18&lang=ja&stars=3&rating=4&ratingTo=4.5&minutesTo=10&subs=1')
   })
   it('asks for any or all of several names', () => {
     const two = F({ tags: ['a', 'b'], terms: [{ kind: 'maker', name: 'x' }, { kind: 'maker', name: 'y' }, { kind: 'actor', name: 'z' }] })

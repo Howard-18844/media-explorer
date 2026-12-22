@@ -31,7 +31,7 @@ func shelf(t *testing.T) (*env, *client) {
 		`UPDATE works SET rating=4.8, released='2025-08-01' WHERE code='RJ000001'`,
 		`UPDATE works SET rating=4.1, released='2024-01-10' WHERE code='RJ000002'`,
 		`UPDATE works SET released='2020-05-05' WHERE code='RJ000003'`,
-		`INSERT INTO work_facts VALUES('RJ000001','adult',',ja,'), ('RJ000002','all',',ja,zh-hant,')`,
+		`INSERT INTO work_facts(code, age, langs) VALUES('RJ000001','r18',',ja,'), ('RJ000002','all',',ja,zh-hant,')`,
 	} {
 		if _, err := e.db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -64,8 +64,8 @@ func TestSearch_Filters(t *testing.T) {
 		{"any=actor&actor=" + q("乙") + "&actor=" + q("丙"), "A C"},
 		{"any=maker&maker=X&maker=Y&actor=" + q("甲"), "A B"}, // one of the circles, and the voice
 		{"any=maker&maker=X&maker=Z&kind=audio", "1.mp3 2.mp3 c.mp3"},
-		{"age=adult", "A"},
-		{"age=all&age=adult", "A B"},
+		{"age=r18", "A"},
+		{"age=all&age=r18", "A B"},
 		{"age=unknown", "C"},
 		{"lang=zh-hant", "B"},
 		{"lang=ja&lang=en", "A B"},
@@ -106,7 +106,7 @@ func TestSearch_Sorts(t *testing.T) {
 	c.putJSON("/api/rating", map[string]any{"path": "media/ASMR/C", "stars": 2})
 	c.putJSON("/api/rating", map[string]any{"path": "media/ASMR/A", "stars": 5})
 	c.putJSON("/api/tags", map[string]any{"path": "media/ASMR/B", "tags": []string{"zz"}})
-	const three = "age=all&age=adult&age=unknown&sort="
+	const three = "age=all&age=r18&age=unknown&sort="
 	for _, tc := range []struct{ q, want string }{
 		{"rating&order=desc", "A B C"}, // no rating comes last
 		{"rating", "B A C"},
@@ -167,11 +167,11 @@ func TestBlockedTags(t *testing.T) {
 	if !reflect.DeepEqual(list.Tags, []string{"睡眠"}) {
 		t.Fatalf("list %v", list.Tags)
 	}
-	r := c.search("age=all&age=adult&age=unknown")
+	r := c.search("age=all&age=r18&age=unknown")
 	if got := names(r.Entries); !reflect.DeepEqual(got, []string{"C"}) || r.Hidden != 2 || r.Total != 1 {
 		t.Fatalf("%v hidden=%d total=%d", got, r.Hidden, r.Total)
 	}
-	if r = c.search("age=adult&age=all&blocked=show"); len(r.Entries) != 2 || r.Hidden != 0 || !r.Entries[0].Blocked {
+	if r = c.search("age=r18&age=all&blocked=show"); len(r.Entries) != 2 || r.Hidden != 0 || !r.Entries[0].Blocked {
 		t.Fatalf("shown: %+v", r)
 	}
 	if r = c.search("q=mp3&kind=audio"); r.Total != 1 || r.Hidden != 3 {
@@ -197,11 +197,11 @@ func TestBlockedTags(t *testing.T) {
 	}
 	// Someone else sees everything.
 	other := e.user("other")
-	if r = other.search("age=all&age=adult"); r.Total != 2 {
+	if r = other.search("age=all&age=r18"); r.Total != 2 {
 		t.Fatalf("another user: %d", r.Total)
 	}
 	put("睡眠", false)
-	if len(list.Tags) != 0 || c.search("age=all&age=adult").Total != 2 {
+	if len(list.Tags) != 0 || c.search("age=all&age=r18").Total != 2 {
 		t.Fatal("taken off")
 	}
 	// One put on by hand counts too.
@@ -232,7 +232,7 @@ func TestTerms_AgesAndLanguages(t *testing.T) {
 		}
 		return 0
 	}
-	if count("ages", "adult") != 1 || count("ages", "unknown") != 1 || count("langs", "ja") != 2 || count("langs", "zh-hant") != 1 || count("tags", "睡眠") != 2 {
+	if count("ages", "r18") != 1 || count("ages", "unknown") != 1 || count("langs", "ja") != 2 || count("langs", "zh-hant") != 1 || count("tags", "睡眠") != 2 {
 		t.Fatalf("%+v", terms)
 	}
 }

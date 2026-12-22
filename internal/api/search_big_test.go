@@ -47,7 +47,7 @@ func (e *env) bigLibrary() {
 		}
 		ex(`INSERT INTO works(root,rel,state,source,code,title,released,rating,checked_at,search,details) VALUES('media',?,'ok','dlsite',?,?,?,?,1,me_fold(?),3)`,
 			dir, code, name, fmt.Sprintf("20%02d-%02d-01", 10+rnd.Intn(16), 1+rnd.Intn(12)), float64(rnd.Intn(26)+25)/10, name)
-		ex(`INSERT INTO work_facts(code,age,langs) VALUES(?,?,?)`, code, []string{"adult", "adult", "all", "r15", ""}[rnd.Intn(5)], []string{",ja,", ",ja,zh-hant,", ",en,"}[rnd.Intn(3)])
+		ex(`INSERT INTO work_facts(code,age,langs) VALUES(?,?,?)`, code, []string{"r18", "r18", "all", "r15", ""}[rnd.Intn(5)], []string{",ja,", ",ja,zh-hant,", ",en,"}[rnd.Intn(3)])
 		for t := range 10 {
 			n := rnd.Intn(60)
 			ex(`INSERT OR IGNORE INTO work_terms(root,rel,kind,name,alt,pos) VALUES('media',?,'tag',?,?,?)`, dir, fmt.Sprintf("Tag %d", n), fmt.Sprintf("タグ%d", n), t)
@@ -70,7 +70,7 @@ func (e *env) bigLibrary() {
 var bigQueries = []string{
 	"/api/search?q=静かな", "/api/search?q=静か", "/api/search?q=图书馆&sort=rating&order=desc", "/api/search?q=RJ01003",
 	"/api/search?tag=タグ3&tag=タグ5", "/api/search?any=tag&tag=タグ3&tag=タグ5&notag=タグ7", "/api/search?actor=声優7",
-	"/api/search?age=adult&sort=released&order=desc", "/api/search?age=adult&kind=audio", "/api/search?lang=ja&rating=4.5&sort=random&seed=7",
+	"/api/search?age=r18&sort=released&order=desc", "/api/search?age=r18&kind=audio", "/api/search?lang=ja&rating=4.5&sort=random&seed=7",
 	"/api/search?progress=started", "/api/search?progress=finished&kind=audio", "/api/search?progress=new",
 	"/api/search?minutes=30&minutesTo=60", "/api/search?age=all&sort=duration&order=desc", "/api/search?subs=1", "/api/search?stars=4&sort=stars",
 	"/api/terms",
