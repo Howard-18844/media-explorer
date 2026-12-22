@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math/bits"
+	"strconv"
 	"strings"
 )
 
@@ -337,4 +338,21 @@ func (h header) fragment(moof []byte) fragment {
 		f.end = ms(float64(base) + float64(cts) + float64(total))
 	})
 	return f
+}
+
+// Output are the last arguments of an ffmpeg run whose stream is to be cut.
+// The input side needs -copyts -start_at_zero. The fragments are short so a
+// viewer can start with a part of a piece.
+func Output() []string {
+	return []string{"-output_ts_offset", strconv.Itoa(Offset), "-avoid_negative_ts", "disabled",
+		"-movflags", "frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont+negative_cts_offsets",
+		"-frag_duration", "500000", "-f", "mp4", "pipe:1"}
+}
+
+// Keyframes tells an encoder that starts at from (ms) to set a keyframe there
+// and at every second even second. It counts from its first picture, so runs
+// that start between two pictures may set them one picture later than others.
+func Keyframes(from int64) string {
+	left := (from+50)/2000*2000 + 2000 - from
+	return "expr:if(n_forced,gte(t," + strconv.FormatFloat(float64(left-2)/1000, 'f', 3, 64) + "+(n_forced-1)*2),1)"
 }
