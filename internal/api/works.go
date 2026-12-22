@@ -12,12 +12,14 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/davidho/media-explorer/internal/fold"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/metadata"
+	"github.com/davidho/media-explorer/internal/works"
 )
 
 // ---- details (DLsite, r18.dev) ----
@@ -40,14 +42,23 @@ type WorkInfo struct {
 	Original string          `json:"original,omitempty"` // the title as sold, when Title is a Chinese edition's
 	Released string          `json:"released,omitempty"`
 	Rating   float64         `json:"rating,omitempty"`
+	Votes    int             `json:"votes,omitempty"`  // how many gave the stars Rating is the average of
+	Age      string          `json:"age,omitempty"`    // "all", "r15", "r18"
+	Site     string          `json:"site,omitempty"`   // DLsite's shop floor, for the address of its page
+	PlayMs   int64           `json:"playMs,omitempty"` // folders: how long everything in it plays
 	Terms    []metadata.Term `json:"terms,omitempty"`
+	Brief    bool            `json:"brief,omitempty"` // Terms are only those a card shows
 }
 
 // termsMax is the most rows a listing may have and still carry every tag and
-// name; longer ones only get the titles.
+// name; longer ones only get those a card shows.
 const termsMax = 500
 
-// works loads the details of the given (root, rel) pairs, keyed by pathKey.
+// onCard is how many terms of a kind a card may show; other kinds: none.
+var onCard = map[string]int{metadata.KindMaker: 1, metadata.KindActor: 3, metadata.KindTag: 4}
+
+// works loads the details of the given (root, rel) pairs, keyed by pathKey;
+// without terms only the names a card shows.
 func (d *Deps) works(pairs [][2]string, terms bool) (map[string]*WorkInfo, error) {
 	out := map[string]*WorkInfo{}
 	if len(pairs) == 0 {
@@ -57,8 +68,10 @@ func (d *Deps) works(pairs [][2]string, terms bool) (map[string]*WorkInfo, error
 	if err != nil {
 		return nil, err
 	}
-	rows, err := d.Store.DB.Query(`SELECT w.root, w.rel, w.source, w.code, w.title, w.alt_title, w.title_zht, w.title_zhs, w.released, w.rating
+	rows, err := d.Store.DB.Query(`SELECT w.root, w.rel, w.source, w.code, w.title, w.alt_title, w.title_zht, w.title_zhs, w.released, w.rating,
+			COALESCE(x.votes,0), COALESCE(x.age,''), COALESCE(x.site,'')
 		FROM json_each(?) j CROSS JOIN works w ON w.root=json_extract(j.value,'$[0]') AND w.rel=json_extract(j.value,'$[1]')
+		LEFT JOIN work_facts x ON x.code=w.code
 		WHERE w.state='ok'`, string(b))
 	if err != nil {
 		return nil, err
@@ -67,43 +80,76 @@ func (d *Deps) works(pairs [][2]string, terms bool) (map[string]*WorkInfo, error
 	found := [][2]string{}
 	for rows.Next() {
 		var p [2]string
-		w := &WorkInfo{}
+		w := &WorkInfo{Brief: !terms}
 		var zht, zhs string
-		if err := rows.Scan(&p[0], &p[1], &w.Source, &w.Code, &w.Title, &w.AltTitle, &zht, &zhs, &w.Released, &w.Rating); err != nil {
+		if err := rows.Scan(&p[0], &p[1], &w.Source, &w.Code, &w.Title, &w.AltTitle, &zht, &zhs, &w.Released, &w.Rating, &w.Votes, &w.Age, &w.Site); err != nil {
 			return nil, err
 		}
 		if zh := cmp.Or(zht, zhs); zh != "" && zh != w.Title {
 			w.Original, w.Title = w.Title, zh
 		}
+		if w.Source == "r18" { // nothing else is listed there
+			w.Age = "r18"
+		}
 		out[pathKey(p[0], p[1])] = w
 		found = append(found, p)
 	}
-	if err := rows.Err(); err != nil || !terms || len(found) == 0 {
+	if err := rows.Err(); err != nil || len(found) == 0 {
 		return out, err
 	}
 	if b, err = json.Marshal(found); err != nil {
 		return nil, err
 	}
+	// The lengths are read beside the names: in a long listing both take a while.
+	var times map[works.Key]int64
+	var timesErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { times, timesErr = works.PlayTimes(d.Store.DB, string(b)) })
+	err = d.workTerms(out, string(b), terms)
+	wg.Wait()
+	if err = cmp.Or(err, timesErr); err != nil {
+		return nil, err
+	}
+	for k, ms := range times {
+		out[pathKey(k.Root, k.Rel)].PlayMs = ms
+	}
+	return out, nil
+}
+
+// workTerms adds the names to the works in out; pairs are their paths.
+func (d *Deps) workTerms(out map[string]*WorkInfo, pairs string, all bool) error {
 	ts, err := d.Store.DB.Query(`SELECT t.root, t.rel, t.kind, t.name, t.alt
 		FROM json_each(?) j CROSS JOIN work_terms t ON t.root=json_extract(j.value,'$[0]') AND t.rel=json_extract(j.value,'$[1]')
-		ORDER BY t.root, t.rel, t.pos`, string(b))
+		WHERE ? OR t.kind IN ('maker','actor','tag') ORDER BY t.root, t.rel, t.pos`, pairs, all)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer ts.Close()
 	for ts.Next() {
 		var root, rel string
 		var t metadata.Term
 		if err := ts.Scan(&root, &rel, &t.Kind, &t.Name, &t.Alt); err != nil {
-			return nil, err
+			return err
 		}
 		t.Name, t.Alt = shownTerm(t.Kind, t.Name, t.Alt)
 		w := out[pathKey(root, rel)]
+		if !all && w != nil && termsOf(w, t.Kind) >= onCard[t.Kind] {
+			continue
+		}
 		if w != nil && !slices.ContainsFunc(w.Terms, func(o metadata.Term) bool { return o.Kind == t.Kind && o.Name == t.Name }) {
 			w.Terms = append(w.Terms, t)
 		}
 	}
-	return out, ts.Err()
+	return ts.Err()
+}
+
+func termsOf(w *WorkInfo, kind string) (n int) {
+	for _, t := range w.Terms {
+		if t.Kind == kind {
+			n++
+		}
+	}
+	return n
 }
 
 // shownTerm orders the two names of a term for showing: tags go by their
@@ -124,8 +170,9 @@ func pairsOf(rows []index.FileRow) [][2]string {
 }
 
 // workNear is the details of (root, rel) or of the nearest folder above that
-// has some: a subfolder of tracks belongs to the work that holds it.
-func (d *Deps) workNear(root, rel string) (*WorkInfo, error) {
+// has some, and which one that is: a subfolder of tracks belongs to the work
+// that holds it.
+func (d *Deps) workNear(root, rel string) (*WorkInfo, works.Key, error) {
 	var pairs [][2]string
 	for p := rel; p != ""; {
 		pairs = append(pairs, [2]string{root, p})
@@ -137,14 +184,14 @@ func (d *Deps) workNear(root, rel string) (*WorkInfo, error) {
 	}
 	found, err := d.works(pairs, true)
 	if err != nil {
-		return nil, err
+		return nil, works.Key{}, err
 	}
 	for _, p := range pairs {
 		if w := found[pathKey(p[0], p[1])]; w != nil {
-			return w, nil
+			return w, works.Key{Root: p[0], Rel: p[1]}, nil
 		}
 	}
-	return nil, nil
+	return nil, works.Key{}, nil
 }
 
 type termCount struct {

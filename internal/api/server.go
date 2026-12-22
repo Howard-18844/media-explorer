@@ -120,6 +120,7 @@ func (s *server) handler() http.Handler {
 	s.registerMarks(in)
 	s.registerLists(in)
 	s.registerWorks(in)
+	s.registerWorkPage(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

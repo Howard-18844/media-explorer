@@ -1,7 +1,11 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
-  import { splitCode } from '../lib/code'
+  import { cards } from '../lib/cards.svelte'
+  import { cardOf } from '../lib/works'
+  import { fmtTime } from '../lib/time'
+  import CoverBadge from './CoverBadge.svelte'
+  import WorkWords from './WorkWords.svelte'
   import { tr } from '../lib/translate.svelte'
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
@@ -83,7 +87,12 @@
     clearTimeout(pressTimer)
     onLeave(entry.id)
   })
-  const name = $derived(splitCode(tr(entry.label ?? entry.name)))
+  const card = $derived(cardOf(entry, tr(entry.label ?? entry.name)))
+  const words = $derived(!cards.compact && !!entry.work)
+  // The code has the top corner of the cover; the user's own tags go under it, or among the words.
+  const onCover = $derived(words ? [] : tags)
+  // Marks sit in the other corner, a row lower where they would meet something.
+  const marksRow = $derived((onCover.length ? 1 : 0) + (card.code && (onCover.length || size < 176) ? 1 : 0))
 </script>
 
 <div class="tile" data-go={entry.kind !== 'dir' || entry.offline ? undefined : isItem ? itemLoc(entry.path) : entry.path} class:offline={badges.offline} role="presentation" onpointerenter={enter} onpointerleave={leave} onpointermove={move}
@@ -117,11 +126,12 @@
     {#if hovering && hoverable}
       <HoverMedia {entry} {frac} {hoverSound} {hoverVolume} />
     {/if}
-    {#if tags.length}
-      <div class="tags">{#each tags as t (t)}<span class="tag">{t}</span>{/each}</div>
+    {#if card.code}<CoverBadge code={card.code} age={card.age} small={size < 150} />{/if}
+    {#if onCover.length}
+      <div class="tags" class:low={!!card.code}>{#each onCover as t (t)}<span class="tag">{t}</span>{/each}</div>
     {/if}
     {#if entry.watched || entry.watchedCount || entry.favorite}
-      <div class="marks">
+      <div class="marks" style="top:{6 + marksRow * 24}px">
         {#if entry.favorite}
           <span class="mk fav" role="img" aria-label="Favourite"><svg viewBox="0 0 16 16"><path d="M8 13.5S2.5 10.2 2.5 6.3A2.8 2.8 0 018 5a2.8 2.8 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z" /></svg></span>
         {/if}
@@ -135,16 +145,17 @@
     <button class="more" aria-label="More for {entry.name}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
       ondblclick={(e) => e.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
     {#if showProg}<div class="prog" aria-hidden="true"><span style="width:{fraction(prog) * 100}%"></span></div>{/if}
-    {#if isItem || badges.location || badges.offline}
+    {#if isItem || card.playMs || badges.location || badges.offline}
       <div class="badges">
-        {#if isItem}<span class="badge" aria-hidden="true"><KindIcon kind="dir" size={16} /></span>{/if}
+        {#if card.playMs}<span class="badge text">{fmtTime(card.playMs)}</span>
+        {:else if isItem}<span class="badge" aria-hidden="true"><KindIcon kind="dir" size={16} /></span>{/if}
         {#if badges.location}<span class="badge text loc">{badges.location}</span>{/if}
         {#if badges.offline}<span class="badge text off"><Icon name="drive" size={12} />Offline</span>{/if}
       </div>
     {/if}
   </div>
-  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{name.title}</div>
-  {#if name.code}<div class="code">{name.code}</div>{/if}
+  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{card.title}</div>
+  {#if words}<WorkWords {card} own={tags} />{/if}
 </div>
 
 <style>
@@ -152,7 +163,6 @@
   .thumb { flex: none; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; width: 100%; border-radius: var(--radius); }
   /* A hairline keeps the edge of a dark cover visible. */
   .thumb::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--edge); pointer-events: none; }
-  .code { padding: 0 2px; margin-top: 2px; color: var(--faint); font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
   .mosaic { width: 100%; height: 100%; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 2px; background: var(--border); }
   .mosaic.one { grid-template: 1fr / 1fr; }
   .mcell { overflow: hidden; min-width: 0; min-height: 0; background: var(--surface); display: grid; }
@@ -164,8 +174,8 @@
   .tile:hover .thumb { box-shadow: var(--shadow); }
   .tags { position: absolute; top: 5px; left: 5px; right: 5px; display: flex; gap: 4px; pointer-events: none; }
   .tag { min-width: 0; max-width: 100%; padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; backdrop-filter: blur(4px); }
-  .marks { position: absolute; top: 5px; right: 5px; display: flex; gap: 4px; pointer-events: none; }
-  .tags + .marks { top: 28px; }
+  .marks { position: absolute; right: 6px; display: flex; gap: 4px; pointer-events: none; }
+  .tags.low { top: 30px; }
   .mk { display: grid; place-items: center; height: 22px; min-width: 22px; border-radius: 999px; background: rgba(0, 0, 0, 0.7); color: #fff; }
   .mk svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .mk.fav { color: #ebcf9f; }
@@ -178,13 +188,13 @@
   }
   .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(0, 0, 0, 0.55); pointer-events: none; z-index: 1; }
   .prog span { display: block; height: 100%; background: #e2bf83; }
-  .badges { position: absolute; left: 5px; bottom: 8px; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: none; }
+  .badges { position: absolute; left: 6px; bottom: 6px; right: 4px; display: flex; gap: 4px; align-items: center; pointer-events: none; }
   @media (pointer: coarse) { .badges { right: 40px; } }
   .badge { display: grid; flex: none; background: rgba(0, 0, 0, 0.6); border-radius: 6px; padding: 3px; color: #fff; }
   .badge :global(.ki) { color: #fff; }
-  .badge.text { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; padding: 2px 7px; color: #fff; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge.text { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; padding: 2px 7px; color: #fff; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .label {
-    padding: 0 2px; margin-top: 8px; font-size: 13px; font-weight: 500; line-height: 17px; word-break: break-word;
+    flex: none; padding: 0 4px; margin-top: 8px; font-size: 13px; font-weight: 500; line-height: 17px; word-break: break-word;
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
 </style>

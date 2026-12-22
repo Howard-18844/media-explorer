@@ -67,6 +67,7 @@ type folderResponse struct {
 	Folders    []Entry `json:"folders"` // subfolders
 	// Work is the details of this folder or of the work it is part of.
 	Work *WorkInfo `json:"work,omitempty"`
+	workExtras
 }
 
 var (
@@ -189,7 +190,7 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 	if out.Entry.Label != "" {
 		out.Title = out.Entry.Label
 	}
-	if out.Work, err = s.workNear(root.Name, row.Rel); err != nil {
+	if out.Work, out.workExtras, err = s.workPage(uid, row, tracks, folders); err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}

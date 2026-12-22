@@ -1,28 +1,46 @@
 <script lang="ts">
-  import Icon from './Icon.svelte'
-  import type { TermKind, Work } from '../lib/api'
+  import type { Entry, TermKind, Work, WorkEdition } from '../lib/api'
   import WorkFinder from './WorkFinder.svelte'
+  import WorkFacts from './WorkFacts.svelte'
+  import CodeChip from './CodeChip.svelte'
+  import TermChip from './TermChip.svelte'
+  import Editions from './Editions.svelte'
+  import Icon from './Icon.svelte'
+  import { cards } from '../lib/cards.svelte'
+  import { kindLabel, workApi } from '../lib/works'
   import { tr } from '../lib/translate.svelte'
 
   // What was looked up about a folder or file, and a way to correct it.
-  let { work, path, own = true, shown = '', onTerm, onChanged }: {
+  let { work: given, path, own = true, shown = '', page = false, editions = [], onTerm, onChanged, onOpen = () => {} }: {
     work: Work | undefined
     path: string
     own?: boolean // false: the details belong to a folder above, where they are corrected
     shown?: string // the title already on screen, not repeated here
+    page?: boolean // on the work's page, whose header has its title, code and facts
+    editions?: WorkEdition[]
     onTerm: (kind: TermKind, name: string) => void
     onChanged: () => void
+    onOpen?: (e: Entry) => void // another edition
   } = $props()
 
-  const ROWS: { kind: TermKind; label: string }[] = [
-    { kind: 'maker', label: 'Circle' }, { kind: 'month', label: 'Released' }, { kind: 'series', label: 'Series' },
-    { kind: 'author', label: 'Author' }, { kind: 'scenario', label: 'Scenario' }, { kind: 'illust', label: 'Illustration' },
-    { kind: 'actor', label: 'Cast' }, { kind: 'music', label: 'Music' }, { kind: 'tag', label: 'ジャンル' },
-  ]
-  const link = $derived(
-    !work ? '' : work.source === 'dlsite' ? 'https://www.dlsite.com/maniax/work/=/product_id/' + work.code + '.html' : 'https://r18.dev/videos/vod/movies/list/?dvd_id=' + work.code,
-  )
-  const rowLabel = (r: (typeof ROWS)[number]) => (work?.source === 'r18' && r.kind === 'maker' ? 'Studio' : work?.source === 'dlsite' && r.kind === 'actor' ? 'Voice' : r.label)
+  // A long listing carries only the names on its cards; the rest is fetched when looked at.
+  let full = $state.raw<{ path: string; work: Work } | null>(null)
+  const work = $derived(given?.brief && full?.path === path && full.work.code === given.code ? full.work : given)
+  $effect(() => {
+    if (!given?.brief) return
+    const p = path
+    let current = true
+    workApi.full(p).then((r) => { if (current && r.work) full = { path: p, work: r.work } }, () => {})
+    return () => { current = false }
+  })
+
+  const FIRST: TermKind[] = ['maker', 'series', 'actor', 'tag']
+  const REST: TermKind[] = ['author', 'scenario', 'illust', 'music']
+  const rows = (kinds: TermKind[]) => kinds.map((kind) => ({ kind, list: (work?.terms ?? []).filter((t) => t.kind === kind) })).filter((r) => r.list.length)
+  const first = $derived(rows(FIRST))
+  const rest = $derived(rows(REST))
+  // Its titles that are not on screen.
+  const others = $derived(!work ? [] : [page ? work.title : '', work.original ?? (tr(work.title) !== work.title ? work.title : ''), work.altTitle ?? ''].filter((t, i, all) => t && t !== shown && all.indexOf(t) === i))
 
   let finding = $state(false)
   // The value, not the prop: that also changes when the same folder is merely loaded again, which
@@ -34,48 +52,61 @@
   })
 </script>
 
+{#snippet names(list: ReturnType<typeof rows>)}
+  {#each list as r (r.kind)}
+    <div class="row">
+      <span class="lab">{kindLabel(r.kind, work)}</span>
+      <span class="terms">{#each r.list as t (t.name)}<TermChip kind={t.kind} name={t.name} alt={t.alt} {onTerm} />{/each}</span>
+    </div>
+  {/each}
+{/snippet}
+
 <div class="work">
   {#if work}
-    {#if work.title !== shown}<p class="wt">{tr(work.title)}</p>{/if}
-    {#if work.original}<p class="alt" lang="ja">{work.original}</p>{:else if tr(work.title) !== work.title}<p class="alt" lang="ja">{work.title}</p>{/if}
-    {#if work.altTitle}<p class="alt">{work.altTitle}</p>{/if}
-    <p class="facts">
-      <a href={link} target="_blank" rel="noopener noreferrer">{work.code}</a>
-      {#if work.rating}<span class="rate"><Icon name="star" size={13} fill />{work.rating.toFixed(1)}</span>{/if}
-    </p>
-    {#each ROWS as r (r.kind)}
-      {@const list = r.kind === 'month' ? (work.released ? [{ kind: r.kind, name: work.released, alt: '' }] : []) : (work.terms ?? []).filter((t) => t.kind === r.kind)}
-      {#if list.length}
-        <div class="row">
-          <span class="lab">{rowLabel(r)}</span>
-          <span class="terms">
-            {#each list as t (t.name)}
-              <button class="term" title={t.alt ? t.alt + ': show everything' : r.kind === 'month' ? 'Show everything from this month' : 'Show everything'}
-                onclick={() => onTerm(t.kind, r.kind === 'month' ? t.name.slice(0, 7) : t.name)}>{t.name}</button>
-            {/each}
-          </span>
-        </div>
-      {/if}
-    {/each}
+    {#if !page}
+      {#if work.title !== shown}<p class="wt">{tr(work.title)}</p>{/if}
+      <div><CodeChip code={work.code} /></div>
+      <WorkFacts {work} {onTerm} />
+    {/if}
+    {@render names(first)}
+    {#if editions.length}
+      <div class="row"><span class="lab">Editions</span><Editions {editions} {path} site={work.site} {onOpen} /></div>
+    {/if}
   {/if}
-  {#if own}
-    <button class="fix" onclick={() => (finding = true)}>{work ? 'Wrong details? Find the right ones' : 'Find details by title or code'}</button>
-    {#if finding}<WorkFinder {path} {work} {onChanged} onClose={() => (finding = false)} />{/if}
+  {#if work && (rest.length || others.length || own)}
+    <button class="more" aria-expanded={cards.more} onclick={() => (cards.more = !cards.more)}>
+      {cards.more ? 'Less' : 'More details'}<span class="chev" class:on={cards.more}><Icon name="chevron" size={12} /></span>
+    </button>
+    {#if cards.more}
+      <div class="rest">
+        {#if others.length}
+          <div class="row"><span class="lab">Also titled</span><span class="alts">{#each others as t (t)}<span class="alt" lang={t === work.altTitle ? 'en' : t === work.original || !work.original ? 'ja' : 'zh'}>{t}</span>{/each}</span></div>
+        {/if}
+        {@render names(rest)}
+        {#if own}<button class="btn fix" onclick={() => (finding = true)}>Wrong details? Find the right ones</button>{/if}
+      </div>
+    {/if}
+  {:else if !work && own}
+    <button class="btn fix" onclick={() => (finding = true)}>Find details by title or code</button>
   {/if}
+  {#if finding}<WorkFinder {path} {work} {onChanged} onClose={() => (finding = false)} />{/if}
 </div>
 
 <style>
-  .work { display: grid; gap: 8px; font-size: 13px; }
-  p { margin: 0; }
-  .wt { font-weight: 600; font-size: 14px; word-break: break-word; }
-  .alt { color: var(--muted); word-break: break-word; }
-  .facts { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
-  .facts a { color: var(--accent-strong); font-weight: 600; }
-  .rate { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-variant-numeric: tabular-nums; }
-  .row { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: baseline; }
-  .lab { color: var(--muted); font-size: 12px; }
-  .terms { display: flex; flex-wrap: wrap; gap: 5px; }
-  .term { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--hover); color: var(--text); font-size: 13px; font-weight: 500; text-align: left; }
-  .term:hover { background: var(--selected); }
-  .fix { justify-self: start; padding: 0; background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; }
+  .work, .rest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: 13px; }
+  .rest { animation: me-fade 0.2s var(--ease); }
+  .wt { margin: 0; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  .row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+  .lab { color: var(--muted); font-size: 13px; }
+  .terms { display: flex; flex-wrap: wrap; gap: 6px; }
+  .alts { display: grid; gap: 4px; }
+  .alt { overflow-wrap: anywhere; }
+  .more { position: relative; justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
+  .more::after { content: ''; position: absolute; inset: -6px -8px; }
+  .more:hover { color: var(--text); }
+  .chev { transition: transform 0.2s var(--ease-out); transform: rotate(90deg); }
+  .chev.on { transform: rotate(-90deg); }
+  .fix { justify-self: start; height: 32px; padding: 0 14px; font-size: 13px; }
+  @media (pointer: coarse) { .fix { height: 40px; } .terms { gap: 8px; } }
+  @media (max-width: 767px) { .row { grid-template-columns: 64px minmax(0, 1fr); } }
 </style>
