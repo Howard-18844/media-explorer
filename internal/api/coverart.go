@@ -20,7 +20,7 @@ import (
 // chosen, else its normal one, else the one DLsite has.
 type coverArt struct {
 	set   *covers.Set
-	found map[covers.Key]string // folder -> kept cover of the work it is
+	found map[covers.Key]covers.Kept // folder -> kept cover of the work it is
 	ok    func(covers.Choice) bool
 	dirs  func(root, rel string) []string
 }
@@ -56,11 +56,21 @@ func (d *Deps) sameVolume(a, b covers.Key) bool {
 
 // keptURL is the address of a picture in the app's own data. Like every
 // cover's it can take more parameters.
-func keptURL(name string) string { return "/api/cover/" + name + "?s=1" }
+// SFW mode hides it unless its work is for all ages.
+func keptURL(name string, allAges bool) string {
+	return "/api/cover/" + name + "?" + ratedParam(allAges)
+}
+
+func ratedParam(allAges bool) string {
+	if allAges {
+		return "rated=1"
+	}
+	return "rated=0"
+}
 
 func choiceURL(c covers.Choice) string {
 	if c.Name != "" {
-		return keptURL(c.Name)
+		return keptURL(c.Name, c.AllAges)
 	}
 	return thumbURL(c.Row, false, "")
 }
@@ -68,7 +78,7 @@ func choiceURL(c covers.Choice) string {
 // coverArt loads the choices and, for the rows that may show it, the covers
 // kept from DLsite.
 func (d *Deps) coverArt(rows []index.FileRow, l *listing) (*coverArt, error) {
-	a := &coverArt{found: map[covers.Key]string{}, dirs: d.coverDirs}
+	a := &coverArt{found: map[covers.Key]covers.Kept{}, dirs: d.coverDirs}
 	var err error
 	if a.set, a.ok, err = d.coverChoices(); err != nil {
 		return nil, err
@@ -171,8 +181,8 @@ func (a *coverArt) apply(e *Entry, f index.FileRow, l *listing, queue func(index
 	} else {
 		normal, has := l.cover[f.ID]
 		has = has && (e.Cover != "" || e.Thumb != "")
-		if name, rel := a.near(f, l); name != "" && (!has || len(rel) > len(normal.ParentRel)) {
-			set(keptURL(name))
+		if kept, rel := a.near(f, l); kept.Name != "" && (!has || len(rel) > len(normal.ParentRel)) {
+			set(keptURL(kept.Name, kept.AllAges))
 			from = rel
 		} else if has {
 			from = normal.ParentRel
@@ -203,18 +213,18 @@ func (a *coverArt) apply(e *Entry, f index.FileRow, l *listing, queue func(index
 
 // near is the nearest cover kept from DLsite for a row, and the folder it is
 // the cover of.
-func (a *coverArt) near(f index.FileRow, l *listing) (name, rel string) {
+func (a *coverArt) near(f index.FileRow, l *listing) (kept covers.Kept, rel string) {
 	at, levels := a.place(f, l)
 	if at == "" || len(a.found) == 0 {
-		return "", ""
+		return kept, ""
 	}
 	dirs := a.dirs(f.Root, at)
 	for _, rel := range dirs[:min(levels, len(dirs))] {
-		if n := a.found[covers.Key{Root: f.Root, Rel: rel}]; n != "" {
+		if n := a.found[covers.Key{Root: f.Root, Rel: rel}]; n.Name != "" {
 			return n, rel
 		}
 	}
-	return "", ""
+	return kept, ""
 }
 
 // clipOf is the clip that loops for a folder: the chosen one, none when a
@@ -347,7 +357,7 @@ func (s *server) pvOf(uid int64, row index.FileRow, work *WorkInfo) (*pvInfo, er
 			return nil, err
 		}
 		if len(m.Videos) > 0 {
-			sample = "/api/covers/sample?code=" + work.Code
+			sample = "/api/covers/sample?code=" + work.Code + "&" + ratedParam(work.Age == "all")
 		}
 	}
 	if c.Choice == covers.PVSample && sample != "" {

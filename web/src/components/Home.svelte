@@ -1,5 +1,8 @@
 <script lang="ts">
   import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
+  import { blockedTags } from '../lib/blocked.svelte'
+  import BlockedNote from './BlockedNote.svelte'
   import { onMount } from 'svelte'
   import { api, type ContinueItem, type Library } from '../lib/api'
   import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
@@ -35,8 +38,9 @@
     return () => { alive = false }
   })
   const left = (c: ContinueItem) => fmtTime(Math.max(0, c.durationMs - c.positionMs))
-  const first = $derived(items?.[0])
-  const rest = $derived(items?.slice(1) ?? [])
+  const seen = $derived(items?.filter((c) => blockedTags.show || !c.entry.blocked))
+  const first = $derived(seen?.[0])
+  const rest = $derived(seen?.slice(1) ?? [])
   const open = (c: ContinueItem) => (c.entry.offline ? onOffline(c.entry.location || c.entry.path.split('/')[0]) : onOpen(c))
 </script>
 
@@ -52,8 +56,8 @@
         {#if c.entry.thumb}<ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={56} />{:else}<KindIcon kind={c.entry.kind} size={56} />{/if}
       </button>
       <div class="about">
-        <h1 title={c.entry.name}>{splitCode(tr(c.folderName)).title}</h1>
-        <p class="sub">{tr(c.entry.label ?? c.entry.name)}</p>
+        <h1 title={tipOf(c.entry)}>{splitCode(sfw.name(c.entry.path, tr(c.folderName))).title}</h1>
+        <p class="sub">{sfw.beside(c.entry.path, nameOf(c.entry))}</p>
         <div class="line" aria-hidden="true"><span style="width:{fraction(c) * 100}%"></span></div>
         <div class="act">
           <button class="btn primary" onclick={() => open(c)}><Icon name="play" fill />Resume</button>
@@ -73,6 +77,7 @@
     <button class="btn" onclick={() => onGo(PLAYLISTS)}>Playlists</button>
     <button class="btn" onclick={() => onGo(HISTORY)}>History</button>
   </nav>
+  {#if items && items.some((c) => c.entry.blocked)}<p class="blocked"><BlockedNote count={items.filter((c) => c.entry.blocked).length} /></p>{/if}
 
   {#if rest.length}
     <section aria-labelledby="cw-title">
@@ -81,7 +86,7 @@
         {#each rest as c (c.entry.path)}
           <li>
             <button class="card" class:offline={c.entry.offline}
-              aria-label="{c.entry.name}, stopped at {fmtPair(c.positionMs, c.durationMs)}" onclick={() => open(c)}>
+              aria-label="{nameOf(c.entry)}, stopped at {fmtPair(c.positionMs, c.durationMs)}" onclick={() => open(c)}>
               <div class="thumb" data-cover={c.folder}>
                 {#if c.entry.thumb}
                   <ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={40} />
@@ -92,8 +97,8 @@
                 <span class="bar"><span style="width:{fraction(c) * 100}%"></span></span>
               </div>
               <div class="meta">
-                <span class="title" title={c.folder}>{splitCode(tr(c.folderName)).title}</span>
-                <span class="where" title={c.entry.name}>{tr(c.entry.label ?? c.entry.name)}</span>
+                <span class="title" title={sfw.beside(c.entry.path, c.folder)}>{splitCode(sfw.name(c.entry.path, tr(c.folderName))).title}</span>
+                <span class="where" title={tipOf(c.entry)}>{sfw.beside(c.entry.path, nameOf(c.entry))}</span>
                 <span class="where">{c.entry.offline ? 'Drive offline' : left(c) + ' left'}</span>
               </div>
             </button>
@@ -150,6 +155,7 @@
   .offline { opacity: 0.5; }
   /* The side panel has these; phones keep it closed. */
   .quick { display: none; }
+  .blocked { margin: -24px 0 28px; }
   section { margin-bottom: 48px; }
   h2 { margin: 0 0 18px; font: 600 19px/1.3 var(--font-display); letter-spacing: -0.015em; }
   .row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 28px 20px; }

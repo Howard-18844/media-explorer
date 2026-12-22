@@ -133,10 +133,10 @@ func internalErr(w http.ResponseWriter, what string, err error) {
 	writeErr(w, http.StatusInternalServerError, "internal error")
 }
 
-func pictures(m metadata.Media) []dlPicture {
+func pictures(m metadata.Media, allAges bool) []dlPicture {
 	out := []dlPicture{}
 	for _, p := range m.Pictures {
-		out = append(out, dlPicture{p, "/api/work/cover?p=" + url.QueryEscape(p)})
+		out = append(out, dlPicture{p, "/api/work/cover?p=" + url.QueryEscape(p) + "&" + ratedParam(allAges)})
 	}
 	return out
 }
@@ -245,7 +245,7 @@ func (s *server) coversOf(r *http.Request, row index.FileRow) (coversResponse, e
 			return out, err
 		}
 		if known {
-			out.Pictures, out.Sample = pictures(m), len(m.Videos) > 0
+			out.Pictures, out.Sample = pictures(m, work.Age == "all"), len(m.Videos) > 0
 		}
 	}
 	pv, err := covers.PVOf(s.Store.DB, keyOf(row))
@@ -272,23 +272,23 @@ func (s *server) coversChanged(w http.ResponseWriter, r *http.Request, row index
 	writeJSON(w, http.StatusOK, out)
 }
 
-// workCode is the DLsite code of the work a folder is or is part of, writing
+// dlsiteWork is the DLsite work a folder is or is part of, writing
 // the error itself.
-func (s *server) workCode(w http.ResponseWriter, row index.FileRow) (string, bool) {
+func (s *server) dlsiteWork(w http.ResponseWriter, row index.FileRow) (*WorkInfo, bool) {
 	if s.Covers == nil || s.Covers.C == nil {
 		writeErr(w, http.StatusConflict, metaOff)
-		return "", false
+		return nil, false
 	}
 	work, _, err := s.workNear(row.Root, row.Rel)
 	if err != nil {
 		internalErr(w, "work of a folder", err)
-		return "", false
+		return nil, false
 	}
 	if work == nil || work.Source != "dlsite" {
 		writeErr(w, http.StatusNotFound, "This folder is not known as a DLsite work.")
-		return "", false
+		return nil, false
 	}
-	return work.Code, true
+	return work, true
 }
 
 func dlsiteErr(w http.ResponseWriter, err error) {
@@ -326,18 +326,18 @@ func (s *server) dlsiteMedia(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	code, ok := s.workCode(w, row)
+	work, ok := s.dlsiteWork(w, row)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	m, err := s.Covers.Ask(ctx, code)
+	m, err := s.Covers.Ask(ctx, work.Code)
 	if err != nil {
 		dlsiteErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"pictures": pictures(m), "sample": len(m.Videos) > 0})
+	writeJSON(w, http.StatusOK, map[string]any{"pictures": pictures(m, work.Age == "all"), "sample": len(m.Videos) > 0})
 }
 
 // putCover chooses a folder's cover: a file, a picture of DLsite, or "" for
@@ -412,13 +412,13 @@ func (s *server) putCover(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "Only an admin can save files in folders.")
 			return
 		}
-		code, ok := s.workCode(w, row)
+		work, ok := s.dlsiteWork(w, row)
 		if !ok {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
-		m, err := s.Covers.Ask(ctx, code)
+		m, err := s.Covers.Ask(ctx, work.Code)
 		if err != nil {
 			dlsiteErr(w, err)
 			return

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { player } from '../lib/player.svelte'
   import { say, sayTrack } from '../lib/playerText.svelte'
   import { fmtTime } from '../lib/time'
@@ -7,10 +7,13 @@
   import KindIcon from './KindIcon.svelte'
   import BarMenu from './BarMenu.svelte'
   import PlayerMore from './PlayerMore.svelte'
+  import SoundPanel from './SoundPanel.svelte'
+  import { fill } from '../lib/soundWords'
   import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
 
-  // A finger, mouse or keyboard focus on the bar keeps it up in fullscreen.
+  // A finger or button held on the bar keeps it up in fullscreen.
   function release() {
+    if (!player.hoverHold) return // a bar that fades away under a resting mouse "leaves" it too
     player.hoverHold = false
     player.poke()
   }
@@ -31,15 +34,16 @@
   // "Transcoding 720p": only the words are turned.
   const modeText = $derived(mode.replace(/^[A-Za-z ]+?(?= \d|$)/, (m) => say(m)))
   const subOptions = $derived([{ value: '', label: subOff }, ...player.subs.map((t) => ({ value: t.id, label: sayTrack(t.label) }))])
+  const skipText = (dir: 'Back' | 'Forward', n: number) => fill(say(dir === 'Back' ? 'Back {n} seconds' : 'Forward {n} seconds'), { n })
+  // Where A and B lie on the line, whose knob keeps inside its ends.
+  const spot = (t: number) => (player.duration > 0 ? `calc(7px + (100% - 14px) * ${Math.min(1, t / player.duration)})` : '0')
+  const loopMarks = $derived(player.loop ? [player.loop.a, player.loop.b] : player.loopFrom !== null ? [player.loopFrom] : [])
   const thumb = $derived(cur?.thumb ? cur.thumb + '&v=256' : player.source.poster || '')
 </script>
 
 <footer class="bar" class:idle aria-label={say('Playback controls')}
-  onpointerenter={(e) => { if (e.pointerType === 'mouse') player.hoverHold = true }}
   onpointerdown={() => (player.hoverHold = true)}
-  onpointerleave={release} onpointercancel={release}
-  onfocusin={() => (player.focusHold = true)}
-  onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { player.focusHold = false; player.poke() } }}>
+  onpointerup={release} onpointerleave={release} onpointercancel={release}>
   <!-- The cover lights the bar, like a lamp behind it. -->
   {#if thumb}<div class="amb" aria-hidden="true"><ThumbImg url={thumb} quiet fade /></div>{/if}
   <div class="now">
@@ -52,8 +56,8 @@
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
       </button>
       <span class="txt">
-        <span class="name" title={cur!.name}>{tr(cur!.label ?? cur!.name)}</span>
-        <span class="sub" title={player.source.folder}>{player.source.title}</span>
+        <span class="name" title={tipOf(cur!)}>{nameOf(cur!)}</span>
+        <span class="sub" title={sfw.beside(cur!.path, player.source.folder)}>{sfw.beside(cur!.path, player.source.title)}</span>
       </span>
     {/if}
   </div>
@@ -63,8 +67,8 @@
       <button class="iconbtn" aria-label={say('Previous')} title="{say('Previous')} (Shift+P)" disabled={idle} onclick={() => player.prev()}>
         <svg viewBox="0 0 16 16"><path d="M4 3v10M13 3.5v9L6 8z" class="fill" /></svg>
       </button>
-      <button class="iconbtn ten" aria-label={say('Back 10 seconds')} title="{say('Back 10 seconds')} (←)" disabled={!canPlay} onclick={() => player.seekBy(-10)}>
-        <svg viewBox="0 0 16 16"><path d="M3 8a5 5 0 105-5H5M5 1v4h4" /></svg>
+      <button class="iconbtn skip" aria-label={skipText('Back', player.skip.back)} title="{skipText('Back', player.skip.back)} (←)" disabled={!canPlay} onclick={() => player.skipBack()}>
+        <svg viewBox="0 0 20 20"><path d="M3 11a7 7 0 107-7H7M9.2 1.6L6.7 4l2.5 2.4" /><text x="10" y="13.6" class:long={player.skip.back > 99}>{player.skip.back}</text></svg>
       </button>
       <button class="play" aria-label={say(player.paused ? 'Play' : 'Pause')} title="{say('Play/Pause')} (Space)" disabled={!canPlay} onclick={() => player.toggle()}>
         {#if player.paused}
@@ -73,8 +77,8 @@
           <svg viewBox="0 0 16 16"><path d="M4.5 3h2.5v10H4.5zM9 3h2.5v10H9z" /></svg>
         {/if}
       </button>
-      <button class="iconbtn ten" aria-label={say('Forward 10 seconds')} title="{say('Forward 10 seconds')} (→)" disabled={!canPlay} onclick={() => player.seekBy(10)}>
-        <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 11-5-5h3M11 1v4H7" /></svg>
+      <button class="iconbtn skip" aria-label={skipText('Forward', player.skip.forward)} title="{skipText('Forward', player.skip.forward)} (→)" disabled={!canPlay} onclick={() => player.skipForward()}>
+        <svg viewBox="0 0 20 20"><path d="M17 11a7 7 0 11-7-7h3M10.8 1.6L13.3 4l-2.5 2.4" /><text x="10" y="13.6" class:long={player.skip.forward > 99}>{player.skip.forward}</text></svg>
       </button>
       <button class="iconbtn" aria-label={say('Next')} title="{say('Next')} (Shift+N)" disabled={!player.hasNext} onclick={() => player.next()}>
         <svg viewBox="0 0 16 16"><path d="M12 3v10M3 3.5v9L10 8z" class="fill" /></svg>
@@ -82,10 +86,13 @@
     </div>
     <div class="seek">
       <span class="t">{fmtTime(shownT * 1000)}</span>
+      <span class="line">
       <input type="range" min="0" max={player.duration || 0} step="0.1" value={shownT} disabled={!canPlay || !player.duration}
         aria-label={say('Seek')} aria-valuetext="{fmtTime(shownT * 1000)} / {fmtTime(player.duration * 1000)}" style="--pct:{pct}%"
         oninput={(e) => (dragT = Number(e.currentTarget.value))}
         onchange={(e) => { player.seek(Number(e.currentTarget.value)); dragT = null }} />
+      {#each loopMarks as t, i (i)}<i class="mark" class:off={player.loop?.on === false} style="left:{spot(t)}">{i ? 'B' : 'A'}</i>{/each}
+      </span>
       <span class="t">{fmtTime(player.duration * 1000)}</span>
     </div>
   </div>
@@ -103,15 +110,16 @@
     {/if}
     <BarMenu class="speed" label={say('Playback speed')} disabled={idle}
       value={player.rate} options={RATES.map((r) => ({ value: r, label: r + '×' }))} onpick={(v) => player.setRate(v)} />
-    <button class="iconbtn" aria-label={say(player.muted || player.volume === 0 ? 'Unmute' : 'Mute')} title="{say('Mute')} (M)" onclick={() => player.toggleMute()}>
+    <button class="iconbtn mute" aria-label={say(player.muted || player.volume === 0 ? 'Unmute' : 'Mute')} title="{say('Mute')} (M)" onclick={() => player.toggleMute()}>
       {#if player.muted || player.volume === 0}
         <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM11.5 6l3 4M14.5 6l-3 4" /></svg>
       {:else}
         <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM11.5 5.5a3.5 3.5 0 010 5" /></svg>
       {/if}
     </button>
-    <input class="vol" type="range" min="0" max="1" step="0.01" value={player.muted ? 0 : player.volume} aria-label={say('Volume')}
-      style="--pct:{(player.muted ? 0 : player.volume) * 100}%" oninput={(e) => player.setVolume(Number(e.currentTarget.value))} />
+    <input class="vol" type="range" min="0" max={player.maxVolume} step="0.01" value={player.muted ? 0 : player.volume} aria-label={say('Volume')}
+      style="--pct:{((player.muted ? 0 : player.volume) / player.maxVolume) * 100}%" oninput={(e) => player.setVolume(Number(e.currentTarget.value))} />
+    <SoundPanel />
     <button class="iconbtn bgplay" class:on={player.background} aria-pressed={player.background} aria-label={say('Play in background')}
       title={player.background ? say('Play in background: on (keeps playing when the screen is locked or the player is closed)') : say('Play in background: off')}
       onclick={() => player.setBackground(!player.background)}>
@@ -165,7 +173,16 @@
   .seek { width: 100%; display: flex; align-items: center; gap: 10px; }
   .t { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 44px; }
   .seek .t:first-child { text-align: right; }
-  .seek input { flex: 1; }
+  .line { position: relative; flex: 1; display: flex; }
+  .line input { flex: 1; min-width: 0; }
+  /* A and B stand on the line like little flags. */
+  .mark { position: absolute; top: -5px; width: 0; font: 600 10px/1 var(--font); color: var(--accent); pointer-events: none; display: flex; justify-content: center; }
+  .mark::after { content: ''; position: absolute; top: 10px; width: 2px; height: 8px; border-radius: 1px; background: currentColor; }
+  .mark.off { color: var(--muted); }
+  .skip { width: 40px; }
+  .skip svg { width: 26px; height: 26px; stroke-width: 1.2; }
+  .skip text { fill: currentColor; stroke: none; font: 600 6.8px var(--font); text-anchor: middle; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .skip text.long { font-size: 5.4px; }
   .right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
   .vol { width: 90px; }
   .badge {
@@ -194,7 +211,10 @@
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, var(--safe-right)) max(6px, var(--safe-bottom)) max(10px, var(--safe-left)); }
-    .buttons .ten { display: none; }
+    /* The volume is in the sound sheet there, playing in the background under More. */
+    .right .mute, .right .bgplay { display: none; }
+    .buttons .iconbtn { width: 44px; height: 40px; }
+    .buttons { gap: 10px; }
     .right :global(.subs) { max-width: 92px; }
     .right .stopbtn { display: inline-grid; }
   }

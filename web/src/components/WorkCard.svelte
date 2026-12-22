@@ -2,8 +2,8 @@
   import type { Entry } from '../lib/api'
   import { itemLoc } from '../lib/nav'
   import { fmtTime } from '../lib/time'
-  import { tr } from '../lib/translate.svelte'
-  import { cardOf, rowPicture } from '../lib/works'
+  import { cardFor, sfw } from '../lib/sfw.svelte'
+  import { rowPicture } from '../lib/works'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import CoverBadge from './CoverBadge.svelte'
@@ -16,7 +16,7 @@
     small?: boolean // under 150 px wide
     onOpen: (e: Entry) => void
   } = $props()
-  const card = $derived(cardOf(entry, tr(entry.label ?? entry.name)))
+  const card = $derived(cardFor(entry))
   const art = $derived(rowPicture(entry))
 </script>
 
@@ -27,7 +27,7 @@
     {#if entry.offline}<span class="b">Offline</span>{:else if card.playMs}<span class="b">{fmtTime(card.playMs)}</span>{/if}
   </span>
   <span class="t">{card.title}</span>
-  <WorkWords {card} {why} />
+  <WorkWords {card} why={sfw.beside(entry.path, why)} />
 </button>
 
 <style>

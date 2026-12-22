@@ -3,17 +3,20 @@
   import type { Pv } from '../lib/covers'
   import { actions } from '../lib/actions.svelte'
   import { player } from '../lib/player.svelte'
+  import { sfw } from '../lib/sfw.svelte'
   import Icon from './Icon.svelte'
 
   // Over the cover on a work's page: the PV, small and silent in the cover's place, and the way to
   // change the cover. The pointer resting on the cover plays the PV; a finger uses the button.
-  let { path, name, pv, onOpen }: {
+  let { path, name, pv: given, onOpen }: {
     path: string
     name: string
     pv?: Pv
     onOpen: () => void // the PV, large and with sound
   } = $props()
 
+  // In SFW mode the PV of an adult work is not there.
+  const pv = $derived(given && !sfw.hides(given.entry?.path) && !sfw.hidesPic(given.url || given.sample) ? given : undefined)
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   let on = $state(false)
   let playing = $state(false)
@@ -56,7 +59,7 @@
     return { destroy: () => { v.pause(); v.removeAttribute('src'); v.load() } } // frees the connection
   }
   // The player opened over the page: nothing plays behind it.
-  $effect(() => { if (player.viewOpen) stop() })
+  $effect(() => { if (player.viewOpen || !pv) stop() })
   onDestroy(() => clearTimeout(timer))
 </script>
 

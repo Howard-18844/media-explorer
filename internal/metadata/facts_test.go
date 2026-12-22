@@ -111,3 +111,30 @@ func TestPass_FillsInFacts(t *testing.T) {
 		t.Errorf("asked %v", web.calls)
 	}
 }
+
+func TestFacts_Langs(t *testing.T) {
+	for in, want := range map[string][]string{
+		// As DLsite answers for a Japanese work and for a translated edition.
+		`{"options":"SND#JPN#DLP#REV#TRI","translation_info":{"lang":null}}`:           {"ja"},
+		`{"options":"SND#TRI#DLP#CHI_HANT","translation_info":{"lang":"CHI_HANT"}}`: {"zh-hant"},
+		`{"options":"JPN#ENG"}`: {"ja", "en"},
+		`{"options":[]}`:        nil,
+		`{}`:                    nil,
+	} {
+		if got := product(t, in).facts().Langs; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v", in, got)
+		}
+	}
+}
+
+func TestShelved(t *testing.T) {
+	words := []string{"asmr", "jav"}
+	for p, want := range map[string]bool{
+		"media/ASMR": false, "media/ASMR/x": true, "JAV 2/a.mp4": true, "media/Java/a.mp4": false,
+		"media/【ASMR】title/a.mp3": false, "media/RJ01394299": true, "media/Films/a.mkv": false,
+	} {
+		if Shelved(p, words) != want {
+			t.Errorf("%s: want %v", p, want)
+		}
+	}
+}

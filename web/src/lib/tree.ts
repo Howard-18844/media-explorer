@@ -1,11 +1,15 @@
 import type { Entry, FolderData } from './api'
+import { blockedTags } from './blocked.svelte'
 
 // The tracks of a work with its subfolders. The server sends them as one list in the order they
 // play; here it becomes folders within folders again, which also only differ in what is open.
 
 export type TreeNode = { entry: Entry; children: TreeNode[]; files: number; ms: number }
 
-export const tracksOf = (d: FolderData): Entry[] => d.tree?.filter((e) => e.kind !== 'dir') ?? d.tracks
+// shownTracks: the tracks of a folder, with the folders they are in for a work; without what has a
+// tag the user never wants to see. tracksOf: only what plays.
+export const shownTracks = (d: FolderData): Entry[] => blockedTags.seen(d.tree ?? d.tracks)
+export const tracksOf = (d: FolderData): Entry[] => shownTracks(d).filter((e) => e.kind !== 'dir')
 
 export function treeOf(list: Entry[]): TreeNode[] {
   const top: TreeNode[] = []

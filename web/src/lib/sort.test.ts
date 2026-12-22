@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { sortEntries } from './sort'
+import { sortEntries, type SortBy } from './sort'
 import type { Entry } from './api'
 
 const e = (name: string, kind: Entry['kind'], size = 0, mtime = 0): Entry =>
@@ -68,5 +68,31 @@ describe('sortEntries count and tag', () => {
     const src = [d('x'), d('y', 0, ['Zoo', 'action']), d('z', 0, ['Comedy']), d('w', 0, ['comedy'])]
     expect(sortEntries(src, 'tag', 'asc').map((x) => x.name)).toEqual(['y', 'w', 'z', 'x'])
     expect(sortEntries(src, 'tag', 'desc').map((x) => x.name)).toEqual(['z', 'w', 'y', 'x'])
+  })
+})
+
+describe('sortEntries by what is known of a work', () => {
+  const w = (name: string, stars?: number, rating?: number, released?: string): Entry =>
+    ({ id: name.charCodeAt(0), name, path: name, kind: 'dir', size: 0, mtime: 0, stars, work: rating || released ? { source: 'dlsite', code: name, title: name, rating, released } : undefined })
+  const src = [w('a', 2, 4.1, '2024-01-01'), w('b'), w('c', 5, 4.9, '2020-05-05')]
+  const by = (k: SortBy, o: 'asc' | 'desc') => sortEntries(src, k, o).map((x) => x.name).join('')
+  it('puts the best and newest on top and what has none last', () => {
+    expect(by('stars', 'desc')).toBe('cab')
+    expect(by('rating', 'desc')).toBe('cab')
+    expect(by('rating', 'asc')).toBe('acb')
+    expect(by('released', 'desc')).toBe('acb')
+  })
+  it('sorts folders by the time of everything in them', () => {
+    expect(sortEntries(src, 'duration', 'desc', true, { folderMs: { 97: 5, 98: 9 } }).map((x) => x.name).join('')).toBe('bac')
+  })
+  it('shuffles the same way for one seed, another way for others', () => {
+    const many = Array.from({ length: 30 }, (_, i) => w('n' + i))
+    const order = (seed: string) => sortEntries(many, 'random', 'asc', true, { seed }).map((x) => x.name).join()
+    expect(order('1')).toBe(order('1'))
+    expect(order('1')).not.toBe(order('2'))
+    expect(order('1')).not.toBe(many.map((x) => x.name).join())
+    // A new entry finds its place without moving the others.
+    const without = sortEntries(many.slice(1), 'random', 'asc', true, { seed: '1' }).map((x) => x.name)
+    expect(order('1').split(',').filter((n) => n !== 'n0')).toEqual(without)
   })
 })

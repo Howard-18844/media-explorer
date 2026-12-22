@@ -139,7 +139,8 @@ type Match struct {
 // for less the more works have it. The work itself, its other copies and its
 // editions are left out, and of a work with several copies only one is
 // listed. prefer, when set, picks that copy: one it answers true for wins.
-func Similar(db *sql.DB, k Key, limit int, prefer func(Key) bool) ([]Match, error) {
+// What skip, when set, answers true for is not listed.
+func Similar(db *sql.DB, k Key, limit int, skip, prefer func(Key) bool) ([]Match, error) {
 	var total int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM works WHERE state='ok'`).Scan(&total); err != nil {
 		return nil, err
@@ -170,6 +171,9 @@ func Similar(db *sql.DB, k Key, limit int, prefer func(Key) bool) ([]Match, erro
 		var code string
 		if err := rows.Scan(&t.Kind, &t.Name, &t.Alt, &o.Root, &o.Rel, &code); err != nil {
 			return nil, err
+		}
+		if skip != nil && skip(o) {
+			continue
 		}
 		id := t.Kind + "\x00" + strings.ToLower(t.Name)
 		s := byTerm[id]

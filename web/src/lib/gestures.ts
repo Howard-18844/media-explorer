@@ -16,6 +16,7 @@ export type GestureHost = {
   locked(): boolean
   seek(t: number): void
   seekBy(d: number): void
+  skip(): { back: number; forward: number } // seconds a double tap jumps
   setVolume(v: number): void
   setBrightness(v: number): void
   setZoom(z: Zoom): void
@@ -29,7 +30,6 @@ export type GestureHost = {
 const SLOP = 14 // px before a press becomes a swipe
 const DOUBLE_MS = 280
 const HOLD_MS = 500
-const SKIP = 10 // seconds
 export const MAX_ZOOM = 5
 // A swipe across the whole picture moves this far; long films get more, so they stay in reach.
 export const swipeSpan = (duration: number) => Math.max(90, Math.min(600, duration / 12))
@@ -86,7 +86,7 @@ export function createGestures(host: GestureHost) {
         return
       }
       // Further taps keep adding up, as long as they stay on the same side.
-      const d = side === 'left' ? -SKIP : SKIP
+      const d = side === 'left' ? -host.skip().back : host.skip().forward
       skipped = Math.sign(skipped) === Math.sign(d) ? skipped + d : d
       host.seekBy(d)
       show({ icon: 'skip', side, text: (skipped > 0 ? '+' : '−') + Math.abs(skipped) + ' s' }, true)

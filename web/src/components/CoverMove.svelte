@@ -101,13 +101,13 @@
         {/key}
       </div>
       <div class="previews" aria-hidden="true">
-        <figure class="square"><div><img src={pictures.cover} alt="" style:object-position={css(at.cover)} /></div><figcaption>Card</figcaption></figure>
-        <figure class="home"><div><img src={pictures.cover} alt="" style:object-position={css(at.cover)} /></div><figcaption>Home</figcaption></figure>
+        <figure class="square"><div style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></div><figcaption>Card</figcaption></figure>
+        <figure class="home"><div style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></div><figcaption>Home</figcaption></figure>
         <figure class="page">
           <div>
-            <img class="back" class:blur={!now.backdrop} src={pictures.backdrop || pictures.cover} alt="" style:object-position={css(now.backdrop ? at.backdrop : at.cover)} />
+            <span class="back" class:blur={!now.backdrop} style:--at={css(now.backdrop ? at.backdrop : at.cover)}><ThumbImg url={pictures.backdrop || pictures.cover} /></span>
             <span class="shade"></span>
-            <img class="mini" src={pictures.cover} alt="" style:object-position={css(at.cover)} />
+            <span class="mini" style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></span>
             <span class="lines"><i></i><i></i></span>
           </div>
           <figcaption>Page and backdrop</figcaption>
@@ -142,7 +142,7 @@
   .previews { display: grid; grid-template-columns: 86px 1fr; gap: 14px 12px; }
   figure { margin: 0; display: grid; gap: 6px; align-content: start; }
   figure > div { position: relative; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-3); }
-  figure img { width: 100%; height: 100%; display: block; object-fit: cover; }
+  figure :global(img) { object-position: var(--at); }
   figcaption { color: var(--muted); font-size: 12px; }
   .square > div { height: 86px; }
   .home > div { height: 86px; }
@@ -151,7 +151,7 @@
   .page .back { position: absolute; inset: 0; }
   .page .back.blur { filter: blur(9px) saturate(1.2); transform: scale(1.15); opacity: 0.45; }
   .page .shade { position: absolute; inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 35%, transparent), var(--bg) 95%); }
-  .page .mini { position: absolute; left: 12px; top: 26px; width: 76px; height: 58px; border-radius: 5px; box-shadow: var(--shadow-sm); }
+  .page .mini { position: absolute; left: 12px; top: 26px; width: 76px; height: 58px; overflow: hidden; border-radius: 5px; box-shadow: var(--shadow-sm); }
   .lines { position: absolute; left: 100px; right: 14px; top: 32px; display: grid; gap: 8px; }
   .lines i { height: 8px; border-radius: 4px; background: var(--border-strong); }
   .lines i + i { width: 60%; }

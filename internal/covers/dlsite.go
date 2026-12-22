@@ -288,25 +288,31 @@ func (s *Service) find(ctx context.Context, code string) (string, error) {
 	return name, err
 }
 
+// Kept is a picture kept in the app's own data.
+type Kept struct {
+	Name    string
+	AllAges bool // of a work rated for all ages
+}
+
 // Found is the kept cover of the works that the given folders are, by folder.
 // pairs is a JSON list of [root, rel].
-func Found(db *sql.DB, pairs string) (map[Key]string, error) {
-	rows, err := db.Query(`SELECT w.root, w.rel, m.cover FROM json_each(?) j
+func Found(db *sql.DB, pairs string) (map[Key]Kept, error) {
+	rows, err := db.Query(`SELECT w.root, w.rel, m.cover, COALESCE(x.age,'')='all' FROM json_each(?) j
 		CROSS JOIN works w ON w.root=json_extract(j.value,'$[0]') AND w.rel=json_extract(j.value,'$[1]')
-		JOIN work_media m ON m.code=w.code
+		JOIN work_media m ON m.code=w.code LEFT JOIN work_facts x ON x.code=w.code
 		WHERE w.state='ok' AND w.source='dlsite' AND m.cover<>''`, pairs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[Key]string{}
+	out := map[Key]Kept{}
 	for rows.Next() {
 		var k Key
-		var name string
-		if err := rows.Scan(&k.Root, &k.Rel, &name); err != nil {
+		var kept Kept
+		if err := rows.Scan(&k.Root, &k.Rel, &kept.Name, &kept.AllAges); err != nil {
 			return nil, err
 		}
-		out[k] = name
+		out[k] = kept
 	}
 	return out, rows.Err()
 }

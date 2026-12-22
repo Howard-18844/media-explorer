@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { coverApi, type CoverState, type CoverView } from '../lib/covers'
   import { setOverlay } from '../lib/overlay'
+  import { sfw } from '../lib/sfw.svelte'
   import { tr } from '../lib/translate.svelte'
   import CoverPick from './CoverPick.svelte'
   import CoverMove from './CoverMove.svelte'
@@ -75,7 +76,7 @@
   onclick={(e) => { if (e.target === dlg && !stop) dlg.close() }} ondragover={(e) => e.preventDefault()} ondrop={drop}>
   <div class="win">
     <header>
-      <div class="ttl"><h2 id="cover-title">Cover and PV</h2><p title={name}>{tr(name)}</p></div>
+      <div class="ttl"><h2 id="cover-title">Cover and PV</h2><p title={sfw.name(path, name)}>{sfw.name(path, tr(name))}</p></div>
       <button class="iconbtn" aria-label="Close" onclick={() => dlg.close()}><Icon name="close" /></button>
     </header>
     <div class="tabs" role="tablist" tabindex="-1" onkeydown={tabKey}>

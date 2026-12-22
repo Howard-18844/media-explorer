@@ -1,6 +1,7 @@
 <script lang="ts">
   import { coverApi, sized, type CoverState } from '../lib/covers'
   import { fmtTime } from '../lib/time'
+  import { sfw } from '../lib/sfw.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import Icon from './Icon.svelte'
 
@@ -18,7 +19,7 @@
   let picked = $state<{ choice: CoverState['pvChoice']; file: string } | null>(null)
   const choice = $derived(picked?.choice ?? now.pvChoice)
   const file = $derived(picked ? picked.file : now.pvFile ?? '')
-  const auto = $derived(now.pvChoice === 'auto' ? (now.pv?.entry ? inside(now.pv.entry.path) : now.pv?.sample ? 'Now: the sample on DLsite' : 'No video here says PV, trailer, sample or 予告') : 'A video whose name says PV, trailer, sample or 予告')
+  const auto = $derived(now.pvChoice === 'auto' ? (now.pv?.entry ? sfw.name(now.pv.entry.path, inside(now.pv.entry.path)) : now.pv?.sample ? 'Now: the sample on DLsite' : 'No video here says PV, trailer, sample or 予告') : 'A video whose name says PV, trailer, sample or 予告')
   let err = $state('')
   let asking = $state(false)
   let seq = 0
@@ -62,7 +63,7 @@
     {@render row('none', 'No PV', '')}
     {#if now.sample}{@render row('sample', 'Sample video on DLsite', 'Played through this server')}{/if}
     {#each videos as v (v.entry.path)}
-      {@render row('file', v.entry.name, inside(v.entry.path) === v.entry.name ? '' : inside(v.entry.path).slice(0, -v.entry.name.length - 1), v.entry.path, v.entry.thumb, v.entry.durationMs)}
+      {@render row('file', sfw.name(v.entry.path, v.entry.name), inside(v.entry.path) === v.entry.name ? '' : sfw.beside(v.entry.path, inside(v.entry.path).slice(0, -v.entry.name.length - 1)), v.entry.path, v.entry.thumb, v.entry.durationMs)}
     {/each}
   </ul>
   {#if !videos.length}<p class="hint">There are no videos in this folder.</p>{/if}

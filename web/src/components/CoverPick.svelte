@@ -5,6 +5,7 @@
   import { debounce } from '../lib/debounce'
   import { native } from '../lib/native'
   import { near } from '../lib/near'
+  import { sfw } from '../lib/sfw.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import Icon from './Icon.svelte'
@@ -185,7 +186,7 @@
     <span class="nowpic">{#if now.cover}{#key now.cover}<ThumbImg url={sized(now.cover, 256)} kind="dir" iconSize={32} />{/key}{:else}<KindIcon kind="dir" size={32} />{/if}</span>
     <div class="nowtxt">
       <p>{about}{now.clip ? '. It loops while its audio plays' : ''}.</p>
-      {#if now.file && chosen}<p class="file" title={now.file}>{now.file.startsWith(path + '/') ? inside(now.file) : now.file}</p>{/if}
+      {#if now.file && chosen && !sfw.hides(now.file)}<p class="file" title={now.file}>{now.file.startsWith(path + '/') ? inside(now.file) : now.file}</p>{/if}
     </div>
     {#if chosen}<button class="btn" disabled={busy} onclick={() => apply({ source: '' }, onChanged)}>Use the normal cover</button>{/if}
   </div>
@@ -199,7 +200,7 @@
     {#if now.files.length}
       <ul class="grid">
         {#each now.files as f (f.entry.path)}
-          {@render option(f.entry.path, { source: 'file', file: f.entry.path }, f.entry.thumb ? sized(f.entry.thumb, 256) : '', f.entry.name, f.entry.kind, '', f.entry.kind === 'video' && !f.loops ? 'browsers can’t loop this format' : '')}
+          {@render option(f.entry.path, { source: 'file', file: f.entry.path }, f.entry.thumb ? sized(f.entry.thumb, 256) : '', sfw.name(f.entry.path, f.entry.name), f.entry.kind, '', f.entry.kind === 'video' && !f.loops ? 'browsers can’t loop this format' : '')}
         {/each}
       </ul>
     {:else}
@@ -224,21 +225,21 @@
     {#if !words.trim()}
       <nav class="crumbs" aria-label="Folder">
         <button onclick={() => browse('')} disabled={!at}>All drives</button>
-        {#each crumbs as c (c.path)}<Icon name="chevron" size={12} /><button onclick={() => browse(c.path)} disabled={c.path === at}>{c.name}</button>{/each}
+        {#each crumbs as c (c.path)}<Icon name="chevron" size={12} /><button onclick={() => browse(c.path)} disabled={c.path === at}>{sfw.name(c.path, c.name)}</button>{/each}
       </nav>
     {/if}
     <div class:dim={loading} aria-busy={loading}>
       {#if dirs.length}
         <ul class="dirs">
           {#each dirs as d (d.path)}
-            <li><button disabled={d.offline} onclick={() => browse(d.path)}><KindIcon kind="dir" size={20} /><span>{d.name}</span>{#if d.offline}<small>Offline</small>{/if}<Icon name="chevron" size={12} /></button></li>
+            <li><button disabled={d.offline} onclick={() => browse(d.path)}><KindIcon kind="dir" size={20} /><span>{sfw.name(d.path, d.name)}</span>{#if d.offline}<small>Offline</small>{/if}<Icon name="chevron" size={12} /></button></li>
           {/each}
         </ul>
       {/if}
       {#if files.length}
         <ul class="grid">
           {#each files as f (f.path)}
-            {@render option(f.path, { source: 'file', file: f.path }, f.thumb ? sized(f.thumb, 256) : '', f.name, f.kind, words.trim() ? f.path.slice(0, -f.name.length - 1) : '', f.offline ? 'its drive is offline' : f.kind === 'video' && !canLoop(f.name) ? 'browsers can’t loop this format' : '')}
+            {@render option(f.path, { source: 'file', file: f.path }, f.thumb ? sized(f.thumb, 256) : '', sfw.name(f.path, f.name), f.kind, words.trim() ? sfw.beside(f.path, f.path.slice(0, -f.name.length - 1)) : '', f.offline ? 'its drive is offline' : f.kind === 'video' && !canLoop(f.name) ? 'browsers can’t loop this format' : '')}
           {/each}
         </ul>
       {:else if list && !dirs.length && !loading && !err}

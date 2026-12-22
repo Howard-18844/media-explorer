@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import { onMount } from 'svelte'
   import { player } from '../lib/player.svelte'
@@ -12,6 +12,8 @@
   import { createGestures, type Hud, type Zoom } from '../lib/gestures'
   import { native } from '../lib/native'
   import { positionOf } from '../lib/covers'
+  import { soundStore } from '../lib/soundStore.svelte'
+  import { subsVars } from '../lib/subsLook'
 
   // Mounted while something is queued, so the element (and audio) survives closing the view.
   let { visible, onMark }: { visible: boolean; onMark: OnMark } = $props()
@@ -77,10 +79,10 @@
   // A cover chosen for this song's own folder goes before that of the work it is part of.
   const own = $derived(!!cur?.coverVideo || !!cur?.coverStill)
   const art = $derived((own ? '' : player.source.poster) || (cur?.thumb ? cur.thumb + '&v=512' : ''))
-  const bg = $derived(player.source.backdrop || player.source.poster || '')
+  const bg = $derived(sfw.pic(player.source.backdrop || player.source.poster))
   // A song plays over its folder's cover.mp4 when there is one (muted, looping, paused with the song).
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const clip = $derived(isAudio && !reduceMotion ? cur?.coverVideo || (own ? '' : player.source.coverVideo) || '' : '')
+  const clip = $derived(isAudio && !reduceMotion ? sfw.pic(cur?.coverVideo || (own ? '' : player.source.coverVideo)) : '')
   let badClip = $state('') // one the browser can't play: the still stands in
   const coverVid = $derived(clip === badClip ? '' : clip)
   let coverEl: HTMLVideoElement | undefined = $state()
@@ -141,6 +143,7 @@
     locked: () => player.locked,
     seek: (t) => player.seek(t),
     seekBy: (d) => player.seekBy(d),
+    skip: () => player.skip,
     setVolume: (v) => (native ? native.setVolume(v) : player.setVolume(v)),
     setBrightness: (v) => { if (native) native.setBrightness(v); else dim = Math.max(0.15, v) },
     setZoom: (z) => { if (!isAudio) zoom = z },
@@ -196,8 +199,8 @@
     if ((e.key === ' ' || e.key === 'Enter') && t && t.tagName === 'BUTTON') return
     const k = e.key
     if (k === ' ' || k === 'k') player.toggle()
-    else if (k === 'ArrowLeft' || k === 'j') player.seekBy(-10)
-    else if (k === 'ArrowRight' || k === 'l') player.seekBy(10)
+    else if (k === 'ArrowLeft' || k === 'j') player.skipBack()
+    else if (k === 'ArrowRight' || k === 'l') player.skipForward()
     else if (k === 'ArrowUp') player.setVolume(player.volume + 0.05)
     else if (k === 'ArrowDown') player.setVolume(player.volume - 0.05)
     else if (k === 'f') player.toggleFullscreen()
@@ -216,15 +219,15 @@
 <svelte:window onkeydown={onKey} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section bind:this={stageEl} class="stage" class:locked={player.locked} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pcancel} class:visible class:audio={isAudio} class:fs={player.fullscreen} aria-label={say('Player')} aria-hidden={!visible}>
+<section bind:this={stageEl} class="stage" class:locked={player.locked} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pcancel} class:visible class:audio={isAudio} class:fs={player.fullscreen} style={subsVars(soundStore.s.subs)} aria-label={say('Player')} aria-hidden={!visible}>
   {#if isAudio && bg}<div class="bg" style="background-image:url('{bg}')" style:background-position={positionOf(bg) || null} aria-hidden="true"></div>{/if}
   <div class="top">
     <button class="back" bind:this={backBtn} onclick={() => player.closeView()} aria-label={say('Back to folder')} title="{say('Back')} (Esc)">
       <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
     </button>
     <div class="titles">
-      <span class="title" title={cur?.name}>{tr(cur?.label ?? cur?.name ?? '')}</span>
-      {#if player.source.title}<span class="from">{player.source.title}</span>{/if}
+      <span class="title" title={cur && tipOf(cur)}>{cur ? nameOf(cur) : ''}</span>
+      {#if sfw.beside(cur?.path, player.source.title)}<span class="from">{player.source.title}</span>{/if}
     </div>
     {#if cur && !isAudio}
       <button class="fit" title={say('How the picture fills the screen')} onclick={() => (fit = FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>{say(FIT_LABEL[fit])}</button>
@@ -239,7 +242,7 @@
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video bind:this={video} playsinline preload="auto" class:hidden={isAudio}
     style:object-fit={fit} style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}
-    poster={!isAudio && cur?.thumb && !player.error ? cur.thumb + '&v=512' : undefined}
+    poster={!isAudio && cur?.thumb && !player.error && !sfw.hidesPic(cur.thumb) ? cur.thumb + '&v=512' : undefined}
     onclick={videoClick} ondblclick={videoDbl}></video>
   <canvas class="still" class:held bind:this={still} aria-hidden="true" style:object-fit={fit}
     style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}></canvas>
@@ -281,7 +284,7 @@
         {:else if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
       </div>
       {#if hasLyrics}
-        <div class="lyrics" bind:this={lyricsEl} role="group" aria-label={say('Lyrics')}
+        <div class="lyrics" class:tinted={player.fullscreen && soundStore.s.subs.color !== '#ffffff'} bind:this={lyricsEl} role="group" aria-label={say('Lyrics')}
           onwheel={() => (userScrolled = Date.now())} ontouchmove={() => (userScrolled = Date.now())}>
           {#each player.cues as c, i (i)}
             <button class="line" class:now={i === lyricI} class:past={i < lyricI} onclick={() => { userScrolled = 0; player.seek(c.start + player.subDelay) }}>{c.text}</button>
@@ -380,11 +383,13 @@
   .lyrics::-webkit-scrollbar { display: none; }
   .line {
     display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 4px; border-radius: var(--radius-sm);
-    font-size: clamp(17px, 2.2vw, 26px); font-weight: 600; line-height: 1.35; color: var(--text); opacity: 0.38; white-space: pre-line;
+    font-size: calc(clamp(17px, 2.2vw, 26px) * var(--cc-size)); font-weight: 600; line-height: 1.35; color: var(--text); opacity: 0.38; white-space: pre-line;
     transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); transform-origin: left center;
   }
+  .stage.audio:has(> .bg) .lyrics { --text: #fff; } /* the glow behind them is dark in both themes */
   .line.past { opacity: 0.55; }
   .line.now { opacity: 1; transform: scale(1.04); }
+  .lyrics.tinted .line.now { color: var(--cc-color); }
   .line:hover { opacity: 0.85; background: var(--hover); }
   @media (max-width: 767px) {
     .audiobox.withlyrics { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 64px 16px 12px; }
@@ -395,12 +400,12 @@
   }
   /* Subtitles sit low on the picture; Layout lifts them above the controls in fullscreen. */
   .cc {
-    position: absolute; left: 4%; right: 4%; bottom: 7%; z-index: 1; display: grid; gap: 4px; justify-items: center;
+    position: absolute; left: 4%; right: 4%; bottom: var(--cc-pos); transform: translateY(var(--cc-shift)); z-index: 1; display: grid; gap: 4px; justify-items: center;
     pointer-events: none; transition: bottom 0.25s var(--ease);
   }
   .cc span {
-    display: inline-block; padding: 2px 10px; border-radius: 4px; background: rgba(0, 0, 0, 0.62); color: #fff; text-align: center;
-    font-size: clamp(15px, 2.4vw, 34px); font-weight: 600; line-height: 1.3; white-space: pre-line; text-shadow: 0 1px 2px #000;
+    display: inline-block; padding: 2px 10px; border-radius: 4px; background: rgba(0, 0, 0, var(--cc-back)); color: var(--cc-color); text-align: center;
+    font-size: calc(clamp(15px, 2.4vw, 34px) * var(--cc-size)); font-weight: 600; line-height: 1.3; white-space: pre-line; text-shadow: 0 1px 2px #000, 0 0 3px rgba(0, 0, 0, 0.7);
   }
   .art { position: relative; width: min(420px, 70%); aspect-ratio: 1; border-radius: var(--radius-lg); overflow: hidden; display: grid; place-items: center; background: var(--surface-3); box-shadow: var(--shadow-lg); }
   .art :global(img) { width: 100%; height: 100%; object-fit: cover; }

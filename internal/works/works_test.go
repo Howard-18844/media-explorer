@@ -101,7 +101,7 @@ func TestSimilar(t *testing.T) {
 	exec(t, d, `INSERT INTO works(root, rel, state, code, checked_at) VALUES('m','gone','ok','RJ99',1)`)
 	exec(t, d, `INSERT INTO work_terms(root, rel, kind, name) VALUES('m','gone','series','Tales')`)
 	exec(t, d, `INSERT INTO work_editions(root, code) VALUES('RJ1','RJ1'), ('RJ1','RJ2')`)
-	l, err := Similar(d, Key{"m", "me"}, 10, func(k Key) bool { return k.Rel == "same voice, second copy" })
+	l, err := Similar(d, Key{"m", "me"}, 10, nil, func(k Key) bool { return k.Rel == "same voice, second copy" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,10 +115,10 @@ func TestSimilar(t *testing.T) {
 	if w := l[0].Why; len(w) != 2 || w[0].Kind != "series" || w[1].Kind != "maker" {
 		t.Errorf("why %+v", w)
 	}
-	if l, _ := Similar(d, Key{"m", "me"}, 2, nil); len(l) != 2 || l[1].Rel != "same voice" {
+	if l, _ := Similar(d, Key{"m", "me"}, 2, nil, nil); len(l) != 2 || l[1].Rel != "same voice" {
 		t.Errorf("limit: %+v", l)
 	}
-	if l, err := Similar(d, Key{"m", "none"}, 5, nil); len(l) != 0 || err != nil {
+	if l, err := Similar(d, Key{"m", "none"}, 5, nil, nil); len(l) != 0 || err != nil {
 		t.Errorf("nothing known: %v %v", l, err)
 	}
 }

@@ -20,9 +20,10 @@ type Key struct{ Root, Rel string }
 type Choice struct {
 	Folder Key
 	// Name is a picture in the app's own data; without one it is File.
-	Name string
-	File Key
-	Row  index.FileRow // of File; ID 0 when it is not there (any more)
+	Name    string
+	AllAges bool // Name is from a work rated for all ages
+	File    Key
+	Row     index.FileRow // of File; ID 0 when it is not there (any more)
 	// Below: the folders inside get it too.
 	Below bool
 }
@@ -52,6 +53,7 @@ type Set struct {
 func Load(db *sql.DB) (*Set, error) {
 	s := &Set{Chosen: map[Key]Choice{}, Cover: map[Key]Position{}, Backdrops: map[Key]Position{}}
 	rows, err := db.Query(`SELECT c.root, c.rel, c.src_root, c.src_rel, c.name, c.below,
+			EXISTS(SELECT 1 FROM works w JOIN work_facts x ON x.code=w.code WHERE w.root=c.root AND w.rel=c.rel AND w.state='ok' AND x.age='all'),
 			COALESCE(f.id,0), COALESCE(f.name,''), COALESCE(f.kind,''), COALESCE(f.size,0), COALESCE(f.mtime,0), COALESCE(f.duration_ms,0),
 			COALESCE(f.broken,''), COALESCE(f.probed_mtime=f.mtime,0)
 		FROM folder_covers c LEFT JOIN files f ON c.source='file' AND f.root=c.src_root AND f.rel=c.src_rel AND f.is_dir=0`)
@@ -62,7 +64,7 @@ func Load(db *sql.DB) (*Set, error) {
 	for rows.Next() {
 		var c Choice
 		var kind string
-		if err := rows.Scan(&c.Folder.Root, &c.Folder.Rel, &c.File.Root, &c.File.Rel, &c.Name, &c.Below,
+		if err := rows.Scan(&c.Folder.Root, &c.Folder.Rel, &c.File.Root, &c.File.Rel, &c.Name, &c.Below, &c.AllAges,
 			&c.Row.ID, &c.Row.Name, &kind, &c.Row.Size, &c.Row.MTime, &c.Row.DurationMs, &c.Row.Broken, &c.Row.Probed); err != nil {
 			return nil, err
 		}

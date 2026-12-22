@@ -3,6 +3,7 @@
   import type { LibraryView } from '../lib/api'
   import Breadcrumb from './Breadcrumb.svelte'
   import { translations } from '../lib/translate.svelte'
+  import SfwButton from './SfwButton.svelte'
   const LIB_VIEWS: { v: LibraryView; label: string }[] = [
     { v: 'items', label: 'Items' }, { v: 'folders', label: 'Folders' }, { v: 'files', label: 'All files' },
   ]
@@ -72,6 +73,7 @@
     aria-label={translations.on ? 'Show names as they are' : 'Show Japanese names in Chinese'}
     title={translations.on ? (translations.problem ? 'Translating: ' + translations.problem : 'Showing Japanese names in traditional Chinese. Click to show them as they are.') : 'Show Japanese names in traditional Chinese (nothing is renamed)'}
     onclick={() => translations.toggle()}>訳</button>
+  <SfwButton />
   {#if libView}
     <div class="libview" role="group" aria-label="Library view">
       {#each LIB_VIEWS as o (o.v)}

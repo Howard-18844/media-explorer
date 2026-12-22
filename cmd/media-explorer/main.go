@@ -31,6 +31,7 @@ import (
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/libraries"
+	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/services"
@@ -182,6 +183,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
 		Covers: art, Rescan: watcher.RescanDir,
+		AdultFolders: append(append([]string{}, cfg.ASMRFolders...), cfg.JAVFolders...),
 		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
@@ -234,6 +236,7 @@ func registerJobs(q *jobs.Queue, store index.Store, roots pathsafe.Roots, runner
 		}
 	}))
 	q.Handle("thumb", thumbs.Handler(gen))
+	q.Handle(loudness.Job, (&loudness.Meter{Store: store, Roots: roots, Live: gen.Live, R: runner, Q: q}).Handler())
 }
 
 // watchState exposes only "" or "limited" publicly; the reason may contain

@@ -31,7 +31,7 @@ export type Cover = { box: Box; src: string; ratio: number; at?: Lie }
 // look measures a cover on screen: null when it is not there, not loaded, or out of sight.
 export function look(el: Element | null | undefined): Cover | null {
   const img = el?.querySelector('img')
-  if (!el || !img || !img.naturalWidth) return null
+  if (!el || !img || !img.naturalWidth || img.classList.contains('veil')) return null // a hidden cover does not travel
   const r = el.getBoundingClientRect()
   if (r.width < 8 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return null
   return { box: { left: r.left, top: r.top, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 }, src: img.currentSrc || img.src, ratio: img.naturalWidth / img.naturalHeight, at: lieOf(img) }

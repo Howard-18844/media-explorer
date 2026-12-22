@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { sfw } from '../lib/sfw.svelte'
   import { folderOf, HISTORY, isFavorites, isHome, isLibrary, isListPage } from '../lib/nav'
   let { path, error = $bindable(''), libName = '', onGo }: {
     path: string; error?: string; libName?: string; onGo: (p: string) => void
@@ -67,7 +68,7 @@
     <div class="crumbs" bind:this={row} onclick={(e) => { if (e.target === e.currentTarget) edit() }}>
       {#each segs as s, i (s.path)}
         {#if i > 0}<span class="sep">›</span>{/if}
-        <button class="seg" onclick={() => onGo(s.path)}>{s.name}</button>
+        <button class="seg" onclick={() => onGo(s.path)}>{sfw.name(s.path, s.name)}</button>
       {/each}
     </div>
   {/if}
@@ -90,7 +91,7 @@
   .crumbs.lib .seg:hover { background: transparent; }
   /* On a phone the path has a row of its own under the buttons (the toolbar wraps). */
   @media (max-width: 767px) {
-    .wrap { order: 10; flex: 1 0 100%; }
+    .wrap { order: 10; flex: 1 0 calc(100% - 84px); } /* the SFW button stands beside it */
   }
   .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
 </style>

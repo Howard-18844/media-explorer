@@ -1,5 +1,8 @@
 <script lang="ts">
   import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
+  import { blockedTags } from '../lib/blocked.svelte'
+  import BlockedNote from './BlockedNote.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import type { Entry, FolderData, TermKind } from '../lib/api'
   import { player } from '../lib/player.svelte'
@@ -9,7 +12,7 @@
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
   import { titleOf } from '../lib/works'
-  import { tracksOf } from '../lib/tree'
+  import { shownTracks, tracksOf } from '../lib/tree'
   import ViewSwitch from './ViewSwitch.svelte'
   import MarkButtons, { type OnMark } from './MarkButtons.svelte'
   import Stars from './Stars.svelte'
@@ -40,10 +43,12 @@
   } = $props()
 
   // A work's subfolders open in place among its tracks; other folders have pages of their own.
+  const list = $derived(shownTracks(data))
   const tracks = $derived(tracksOf(data))
   const work = $derived(data.work)
   const own = $derived(!data.work || !!data.entry.work)
-  const folders = $derived((data.tree ? [] : data.folders ?? []).filter((f) => !(hideWatched && f.watched)))
+  const folders = $derived(blockedTags.seen(data.tree ? [] : data.folders ?? []).filter((f) => !(hideWatched && f.watched)))
+  const blocked = $derived((data.tree?.filter((e) => e.kind !== 'dir') ?? [...(data.folders ?? []), ...data.tracks]).filter((e) => e.blocked).length)
   const hidden = $derived(hideWatched ? tracks.filter((t) => t.watched).length : 0)
   const folderArt = (f: Entry) => f.item?.tile || f.cover || (f.mosaic?.length ? '/api/thumb/' + f.mosaic[0] + '?' : '')
   // A work's own length counts a track that is there as MP3 and WAV once.
@@ -68,7 +73,8 @@
     }
     return null
   })
-  const bg = $derived(data.backdrop || data.poster || '')
+  const bg = $derived(sfw.pic(data.backdrop || data.poster))
+  const bgVideo = $derived(sfw.pic(data.backdropVideo))
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const bgAt = $derived(positionOf(bg)) // where the picture was moved to, if it was
@@ -89,15 +95,16 @@
     else if (pv?.sample) { if (!player.paused) player.toggle(); sample = pv.sample }
   }
 
-  const name = $derived(titleOf(tr(data.title || data.entry.name), own ? work?.code : ''))
+  const secret = $derived(sfw.hides(data.entry.path))
+  const name = $derived(titleOf(sfw.name(data.entry.path, tr(data.title || data.entry.name)), own ? work?.code : ''))
 </script>
 
 {#snippet tools()}<PosterTools path={data.entry.path} name={name.title} pv={data.pv} onOpen={openPv} />{/snippet}
 
-<div class="page" class:has-bg={!!bg || !!data.backdropVideo}>
-  {#if data.backdropVideo && !reduceMotion}
+<div class="page" class:has-bg={!!bg || !!bgVideo}>
+  {#if bgVideo && !reduceMotion}
     <!-- cover.mp4 stands in for a missing backdrop image: muted, looping, behind the shade. -->
-    <video class="bg video" src={data.backdropVideo} style:object-position={positionOf(data.backdropVideo) || null} autoplay muted loop playsinline
+    <video class="bg video" src={bgVideo} style:object-position={positionOf(bgVideo) || null} autoplay muted loop playsinline
       disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1"></video>
   {:else if bg}
     <div class="bg" class:blur={!data.backdrop} style="background-image:url('{bg}')" style:background-position={bgAt || null} aria-hidden="true"></div>
@@ -111,9 +118,9 @@
         <div class="poster icon"><KindIcon kind={tracks[0]?.kind ?? 'dir'} size={56} />{@render tools()}</div>
       {/if}
       <div class="info">
-        <h1>{name.title}{#if work || name.code}{' '}<span class="hcode"><CodeChip code={work?.code ?? name.code} /></span>{/if}</h1>
-        {#if work && !own}<p class="of">In {tr(work.title)}</p>{/if}
-        {#if work}<WorkFacts {work} playMs={total} {onTerm} />{/if}
+        <h1>{name.title}{#if (work || name.code) && !secret}{' '}<span class="hcode"><CodeChip code={work?.code ?? name.code} /></span>{/if}</h1>
+        {#if work && !own}<p class="of">In {sfw.name(data.entry.path, tr(work.title))}</p>{/if}
+        {#if work}<WorkFacts {work} {secret} playMs={total} {onTerm} />{/if}
         {#if !work || data.entry.tags?.length}
           <p class="meta">
             {#if !work && kinds}<span>{kinds}</span>{/if}
@@ -147,6 +154,7 @@
       <ViewSwitch mode="tracks" onPick={onBrowse} />
       {#if work && kinds}<span class="kinds">{kinds}</span>{/if}
       <button class="toggle" aria-pressed={hideWatched} onclick={onHideWatched}>Hide watched</button>
+      {#if blocked}<BlockedNote count={blocked} />{/if}
     </div>
 
     {#if folders.length}
@@ -156,7 +164,7 @@
           <li>
             <button class="folder" data-go={f.offline ? undefined : itemLoc(f.path)} class:off={tileBadges(f, false).offline} onclick={() => onOpenFolder(f)}>
               <span class="fart" data-cover={f.path}>{#if art}<ThumbImg url={art + '&v=256'} kind="dir" iconSize={24} />{:else}<KindIcon kind="dir" size={24} />{/if}</span>
-              <span class="fname" title={f.name}>{tr(f.label ?? f.name)}</span>
+              <span class="fname" title={tipOf(f)}>{nameOf(f)}</span>
               {#if f.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" /></span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
             </button>
           </li>
@@ -165,7 +173,7 @@
     {/if}
 
     {#if tracks.length}
-      <TrackList path={data.entry.path} list={data.tree ?? tracks} poster={data.poster} {highlight} {hideWatched} onPlay={(t) => onPlay(t)} {onMark} />
+      <TrackList path={data.entry.path} {list} poster={data.poster} {highlight} {hideWatched} onPlay={(t) => onPlay(t)} {onMark} />
       {#if hidden}<p class="none">{hidden} watched {hidden === 1 ? 'track is' : 'tracks are'} hidden.</p>{/if}
     {:else if !data.folders?.length}
       <p class="none">No audio or video files in this folder. “All files” shows what else is here.</p>
