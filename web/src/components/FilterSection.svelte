@@ -18,8 +18,8 @@
     onSearch: (q: string, f: Filters) => void
   } = $props()
 
-  const MAIN: TermKind[] = ['tag', 'actor', 'maker', 'month']
-  // Series, music and the like only show once some work has them.
+  const MAIN: TermKind[] = ['tag', 'actor', 'maker']
+  // Release dates, series and the like only show once some work has them.
   const others = $derived(PICKS.filter((p) => !MAIN.includes(p.kind) && terms?.[p.list]?.length))
   let other = $state<TermKind | null>(null)
   const pick = $derived(PICKS.find((p) => p.kind === (section === 'more' ? (other ?? others[0]?.kind) : section)))
@@ -60,7 +60,7 @@
   </div>
 {/snippet}
 
-<div class="sec" class:list={!!pick}>
+<div class="sec" class:list={!!pick && section !== 'more'}>
   {#if section === 'saved'}
     <SavedSearches {q} {filters} {on} {onSearch} />
   {:else if section === 'rating'}
@@ -133,6 +133,7 @@
 <style>
   .sec { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; animation: me-fade 0.16s var(--ease); }
   .sec.list { overflow: hidden; padding-bottom: 0; gap: 10px; }
+  .sec:not(.list) .scroll { flex: none; overflow: visible; }
   .tools, .row { flex: none; display: flex; align-items: center; gap: 8px; }
   .find { flex: 0 1 280px; min-width: 0; }
   .lab { width: 72px; color: var(--muted); font-size: 13px; }

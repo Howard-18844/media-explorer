@@ -28,7 +28,7 @@
   const SECTIONS: { v: Section; label: string }[] = [
     { v: 'tag', label: 'Tags' }, { v: 'actor', label: 'Voices' }, { v: 'maker', label: 'Circles' }, { v: 'rating', label: 'Rating' },
     { v: 'age', label: 'Age' }, { v: 'lang', label: 'Language' }, { v: 'progress', label: 'Progress' }, { v: 'length', label: 'Length' },
-    { v: 'month', label: 'Released' }, { v: 'kind', label: 'Type' }, { v: 'more', label: 'More' },
+    { v: 'kind', label: 'Type' }, { v: 'more', label: 'More' },
   ]
   let terms = $state.raw<AllTerms | null>(null)
   let forms = $state(0) // the character list has arrived
@@ -61,7 +61,6 @@
     return () => mq.removeEventListener('change', set)
   })
   function pick(s: Section) {
-    if (moved) return
     section = section === s && !phone ? null : s
   }
 
@@ -123,10 +122,9 @@
     const speed = b.t > a.t && e.timeStamp - b.t < 90 ? (b.y - a.y) / (b.t - a.t) : 0
     go(settle(y, drop, speed))
     held = false
-    setTimeout(() => (moved = false)) // after the click that follows
   }
   function stopClick(e: MouseEvent) {
-    if (moved) { e.preventDefault(); e.stopPropagation() }
+    if (moved && e.detail > 0) { e.preventDefault(); e.stopPropagation() } // detail 0: a key, not the finger
   }
   function key(e: KeyboardEvent) {
     if (e.key === 'ArrowDown' && open) go(false)
@@ -142,8 +140,9 @@
     {#if error}<span class="err">{error}</span>
     {:else if !on}Type above, or choose filters.
     {:else if loading && !total}Searching…
-    {:else}{total.toLocaleString()} {total === 1 ? 'result' : 'results'}{total > count ? `, the first ${count} shown` : ''}{/if}
+    {:else}{total.toLocaleString()} {total === 1 ? 'result' : 'results'}{#if total > count}<span class="cut">, the first {count} shown</span>{/if}{/if}
   </span>
+  {#if !phone}<button class="tab saved" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>Saved</button>{/if}
   <button class="iconbtn close" aria-label="Close search" title="Close search" onclick={onClose}><Icon name="close" size={17} /></button>
   {#if q.trim()}
     <div class="hints" role="group" aria-label="Suggestions">
@@ -183,7 +182,7 @@
         {@const n = used(s.v)}
         <button class="tab" aria-expanded={section === s.v} aria-controls="filters" onclick={() => pick(s.v)}>{s.label}{#if n}<b>{n}</b>{/if}</button>
       {/each}
-      <button class="tab saved" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>Saved</button>
+      {#if phone}<button class="tab" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>Saved</button>{/if}
     </div>
   </div>
   <div class="body" id="filters" class:shut={!section} inert={phone && !open}>
@@ -192,8 +191,9 @@
 </section>
 
 <style>
-  .head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 14px 16px 0; }
-  .close { grid-column: 2; grid-row: 1 / span 2; width: 40px; height: 40px; }
+  .head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 8px; align-items: center; padding: 14px 16px 0; }
+  .saved { grid-column: 2; grid-row: 1 / span 2; }
+  .close { grid-column: 3; grid-row: 1 / span 2; width: 40px; height: 40px; }
   h2 { margin: 0; font: 600 18px/1.3 var(--font-display); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta { color: var(--muted); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; transition: opacity 0.2s var(--ease); }
   /* A search that answers at once never shows that it was busy. */
@@ -221,18 +221,21 @@
   .opt.out { background: var(--selected); color: var(--text); }
   .what { overflow: hidden; text-overflow: ellipsis; }
 
-  .tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 10px 8px; }
-  .tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px 8px; }
+  .tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .tab:hover { background: var(--hover); color: var(--text); }
   .tab[aria-expanded='true'] { background: var(--selected); color: var(--text); }
   .tab b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-  .saved { margin-left: auto; }
   /* As tall for every kind of filter, so the results stay where they are while one is chosen. */
   .body { height: 212px; border-top: 1px solid var(--border); }
   .body.shut { display: none; }
 
   @media (max-width: 767px) {
-    .head { padding: 6px 8px 6px 16px; }
+    /* One line: what is above the results is taken from them. */
+    .head { padding: 0 8px 0 16px; }
+    .meta { grid-column: 2; text-align: right; }
+    .close { grid-row: 1; }
+    .cut { display: none; }
     .hints { margin: 4px -8px 0 -16px; height: 44px; }
     .hints .opt { height: 40px; }
     .room { flex: none; order: 2; }

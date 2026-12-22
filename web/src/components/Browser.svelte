@@ -304,7 +304,7 @@
 </div>
 
 <style>
-  .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .browser { container-type: inline-size; height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 12px 14px 16px; }
   .sortbar { flex-wrap: wrap; }
@@ -314,7 +314,7 @@
   .count { flex: 1; color: var(--muted); font-size: 12px; font-weight: 600; }
   .sortby { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
   .sortby select { height: 30px; font-size: 13px; font-weight: 500; }
-  @media (max-width: 479px) { .sortby span { display: none; } }
+  @container (max-width: 760px) { .sortby span { display: none; } }
   .empty { position: absolute; top: 120px; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; }
   .browser { position: relative; }
 </style>

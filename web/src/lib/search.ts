@@ -198,7 +198,7 @@ export function applied(f: Filters): Applied[] {
   const out: Applied[] = []
   const add = (section: Section, key: string, label: string, without: Partial<Filters>, not = false) =>
     out.push({ key: section + ':' + key, label, section, without: { ...f, ...without }, ...(not ? { out: true } : {}) })
-  const section = (k: TermKind): Section => (k === 'tag' || k === 'actor' || k === 'maker' || k === 'month' ? k : 'more')
+  const section = (k: TermKind): Section => (k === 'tag' || k === 'actor' || k === 'maker' ? k : 'more')
   for (const n of f.tags) add('tag', n, n, dropTerm(f, 'tag', n))
   for (const n of f.notTags) add('tag', 'not ' + n, n, dropTerm(f, 'tag', n), true)
   for (const t of f.terms) add(section(t.kind), t.kind + ' ' + t.name, t.name, dropTerm(f, t.kind, t.name))
@@ -211,14 +211,14 @@ export function applied(f: Filters): Applied[] {
     const known = LENGTHS.find((l) => l.r.from === f.minutes.from && l.r.to === f.minutes.to)
     add('length', 'length', known?.label ?? rangeText(f.minutes, ' min'), { minutes: ANY })
   }
-  for (const r of f.released) add('month', r, r, dropTerm(f, 'month', r))
+  for (const r of f.released) add('more', r, r, dropTerm(f, 'month', r))
   for (const k of f.kinds) add('kind', k, KINDS.find((x) => x.v === k)?.label ?? k, { kinds: toggled(f.kinds, k) })
   if (f.favorite) add('more', 'favorite', 'Favourites', { favorite: false })
   if (f.subs) add('more', 'subs', 'Has subtitles', { subs: false })
   if (f.here) add('more', 'here', 'This folder only', { here: false })
   return out
 }
-export type Section = 'tag' | 'actor' | 'maker' | 'rating' | 'age' | 'lang' | 'progress' | 'length' | 'month' | 'kind' | 'more' | 'saved'
+export type Section = 'tag' | 'actor' | 'maker' | 'rating' | 'age' | 'lang' | 'progress' | 'length' | 'kind' | 'more' | 'saved'
 
 // suggestions: names that contain what is being typed, the best known first. fold makes the
 // spellings of a character one.

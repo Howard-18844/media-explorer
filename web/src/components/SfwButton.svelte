@@ -6,3 +6,7 @@
 <button class="iconbtn" aria-label="SFW mode" aria-pressed={sfw.on}
   title={sfw.on ? 'SFW mode is on: covers and titles of adult works are hidden' : 'SFW mode: hide the covers and titles of adult works'}
   onclick={() => sfw.set(!sfw.on)}><Icon name={sfw.on ? 'unseen' : 'eye'} size={17} /></button>
+
+<style>
+  @media (max-width: 767px) { .iconbtn { order: 11; width: 40px; height: 40px; } }
+</style>
