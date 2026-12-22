@@ -38,6 +38,7 @@
   function down(e: PointerEvent) {
     if (e.button !== 0) return
     stage?.setPointerCapture(e.pointerId)
+    stage?.focus({ preventScroll: true })
     dragging = true
     put(e)
   }
@@ -76,7 +77,7 @@
 {:else}
   <div class="scroll">
     <div class="top">
-      <p class="hint" id="move-hint">Drag the dot to what should always show, or use the arrow keys.</p>
+      <p class="hint" id="move-hint">Drag the dot to what should always show<span class="keys">, or use the arrow keys</span>.</p>
       {#if now.backdrop}
         <div class="seg" role="group" aria-label="Picture">
           <button aria-pressed={what === 'cover'} onclick={() => (what = 'cover')}>Cover</button>
@@ -90,7 +91,7 @@
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <div class="stage" class:ready={ratio > 0} class:dragging bind:this={stage} role="slider" tabindex="0" aria-label="Part that shows" aria-describedby="move-hint"
             aria-valuemin="0" aria-valuemax="100" aria-valuenow={p.x} aria-valuetext="{p.x}% from the left, {p.y}% from the top"
-            onpointerdown={down} onpointermove={(e) => { if (dragging) put(e) }} onpointerup={() => (dragging = false)} onpointercancel={() => (dragging = false)} onkeydown={key}>
+            onmousedown={(e) => e.preventDefault()} onpointerdown={down} onpointermove={(e) => { if (dragging) put(e) }} onpointerup={() => (dragging = false)} onpointercancel={() => (dragging = false)} onkeydown={key}>
             <ThumbImg url={pictures[what]} kind="image" onload={measured} />
             {#if part}
               <span class="crop"><span class="part" style="left:{part.left}%;top:{part.top}%;width:{part.width}%;height:{part.height}%"></span></span>
@@ -100,7 +101,7 @@
         {/key}
       </div>
       <div class="previews" aria-hidden="true">
-        <figure class="card"><div><img src={pictures.cover} alt="" style:object-position={css(at.cover)} /></div><figcaption>Card</figcaption></figure>
+        <figure class="square"><div><img src={pictures.cover} alt="" style:object-position={css(at.cover)} /></div><figcaption>Card</figcaption></figure>
         <figure class="home"><div><img src={pictures.cover} alt="" style:object-position={css(at.cover)} /></div><figcaption>Home</figcaption></figure>
         <figure class="page">
           <div>
@@ -138,12 +139,12 @@
   .part { position: absolute; border-radius: 4px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 0 999px rgba(0, 0, 0, 0.55); pointer-events: none; }
   .dot { position: absolute; width: 26px; height: 26px; margin: -13px; border: 2.5px solid #fff; border-radius: 50%; background: rgba(0, 0, 0, 0.25); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); pointer-events: none; transition: scale 0.15s var(--ease-out); }
   .dragging .dot { scale: 1.2; }
-  .previews { display: grid; grid-template-columns: 90px 1fr; gap: 14px 12px; }
+  .previews { display: grid; grid-template-columns: 86px 1fr; gap: 14px 12px; }
   figure { margin: 0; display: grid; gap: 6px; align-content: start; }
   figure > div { position: relative; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-3); }
   figure img { width: 100%; height: 100%; display: block; object-fit: cover; }
   figcaption { color: var(--muted); font-size: 12px; }
-  .card > div { height: 90px; }
+  .square > div { height: 86px; }
   .home > div { height: 86px; }
   .page { grid-column: 1 / -1; }
   .page > div { height: 128px; }
@@ -162,12 +163,12 @@
     .work { grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .room { height: 260px; }
     .stage :global(img) { max-height: 228px; }
-    .previews { grid-template-columns: 90px 116px minmax(0, 1fr); }
+    .previews { grid-template-columns: 86px 115px minmax(0, 1fr); }
     .page { grid-column: auto; }
-    .page > div { height: 90px; }
+    .page > div { height: 86px; }
     .page .mini { left: 8px; top: 18px; width: 44px; height: 34px; }
     .lines { left: 60px; right: 8px; top: 22px; gap: 6px; }
     .foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
   }
-  @media (pointer: coarse) { .foot .btn { height: 42px; } .seg button { height: 36px; } }
+  @media (pointer: coarse) { .keys { display: none; } .foot .btn { height: 42px; } .seg button { height: 36px; } }
 </style>

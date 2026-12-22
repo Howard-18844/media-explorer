@@ -174,7 +174,7 @@
     const at = current
     if (fromMemory && !(await refresh(true))) return
     const d = folderData
-    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(d.tracks[0])
+    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video' && !d.tree?.length && d.tracks[0].path !== d.pv?.entry?.path) playFolder(d.tracks[0])
   }
   // The page of a work was opened: have its drive awake and the first seconds read before play is pressed.
   let warmed = ''
