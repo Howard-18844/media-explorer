@@ -77,7 +77,7 @@
   const name = $derived(titleOf(sfw.name(data.entry.path, tr(data.title || data.entry.name)), own ? work?.code : ''))
 </script>
 
-<div class="page" class:has-bg={!!bg || !!bgVideo}>
+<div class="page" data-scroll class:has-bg={!!bg || !!bgVideo}>
   {#if bgVideo && !reduceMotion}
     <!-- cover.mp4 stands in for a missing backdrop image: muted, looping, behind the shade. -->
     <video class="bg video" src={bgVideo} autoplay muted loop playsinline

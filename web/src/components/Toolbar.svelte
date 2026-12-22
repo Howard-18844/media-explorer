@@ -4,25 +4,29 @@
   import Breadcrumb from './Breadcrumb.svelte'
   import { translations } from '../lib/translate.svelte'
   import SfwButton from './SfwButton.svelte'
+  import TopMore from './TopMore.svelte'
   const LIB_VIEWS: { v: LibraryView; label: string }[] = [
     { v: 'items', label: 'Items' }, { v: 'folders', label: 'Folders' }, { v: 'files', label: 'All files' },
   ]
   let {
     path, error = $bindable(''), libName = '', libView = null, onLibView = () => {}, canBack, canForward, canUp,
-    onBack, onForward, onUp, onGo, onToggleTree, onTogglePreview, onLogout, username,
+    onBack, onForward, onUp, onGo, onTogglePreview, onLogout, username,
     view, tileSize, onView, onSize, hoverSound, onToggleSound, onSettings, search = '', onSearch = () => {}, onSearchClear = () => {},
-    filtersOpen = false, onFilters = () => {},
+    filtersOpen = false, onFilters = () => {}, start = false, listing = false,
   }: {
     path: string; error?: string; libName?: string; libView?: LibraryView | null; onLibView?: (v: LibraryView) => void
     canBack: boolean; canForward: boolean; canUp: boolean
     onBack: () => void; onForward: () => void; onUp: () => void; onGo: (p: string) => void
-    onToggleTree: () => void; onTogglePreview: () => void; onLogout: () => void; username: string
+    onTogglePreview: () => void; onLogout: () => void; username: string
     view: 'grid' | 'details'; tileSize: number; onView: (v: 'grid' | 'details') => void; onSize: (n: number) => void
     hoverSound: boolean; onToggleSound: () => void; onSettings: () => void
     search?: string; onSearch?: (q: string) => void; onSearchClear?: () => void
     filtersOpen?: boolean; onFilters?: () => void
+    start?: boolean // where a tab starts: a phone has no Back button there
+    listing?: boolean // files are shown, as a grid or a list
   } = $props()
   let searchEl: HTMLInputElement | undefined = $state()
+  export function focusSearch() { searchEl?.focus() }
   // Ctrl+F or "/" focuses search (outside text fields).
   function winKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement | null
@@ -46,11 +50,8 @@
 
 <svelte:window onkeydown={winKey} />
 
-<div class="toolbar">
-  <button class="iconbtn narrow" aria-label="Toggle folders" onclick={onToggleTree}>
-    <svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
-  </button>
-  <button class="iconbtn" aria-label="Back" title="Back (Alt+Left)" disabled={!canBack} onclick={onBack}>
+<div class="toolbar" class:start class:searching={filtersOpen}>
+  <button class="iconbtn back" aria-label="Back" title="Back (Alt+Left)" disabled={!canBack} onclick={onBack}>
     <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
   </button>
   <button class="iconbtn" aria-label="Forward" title="Forward (Alt+Right)" disabled={!canForward} onclick={onForward}>
@@ -99,11 +100,9 @@
       <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM11.5 6l3 4M14.5 6l-3 4" /></svg>
     {/if}
   </button>
-  <button class="iconbtn" aria-label="Settings" title="Settings" onclick={onSettings}>
+  <TopMore {view} {listing} {onView} onPreview={onTogglePreview} />
+  <button class="iconbtn gear" aria-label="Settings" title="Settings" onclick={onSettings}>
     <svg viewBox="0 0 16 16"><path stroke-linejoin="round" d="M12.68 6.55L14.5 6.88v2.24l-1.82.33-.35.84 1.06 1.52-1.58 1.58-1.52-1.06-.84.35-.33 1.82H6.88l-.33-1.82-.84-.35-1.52 1.06-1.58-1.58 1.06-1.52-.35-.84-1.82-.33V6.88l1.82-.33.35-.84-1.06-1.52 1.58-1.58 1.52 1.06.84-.35.33-1.82h2.24l.33 1.82.84.35 1.52-1.06 1.58 1.58-1.06 1.52z" /><circle cx="8" cy="8" r="2" /></svg>
-  </button>
-  <button class="iconbtn narrow" aria-label="Toggle preview" onclick={onTogglePreview}>
-    <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" /><path d="M10 3v10" /></svg>
   </button>
   <button class="iconbtn signout" aria-label="Sign out {username}" title="Sign out" onclick={onLogout}>
     <svg viewBox="0 0 16 16"><path d="M6 2H3v12h3M10 5l3 3-3 3M13 8H6" /></svg>
@@ -132,14 +131,17 @@
   .tl { font-size: 15px; font-weight: 500; color: var(--muted); }
   .tl[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); }
   .tl.warn { box-shadow: inset 0 -2px 0 var(--danger); }
-  .narrow { display: none; }
-  /* Phones sign out from the settings; the row has no space for it. */
-  @media (max-width: 479px) { .signout { display: none; } }
+  /* A phone's top bar is Back, the title, More and Settings; in the tab Search the box instead of the title. */
   @media (max-width: 767px) {
-    .narrow { display: inline-grid; }
-    .size { display: none; }
-    .search { flex: 1 1 120px; min-width: 90px; margin: 0 2px; }
-    .toolbar > [aria-label='Forward'], .toolbar > [aria-label='Up'], .toolbar > [aria-label^='Hover sound'] { display: none; }
-    .toolbar { gap: 2px 2px; padding: 8px 6px 6px; flex-wrap: wrap; height: auto; row-gap: 6px; }
+    .toolbar > .iconbtn:not(.gear, .back), .size, .search, .start .back, .searching .back { display: none; }
+    .toolbar { gap: 0; padding: 4px 6px; flex-wrap: wrap; height: auto; min-height: 52px; }
+    .start { padding-left: 12px; }
+    .back, .gear { width: 44px; height: 44px; }
+    .searching .search { display: flex; flex: 1; margin: 0 4px 0 2px; }
+    .search input { height: 42px; font-size: 16px; }
+    .clear { width: 36px; height: 36px; right: 3px; background: none; }
+    .searching > :global(.wrap) { display: none; }
+    .libview { order: 12; flex: 1 0 100%; margin: 4px 0 2px; }
+    .libview button { flex: 1; height: 38px; }
   }
 </style>
