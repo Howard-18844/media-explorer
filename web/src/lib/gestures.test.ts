@@ -6,7 +6,7 @@ function setup(over: Partial<GestureHost> = {}) {
   const host: GestureHost = {
     size: () => ({ w: 1000, h: 500, left: 0, top: 0 }), time: () => 100, duration: () => 600, canSeek: () => true,
     volume: () => s.volume, brightness: () => s.brightness, zoom: () => s.zoom, locked: () => s.locked,
-    seek: (t) => s.log.push('seek ' + Math.round(t)), seekBy: (d) => s.log.push('by ' + d),
+    seek: (t) => s.log.push('seek ' + Math.round(t)), seekBy: (d) => s.log.push('by ' + d), skip: () => ({ back: 10, forward: 10 }),
     setVolume: (v) => (s.volume = v), setBrightness: (v) => (s.brightness = v), setZoom: (z) => (s.zoom = z),
     tap: () => s.log.push('tap'), togglePlay: () => s.log.push('toggle'), fast: (on) => s.log.push('fast ' + on),
     hud: (h) => (s.hud = h), fmt: (x) => String(Math.round(x)), ...over,

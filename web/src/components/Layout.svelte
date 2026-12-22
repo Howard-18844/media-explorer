@@ -316,7 +316,7 @@
     entries = entries.map(change)
     coming.clear()
     pages.update((l) => ({ ...l, entries: l.entries.map(change), folder: l.folder && patchFolder(l.folder, change) }))
-    keptLists.update((v) => (v && typeof v === 'object' && 'entries' in v ? { ...v, entries: (v.entries as Entry[]).map(change) } : v))
+    keptLists.update((v) => (v && typeof v === 'object' && 'entries' in v && Array.isArray(v.entries) ? { ...v, entries: (v.entries as Entry[]).map(change) } : v))
     results = results.map(change)
     if (previewEntry) previewEntry = change(previewEntry)
     if (folderData) folderData = patchFolder(folderData, change)
@@ -704,9 +704,9 @@
   let navReady = false
   // The Android app's Back asks here first, so it also works with no history behind the page.
   window.meBack = () => {
-    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
+    const dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].pop() // the one on top
     if (player.fullscreen && player.locked) { player.lockAsked++; return true } // only shows the unlock button
-    if (dialog) dialog.close()
+    if (dialog) { if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close() } // like Escape
     else if (player.menuOpen) player.menuOpen = false
     else if (player.fullscreen) player.exitFullscreen()
     else if (player.viewOpen) player.closeView()
@@ -1012,7 +1012,7 @@
   .app.fs :global(.stage .top) { transition: opacity 0.25s var(--ease); }
   .app.hidectl > :global(footer.bar), .app.hidectl :global(.stage .top) { opacity: 0; pointer-events: none; }
   .app.hidectl { cursor: none; }
-  .app.fs:not(.hidectl) :global(.stage .cc) { bottom: calc(var(--bar-h) + 36px); }
+  .app.fs:not(.hidectl) :global(.stage .cc) { bottom: max(var(--cc-pos), calc(var(--bar-h) + 36px)); }
   .app.fs :global(.toolbar), .app.fs .tree, .app.fs .split, .app.fs .preview { display: none; }
   .backdrop { display: none; }
   @media (min-width: 768px) and (max-width: 1100px) {
@@ -1035,7 +1035,7 @@
     .app:has(> :global(footer.bar.idle)) { padding-bottom: var(--safe-bottom); }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
     .tree.open, .preview.open { transform: none; }
-    .app.fs:not(.hidectl) :global(.stage .cc) { bottom: 168px; }
+    .app.fs:not(.hidectl) :global(.stage .cc) { bottom: max(var(--cc-pos), 168px); }
     .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.6); animation: me-fade 0.25s var(--ease); }
   }
 </style>
