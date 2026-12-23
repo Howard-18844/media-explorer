@@ -150,6 +150,7 @@ func (s *server) handler() http.Handler {
 	s.registerSound(in)
 	s.registerHome(in)
 	s.registerPick(in)
+	s.registerSeries(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
