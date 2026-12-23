@@ -72,6 +72,8 @@ type Deps struct {
 	Translator Translator
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
+	// DataDir is where verdicts on picks are written; "": they are not.
+	DataDir string
 }
 
 type server struct {
@@ -80,6 +82,8 @@ type server struct {
 	links tickets       // files opened to outside players
 	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
 
+	pickMu       sync.Mutex                                          // one line written to the picks log at a time
+	home         homeCache                                           // the rows of Home, by user
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
 	transfers    transferCache                                       // HDR transfer function per file version
@@ -136,6 +140,8 @@ func (s *server) handler() http.Handler {
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	s.registerSound(in)
+	s.registerHome(in)
+	s.registerPick(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

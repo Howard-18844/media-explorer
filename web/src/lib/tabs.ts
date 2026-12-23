@@ -1,0 +1,23 @@
+import { ASK, DRIVES, FAVORITES, HOME, TRENDING, isFavorites, isHome, isItemPage, isListPage } from './nav'
+
+// The four tabs, in the order they stand in: along the bottom on a phone, down the left elsewhere.
+export type Tab = 'home' | 'drives' | 'search' | 'list'
+export const TABS: { id: Tab; label: string }[] = [
+  { id: 'home', label: 'Home' }, { id: 'drives', label: 'Drives' }, { id: 'search', label: 'Search' }, { id: 'list', label: 'My list' },
+]
+// Where a tab starts. Search has no location of its own: it lies over the page it was opened on.
+export const TAB_ROOT: Record<Tab, string> = { home: HOME, drives: DRIVES, search: '', list: FAVORITES }
+
+// tabOf: the tab a location belongs to. The page of a work belongs to the tab it was opened from.
+export function tabOf(loc: string, from: Tab): Tab {
+  if (isHome(loc) || loc === TRENDING || loc === ASK) return 'home'
+  if (isFavorites(loc) || isListPage(loc)) return 'list'
+  return isItemPage(loc) ? from : 'drives'
+}
+
+// beside: the tab next to one (dir 1: the one to the right), null past the ends.
+export function beside(tab: Tab, dir: 1 | -1): Tab | null {
+  return TABS[TABS.findIndex((t) => t.id === tab) + dir]?.id ?? null
+}
+export const tabOrder = (tab: Tab) => TABS.findIndex((t) => t.id === tab)
+export const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v)

@@ -8,5 +8,5 @@
   onclick={() => sfw.set(!sfw.on)}><Icon name={sfw.on ? 'unseen' : 'eye'} size={17} /></button>
 
 <style>
-  @media (max-width: 767px) { .iconbtn { order: 11; width: 40px; height: 40px; } }
+  @media (max-width: 767px) { .iconbtn { display: none; } } /* under More there */
 </style>

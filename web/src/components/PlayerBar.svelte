@@ -55,7 +55,9 @@
         aria-label={say(player.viewOpen ? 'Hide player' : 'Show player')} title={say(player.viewOpen ? 'Hide player' : 'Show player')}>
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
       </button>
-      <span class="txt">
+      <!-- The cover beside it is the button for the keyboard. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <span class="txt open" onclick={() => { if (!player.viewOpen) player.openView() }}>
         <span class="name" title={tipOf(cur!)}>{nameOf(cur!)}</span>
         <span class="sub" title={sfw.beside(cur!.path, player.source.folder)}>{sfw.beside(cur!.path, player.source.title)}</span>
       </span>
@@ -155,6 +157,7 @@
   .th :global(img) { object-fit: cover; }
   button.th:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
   .txt { display: grid; min-width: 0; }
+  .open { flex: 1; cursor: pointer; }
   .name { font-weight: 600; letter-spacing: -0.005em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name.muted { color: var(--muted); }
   .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
