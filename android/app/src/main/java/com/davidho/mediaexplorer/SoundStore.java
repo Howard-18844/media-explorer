@@ -43,34 +43,40 @@ final class SoundStore {
         }
     }
 
+    private int changes; // main thread: an answer older than the last change here is not taken
+
     void refresh() {
+        int at = changes;
         if (api != null) api.later("GET", "/api/sound", null, text -> {
             JSONObject o = parts(text);
-            if (o != null) take(o);
+            if (o != null && at == changes) take(o);
         });
     }
 
     /** While a slider moves: heard at once, sent only when it is let go. */
     void preview(String part, String key, Object value) {
+        changes++;
         take(SoundSettings.with(raw, part, key, value));
     }
 
     /** Sets a part, or one value inside it (key not null), here and on the server. */
     void set(String part, String key, Object value) {
-        take(SoundSettings.with(raw, part, key, value));
+        preview(part, key, value);
         if (api == null) return;
-        // The server replaces whole parts, so a value inside one goes on top of what it holds now:
-        // profiles made on another device meanwhile stay.
-        api.later("GET", "/api/sound", null, text -> {
-            JSONObject theirs = parts(text);
-            if (theirs == null) return;
-            JSONObject merged = SoundSettings.with(theirs, part, key, value);
+        int at = changes;
+        // Read and written in one go on the one background thread, so two quick changes follow each
+        // other. The server replaces whole parts, so a value inside one goes on top of what it holds
+        // now: profiles made on another device meanwhile stay.
+        Api.IO.execute(() -> {
             try {
-                api.later("PUT", "/api/sound", new JSONObject().put(part, merged.opt(part)).toString(), reply -> {
-                    JSONObject o = parts(reply);
-                    if (o != null) take(o);
+                JSONObject theirs = parts(api.call("GET", "/api/sound", null));
+                if (theirs == null) return;
+                JSONObject merged = SoundSettings.with(theirs, part, key, value);
+                JSONObject kept = parts(api.call("PUT", "/api/sound", new JSONObject().put(part, merged.opt(part)).toString()));
+                if (kept != null) Api.MAIN.post(() -> {
+                    if (at == changes) take(kept);
                 });
-            } catch (JSONException ignored) { }
+            } catch (java.io.IOException | JSONException | RuntimeException ignored) { } // the phone's copy stays
         });
     }
 }

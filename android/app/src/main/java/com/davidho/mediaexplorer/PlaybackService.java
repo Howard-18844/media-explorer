@@ -166,6 +166,7 @@ public class PlaybackService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) {
         // The page that plays is gone with the app's window.
         now = null;
+        OfflineAudio.stop();
         Overlay.hide();
         stopSelf();
     }

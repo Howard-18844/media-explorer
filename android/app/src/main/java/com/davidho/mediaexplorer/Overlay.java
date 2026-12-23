@@ -55,7 +55,8 @@ final class Overlay {
         else ask(a);
     }
 
-    private static Context words(Context c) {
+    /** Resources in the one language chosen for the whole app. */
+    static Context words(Context c) {
         Configuration config = new Configuration();
         config.setLocale("zh".equals(prefs(c).getString("lang", "en")) ? Locale.TRADITIONAL_CHINESE : Locale.ENGLISH);
         ContextThemeWrapper w = new ContextThemeWrapper(c, R.style.AppTheme);

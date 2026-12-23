@@ -15,17 +15,21 @@ final class SubsSheet {
     private final SoundStore store;
     private final Runnable floating;
     private final boolean picture, pictureOn;
-    private final Runnable showPicture;
+    private final Chose chose;
     final Sheet view;
 
-    /** @param showPicture turns on the subtitles drawn as pictures inside the video, or null when it has none */
-    SubsSheet(Context ui, Subtitles subs, SoundStore store, boolean pictureOn, Runnable showPicture, Runnable floating, Runnable closed) {
+    /** A track, null for off, or the pictures inside the video. */
+    interface Chose {
+        void chose(JSONObject track, boolean pictures);
+    }
+
+    SubsSheet(Context ui, Subtitles subs, SoundStore store, boolean hasPictures, boolean pictureOn, Chose chose, Runnable floating, Runnable closed) {
         this.ui = ui;
         this.subs = subs;
         this.store = store;
-        this.picture = showPicture != null;
+        this.picture = hasPictures;
         this.pictureOn = pictureOn;
-        this.showPicture = showPicture;
+        this.chose = chose;
         this.floating = floating;
         view = new Sheet(ui, R.string.subtitles, closed);
         fill();
@@ -47,8 +51,8 @@ final class SubsSheet {
             if (picture) names[n + 1] = ui.getString(R.string.picture_subs);
             if (pictureOn) chosen = n + 1;
             view.chips(null, names, chosen, i -> {
-                if (picture && i == n + 1) showPicture.run();
-                else subs.choose(i == 0 ? null : subs.tracks.optJSONObject(i - 1));
+                boolean pictures = picture && i == n + 1;
+                chose.chose(i == 0 || pictures ? null : subs.tracks.optJSONObject(i - 1), pictures);
                 view.close();
             });
         }

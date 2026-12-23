@@ -753,23 +753,17 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         return false;
     }
 
+    private void chooseSubs(JSONObject track, boolean pictures) {
+        pictureSubs = pictures;
+        subPref = pictures ? "on" : track == null ? "off" : track.optString("lang").isEmpty() ? "on" : track.optString("lang");
+        subs.choose(track);
+        nativeSubs(pictures || (track != null && !subs.listed()));
+    }
+
     private void subsSheet() {
-        Runnable picture = !hasPictureSubs() ? null : () -> {
-            pictureSubs = true;
-            subs.choose(null);
-            nativeSubs(true);
-        };
-        SubsSheet s = new SubsSheet(ui, subs, sound.store, pictureSubs, picture, floatingToggle(), () -> {
+        SubsSheet s = new SubsSheet(ui, subs, sound.store, hasPictureSubs(), pictureSubs, this::chooseSubs, floatingToggle(), () -> {
             sheet = null;
             subsChanged = null;
-            if (subs.track != null) {
-                pictureSubs = false;
-                subPref = subs.track.optString("lang", "on");
-                nativeSubs(false);
-            } else if (!pictureSubs) {
-                subPref = "off";
-                nativeSubs(false);
-            }
             hideBars();
         });
         open(s.view);

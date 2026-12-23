@@ -147,7 +147,8 @@ final class Offline {
                     api.call("PUT", "/api/progress", new JSONObject().put("path", path).put("positionMs", p.optLong("positionMs"))
                         .put("durationMs", p.optLong("durationMs")).put("at", p.optLong("at")).toString());
                 } catch (Api.Failed e) {
-                    if (e.status != 404) return; // signed out or a fault: another time
+                    // Signed out or a fault: another time. Anything else would never be taken: let it go.
+                    if (e.status == 401 || e.status == 403 || e.status >= 500) return;
                 } catch (IOException | JSONException e) {
                     return; // no server
                 }

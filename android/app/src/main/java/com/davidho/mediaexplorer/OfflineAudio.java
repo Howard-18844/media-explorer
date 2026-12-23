@@ -3,10 +3,12 @@ package com.davidho.mediaexplorer;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Looper;
+import android.widget.Toast;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -74,6 +76,11 @@ final class OfflineAudio {
                 keep(player.getCurrentMediaItemIndex(), player.getDuration(), true);
                 stop();
             } else tell();
+        }
+
+        @Override public void onPlayerError(PlaybackException e) {
+            Toast.makeText(app, Overlay.words(app).getString(R.string.cannot_play), Toast.LENGTH_LONG).show();
+            Api.MAIN.post(OfflineAudio::stop);
         }
 
         @Override public void onIsPlayingChanged(boolean playing) {

@@ -36,6 +36,10 @@ public class DownloadService extends Service {
     private static volatile boolean stop; // the current one was paused or deleted
     private Thread worker;
 
+    private String say(int text, Object... with) {
+        return Overlay.words(this).getString(text, with);
+    }
+
     /** Asks for a work, or goes on with one. */
     static void keep(Context c, String path) {
         File dir = Offline.dir(c, path);
@@ -74,7 +78,7 @@ public class DownloadService extends Service {
         String action = i == null ? null : i.getAction();
         if ("pause".equals(action) && !current.isEmpty()) pause(this, current);
         if ("cancel".equals(action) && !current.isEmpty()) delete(this, current);
-        show(getString(R.string.downloading), 0, 0);
+        show(say(R.string.downloading), 0, 0);
         synchronized (this) {
             if (worker == null) {
                 worker = new Thread(this::work, "downloads");
@@ -113,9 +117,9 @@ public class DownloadService extends Service {
             } catch (Stopped e) {
                 if (!stop) Offline.state(this, current, Offline.PAUSED, e.getMessage());
             } catch (Api.Failed e) {
-                Offline.state(this, current, Offline.FAILED, getString(e.status == 401 ? R.string.dl_signin : R.string.dl_server, e.status));
+                Offline.state(this, current, Offline.FAILED, say(e.status == 401 ? R.string.dl_signin : R.string.dl_server, e.status));
             } catch (IOException | JSONException | RuntimeException e) {
-                Offline.state(this, current, Offline.FAILED, getString(R.string.dl_broken));
+                Offline.state(this, current, Offline.FAILED, say(R.string.dl_broken));
             }
         }
     }
@@ -131,9 +135,9 @@ public class DownloadService extends Service {
         if (stop) throw new Stopped("");
         ConnectivityManager net = getSystemService(ConnectivityManager.class);
         NetworkCapabilities n = net.getNetworkCapabilities(net.getActiveNetwork());
-        if (n == null) throw new Stopped(getString(R.string.dl_offline));
+        if (n == null) throw new Stopped(say(R.string.dl_offline));
         if (wifiOnly(this) && !n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
-            throw new Stopped(getString(R.string.dl_wifi));
+            throw new Stopped(say(R.string.dl_wifi));
     }
 
     private void fetch(JSONObject work) throws IOException, JSONException {
@@ -153,7 +157,7 @@ public class DownloadService extends Service {
         JSONArray files = work.getJSONArray("files");
         long needed = work.optLong("size") - Offline.here(this, work);
         if (!KeepList.fits(dir.getUsableSpace(), needed)) {
-            Offline.state(this, path, Offline.FAILED, getString(R.string.dl_space, Math.max(1, needed >> 20)));
+            Offline.state(this, path, Offline.FAILED, say(R.string.dl_space, Math.max(1, needed >> 20)));
             stop = true;
             return;
         }
@@ -245,19 +249,19 @@ public class DownloadService extends Service {
         }
         if (part.length() != size) {
             if (part.length() > size) part.delete(); // the file changed on the server
-            throw new Stopped(getString(R.string.dl_broken));
+            throw new Stopped(say(R.string.dl_broken));
         }
         if (!part.renameTo(to)) throw new IOException("rename");
     }
 
     private Notification.Action button(int text, String action) {
         PendingIntent p = PendingIntent.getService(this, action.hashCode(), new Intent(this, DownloadService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_note), getString(text), p).build();
+        return new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_note), say(text), p).build();
     }
 
     private void show(String title, long done, long total) {
         NotificationManager m = getSystemService(NotificationManager.class);
-        m.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.downloads), NotificationManager.IMPORTANCE_LOW));
+        m.createNotificationChannel(new NotificationChannel(CHANNEL, say(R.string.downloads), NotificationManager.IMPORTANCE_LOW));
         Notification note = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.accent))
             .setContentTitle(title)

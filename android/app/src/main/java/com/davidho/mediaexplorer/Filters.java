@@ -37,7 +37,7 @@ final class Filters {
     private volatile Target target = new Target(null, 48000);
     private double step = 0.03;
     private int left; // frames until the next step towards the target
-    private boolean settled;
+    private Target reached; // the target the sound is at; another than target while on the way
 
     Filters() {
         reset(48000);
@@ -46,7 +46,6 @@ final class Filters {
     /** May be called from any thread. */
     void aim(Target t) {
         target = t;
-        settled = false;
     }
 
     /** At the start of a stream the target holds at once. */
@@ -58,12 +57,13 @@ final class Filters {
         java.util.Arrays.fill(state, 0);
         step = 1 - Math.exp(-BLOCK / (rate * 0.02)); // about 20 ms
         left = 0;
-        settled = true;
+        reached = t;
     }
 
     /** True when frames may be copied as they are. */
     boolean idle() {
-        return settled && target.neutral;
+        Target t = target;
+        return reached == t && t.neutral;
     }
 
     private void approach() {
@@ -83,13 +83,13 @@ final class Filters {
             System.arraycopy(t.k, 0, k, 0, k.length);
             gain[0] = t.gain[0];
             gain[1] = t.gain[1];
-            settled = true;
+            reached = t;
         }
     }
 
     /** One stereo frame, full scale 1. */
     void frame(double[] io) {
-        if (!settled && left-- <= 0) {
+        if (reached != target && left-- <= 0) {
             approach();
             left = BLOCK - 1;
         }
