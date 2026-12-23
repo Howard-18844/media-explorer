@@ -115,7 +115,7 @@ export type ContinueItem = {
   folder: string
   folderName: string
 }
-export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; editions?: WorkEdition[]; pv?: Pv }
+export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; editions?: WorkEdition[]; pv?: Pv; series?: 'on' | 'off' }
 export type PlayInfo = {
   mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
   url: string

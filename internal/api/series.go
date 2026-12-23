@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ func (s *server) registerSeries(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/series/{id}", s.deleteSeries)
 	mux.HandleFunc("PUT /api/series/pref", s.putSeriesPref)
 }
+
+var disc = regexp.MustCompile(`(?i)^(?:disc|disk|cd|dvd|ディスク)[\s._-]*\d+$`)
 
 // maxEpisodes is how many folders one series holds.
 const maxEpisodes = 300
@@ -149,8 +152,15 @@ func (s *server) episodeFiles(row index.FileRow) ([]index.FileRow, error) {
 		}
 	}
 	files := groups[best]
+	if disc.MatchString(baseName(best)) {
+		for dir, more := range groups {
+			if dir != best && parentRel(dir) == parentRel(best) && disc.MatchString(baseName(dir)) {
+				files = append(files, more...)
+			}
+		}
+	}
 	slices.SortStableFunc(files, func(a, b index.FileRow) int {
-		if media.NaturalLess(a.Name, b.Name) {
+		if media.NaturalLess(a.Rel, b.Rel) {
 			return -1
 		}
 		return 1
@@ -158,21 +168,9 @@ func (s *server) episodeFiles(row index.FileRow) ([]index.FileRow, error) {
 	return files, nil
 }
 
-// episode describes one folder. number is shown beside it.
-func (s *server) episode(uid int64, row index.FileRow, e Entry, number int) (episode, error) {
-	out := episode{Entry: e, Number: number, Title: e.Name, Files: []Entry{}}
-	if e.Label != "" {
-		out.Title = e.Label
-	}
-	rows, err := s.episodeFiles(row)
-	if err != nil {
-		return out, err
-	}
-	if len(rows) > 0 {
-		if out.Files, err = buildEntries(s.Deps, uid, rows, sortSpec{Key: "name"}); err != nil {
-			return out, err
-		}
-	}
+// episode adds what showing and previewing an episode needs to out. rows are
+// the files it plays, out.Files their entries.
+func (s *server) episode(uid int64, row index.FileRow, rows []index.FileRow, out *episode) error {
 	var done float64
 	watched := 0
 	for _, f := range out.Files {
@@ -191,84 +189,117 @@ func (s *server) episode(uid int64, row index.FileRow, e Entry, number int) (epi
 	} else if out.DurationMs > 0 {
 		out.Progress = min(1, done/float64(out.DurationMs))
 	}
-	if e.Offline {
-		return out, nil
+	if out.Entry.Offline {
+		return nil
 	}
-	work, _, err := s.workNear(row.Root, row.Rel)
+	// Only a PV on this computer: DLsite's sample is fetched when asked for.
+	pv, err := s.pvOf(uid, row, out.Entry.Work)
 	if err != nil {
-		return out, err
-	}
-	pv, err := s.pvOf(uid, row, work)
-	if err != nil {
-		return out, err
+		return err
 	}
 	if pv != nil {
-		if out.PV = pv.URL; out.PV == "" {
-			out.PV = pv.Sample
-		}
+		out.PV = pv.URL
 	}
 	for _, f := range rows {
 		if f.Kind != media.KindVideo {
 			continue
 		}
 		ok, err := s.loops(f)
-		if err != nil {
-			return out, err
-		}
 		if ok {
 			out.Preview = "/api/file/" + strconv.FormatInt(f.ID, 10)
 		}
-		break
+		return err
 	}
-	return out, nil
+	return nil
 }
 
-// folderEntry is one folder of the index, or a stand-in for one that is gone.
-func (s *server) folderEntry(uid int64, root, rel string) (index.FileRow, Entry, error) {
-	row, err := s.Store.Lookup(root, rel)
-	if errors.Is(err, sql.ErrNoRows) {
-		return index.FileRow{}, Entry{Name: baseName(rel), Path: join(root, rel), Kind: string(media.KindDir), Offline: true}, nil
+// entriesByID builds the entries of many rows in one go.
+func (s *server) entriesByID(uid int64, rows []index.FileRow) (map[int64]Entry, error) {
+	out := make(map[int64]Entry, len(rows))
+	if len(rows) == 0 {
+		return out, nil
 	}
-	if err != nil {
-		return row, Entry{}, err
+	// buildEntries sorts what it is given, so it gets a copy.
+	entries, err := buildEntries(s.Deps, uid, slices.Clone(rows), sortSpec{Key: "name"})
+	for _, e := range entries {
+		out[e.ID] = e
 	}
-	entries, err := buildEntries(s.Deps, uid, []index.FileRow{row}, sortSpec{Key: "name"})
-	if err != nil {
-		return row, Entry{}, err
-	}
-	return row, entries[0], nil
+	return out, err
 }
 
 // episodesOf describes the folders in the order given. numbers may be nil:
-// they are then counted from 1.
-func (s *server) episodesOf(uid int64, root []string, rel []string, numbers []int) ([]episode, error) {
-	out := []episode{}
+// they are then counted from 1. A folder that is gone gets a stand-in.
+func (s *server) episodesOf(uid int64, root, rel []string, numbers []int) ([]episode, error) {
 	seen := map[int]bool{}
 	named := len(numbers) > 0
 	for _, n := range numbers {
 		named = named && n > 0 && !seen[n]
 		seen[n] = true
 	}
+	folders := make([]index.FileRow, len(rel))
+	files := make([][]index.FileRow, len(rel))
+	var found, all []index.FileRow
 	for i := range rel {
-		row, e, err := s.folderEntry(uid, root[i], rel[i])
-		if err != nil {
-			return nil, err
-		}
-		n := i + 1
-		if named {
-			n = numbers[i]
-		}
-		if row.ID == 0 {
-			out = append(out, episode{Entry: e, Number: n, Title: e.Name, Files: []Entry{}})
+		row, err := s.Store.Lookup(root[i], rel[i])
+		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
-		ep, err := s.episode(uid, row, e, n)
 		if err != nil {
 			return nil, err
+		}
+		if files[i], err = s.episodeFiles(row); err != nil {
+			return nil, err
+		}
+		folders[i], found, all = row, append(found, row), append(all, files[i]...)
+	}
+	dirs, err := s.entriesByID(uid, found)
+	if err != nil {
+		return nil, err
+	}
+	played, err := s.entriesByID(uid, all)
+	if err != nil {
+		return nil, err
+	}
+	out := []episode{}
+	for i := range rel {
+		ep := episode{Number: i + 1, Files: []Entry{}}
+		if named {
+			ep.Number = numbers[i]
+		}
+		if row := folders[i]; row.ID == 0 {
+			ep.Entry = goneEntry(root[i], rel[i])
+		} else {
+			ep.Entry = dirs[row.ID]
+			for _, f := range files[i] {
+				ep.Files = append(ep.Files, played[f.ID])
+			}
+			if err := s.episode(uid, row, files[i], &ep); err != nil {
+				return nil, err
+			}
+		}
+		if ep.Title = ep.Entry.Name; ep.Entry.Label != "" {
+			ep.Title = ep.Entry.Label
 		}
 		out = append(out, ep)
 	}
 	return out, nil
+}
+
+func goneEntry(root, rel string) Entry {
+	return Entry{Name: baseName(rel), Path: join(root, rel), Kind: string(media.KindDir), Offline: true}
+}
+
+// folderEntry is one folder of the index, or a stand-in for one that is gone.
+func (s *server) folderEntry(uid int64, root, rel string) (Entry, error) {
+	row, err := s.Store.Lookup(root, rel)
+	if errors.Is(err, sql.ErrNoRows) {
+		return goneEntry(root, rel), nil
+	}
+	if err != nil {
+		return Entry{}, err
+	}
+	m, err := s.entriesByID(uid, []index.FileRow{row})
+	return m[row.ID], err
 }
 
 // getSeriesAt answers for the folder at ?path=, or lists the series made by
@@ -303,7 +334,7 @@ func (s *server) getSeriesAt(w http.ResponseWriter, r *http.Request) {
 	for _, e := range series.Episodes(folders) {
 		roots, order, numbers = append(roots, row.Root), append(order, rels[e.Index]), append(numbers, e.Number)
 	}
-	_, self, err := s.folderEntry(userID(r), row.Root, row.Rel)
+	self, err := s.folderEntry(userID(r), row.Root, row.Rel)
 	if err != nil {
 		fail500(w)
 		return
@@ -376,7 +407,7 @@ func (s *server) listSeries(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(rels) > 0 {
-			_, e, err := s.folderEntry(userID(r), roots[0], rels[0])
+			e, err := s.folderEntry(userID(r), roots[0], rels[0])
 			if err != nil {
 				fail500(w)
 				return

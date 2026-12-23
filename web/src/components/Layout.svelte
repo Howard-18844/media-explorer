@@ -331,13 +331,20 @@
   function playSeries(eps: Episode[], i: number, title: string) {
     const { queue, start } = queueFrom(eps, i)
     const e = eps[i].entry
-    if (!queue.length) { offlineToast(e.location || e.path.split('/')[0]); return }
+    if (!queue.length) {
+      if (e.offline) offlineToast(e.location || e.path.split('/')[0])
+      else toast = 'Nothing to play in this episode.'
+      return
+    }
     player.play(queue, start, { folder: e.path, title })
   }
   async function showAs(path: string, on: boolean) {
     try {
       await seriesApi.show(path, on)
-      await refresh()
+      pages.drop(path)
+      pages.drop(itemLoc(path))
+      if (!on && isItemPage(current)) await go(path)
+      else await refresh()
     } catch (e) {
       toast = (e as Error).message
     }
@@ -693,7 +700,7 @@
       if (folder.poster && /^\/api\/(thumb|art)\//.test(folder.poster) && !/[?&]v=/.test(folder.poster)) {
         folder.poster += (folder.poster.includes('?') ? '&' : '?') + 'v=512'
       }
-      return { entries: [], lib: null, view: 'items', folder }
+      return { entries: [], lib: null, view: 'items', folder, series: folder.series }
     }
     const id = libraryId(path)
     if (id === null) {
@@ -713,7 +720,7 @@
     folderData = l.folder ?? null
     folderSeries = l.series ?? ''
   }
-  const listing = (): Listing => ({ entries, lib: currentLib, view: libView, folder: folderData ?? undefined, series: folderSeries })
+  const listing = (): Listing => ({ entries, lib: currentLib, view: libView, folder: folderData ?? undefined, series: folderSeries || undefined })
   // Only the latest load's result is applied: 'ok', 'fail' or 'stale' (superseded).
   // A folder on an offline drive keeps the previous listing and says so in a toast.
   let loadSeq = 0
@@ -1134,9 +1141,9 @@
           {#if playlistId(current) === null}<ListTabs loc={current} onGo={go} />{/if}
           <div class="grow"><ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} /></div>
         </div>
-      {:else if seriesId(current) !== null || (folderSeries === 'on' && isBrowseLoc(current))}
+      {:else if seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current)))}
         {#key current}
-        <SeriesPage at={current} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onTerm={showTerm}
+        <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
           onFolders={(p) => showAs(p, false)} onDeleted={() => go(FAVORITES)} />
         {/key}
       {:else if isItemPage(current) && folderData}

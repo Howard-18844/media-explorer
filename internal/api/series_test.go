@@ -49,6 +49,10 @@ func TestSeries(t *testing.T) {
 			t.Fatalf("%s: %q, want %q", p, ls.Series, want)
 		}
 	}
+	var page struct{ Series string }
+	if c.getJSON("/api/folder?path=media/S", &page); page.Series != "on" {
+		t.Fatalf("folder page: %q", page.Series)
+	}
 	pref("S", false, "off")
 	if code := c.getJSON("/api/series?path=media/S", nil); code != 404 {
 		t.Fatalf("off: %d", code)
