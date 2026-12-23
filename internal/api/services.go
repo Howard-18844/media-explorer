@@ -29,7 +29,7 @@ func (s *server) registerServices(mux *http.ServeMux) {
 	mux.Handle("GET /api/services", admin(s.getServices))
 	mux.Handle("PUT /api/services", admin(s.putServices))
 	mux.Handle("POST /api/services/check", admin(s.checkService))
-	mux.HandleFunc("POST /api/work/by-cover", s.workByCover)
+	mux.Handle("POST /api/work/by-cover", s.adminOnly(s.workByCover))
 	mux.HandleFunc("GET /api/work/guesses", s.workGuesses)
 	mux.HandleFunc("POST /api/translate", s.translate)
 }

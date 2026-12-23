@@ -283,7 +283,7 @@
     const taken = new Set(series)
     const out = groups.map((g) => g.flatMap((l) => all.filter((i) => l.test(i.label))))
     out.flat().forEach((i) => taken.add(i))
-    out[2] = [{ label: 'Cover and series…', sub: series.map((i) => ({ ...i, rule: false })) }]
+    out[2] = series.some((i) => !i.hidden) ? [{ label: 'Cover and series…', sub: series.map((i) => ({ ...i, rule: false })) }] : []
     const more = all.filter((i) => !taken.has(i)).map((i) => ({ ...i, rule: false }))
     return [...out.flatMap((g) => g.map((i, n) => ({ ...i, rule: n === 0 }))), { label: 'More…', sub: more }]
   }
@@ -311,13 +311,13 @@
             label: menu.entry.favorite ? 'Remove from favourites' : 'Add to favourites',
             action: () => onMark('favorite', marked(), !menu!.entry.favorite),
           },
-          { label: 'Make a series', hidden: marked().filter(isFolder).length < 2, action: () => (actions.series = { kind: 'make', entries: marked().filter(isFolder) }) },
-          { label: 'Add to series…', hidden: !isFolder(menu.entry), action: () => (actions.series = { kind: 'add', entries: marked().filter(isFolder) }) },
-          { label: 'Show as series', hidden: !isFolder(menu.entry) || !!menu.entry.item || marked().length > 1, action: () => { const p = menu!.entry.path; void seriesApi.show(p, true).then(() => onNavigate(p), () => {}) } },
+          { label: 'Make a series', hidden: !files.allowed || marked().filter(isFolder).length < 2, action: () => (actions.series = { kind: 'make', entries: marked().filter(isFolder) }) },
+          { label: 'Add to series…', hidden: !files.allowed || !isFolder(menu.entry), action: () => (actions.series = { kind: 'add', entries: marked().filter(isFolder) }) },
+          { label: 'Show as series', hidden: !files.allowed || !isFolder(menu.entry) || !!menu.entry.item || marked().length > 1, action: () => { const p = menu!.entry.path; void seriesApi.show(p, true).then(() => onNavigate(p), () => {}) } },
           { label: 'Add to playlist…', hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
           { label: 'Select several', touch: true, action: () => { picking = true } },
-          { label: 'Cover and PV…', hidden: menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
-          { label: 'Tags…', disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
+          { label: 'Cover and PV…', hidden: !files.allowed || menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
+          { label: 'Tags…', hidden: !files.allowed, disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
           { label: 'Properties', action: () => onPreview(menu!.entry) },
           ...files.items(marked()),
         ]

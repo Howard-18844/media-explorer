@@ -38,7 +38,7 @@ func (s *server) registerSubs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/subs/add", s.addSub)
 	mux.HandleFunc("DELETE /api/subs/added/{id}", s.deleteSub)
 	mux.HandleFunc("GET /api/subs/matches", s.subMatches)
-	mux.HandleFunc("PUT /api/subs/link", s.linkSub)
+	mux.Handle("PUT /api/subs/link", s.adminOnly(s.linkSub))
 	mux.HandleFunc("PUT /api/subs/offset", s.offsetSub)
 	mux.HandleFunc("GET /api/subs/translation", s.getTranslation)
 	mux.HandleFunc("POST /api/subs/translation", s.postTranslation)

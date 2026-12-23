@@ -1249,7 +1249,7 @@
           <Empty icon="heart"><p>No favourites yet. Use the heart on a file or folder to add it.</p></Empty>
         {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' || foldersFor === current ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...((folderSeries === 'off' && files.allowed) || foldersFor === current ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />

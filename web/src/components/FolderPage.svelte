@@ -188,7 +188,7 @@
 </div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) moreBtn?.focus() }}
-    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry]), ...files.items([data.entry], false)]} />
+    items={[{ label: 'Cover and PV…', hidden: !files.allowed, action: () => covers() }, { label: 'Move the cover…', hidden: !files.allowed || !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry]), ...files.items([data.entry], false)]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 

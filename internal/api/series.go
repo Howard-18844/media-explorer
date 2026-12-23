@@ -21,11 +21,11 @@ import (
 
 func (s *server) registerSeries(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/series", s.getSeriesAt)
-	mux.HandleFunc("POST /api/series", s.addSeries)
+	mux.Handle("POST /api/series", s.adminOnly(s.addSeries))
 	mux.HandleFunc("GET /api/series/{id}", s.getSeries)
-	mux.HandleFunc("PUT /api/series/{id}", s.putSeries)
-	mux.HandleFunc("DELETE /api/series/{id}", s.deleteSeries)
-	mux.HandleFunc("PUT /api/series/pref", s.putSeriesPref)
+	mux.Handle("PUT /api/series/{id}", s.adminOnly(s.putSeries))
+	mux.Handle("DELETE /api/series/{id}", s.adminOnly(s.deleteSeries))
+	mux.Handle("PUT /api/series/pref", s.adminOnly(s.putSeriesPref))
 }
 
 var disc = regexp.MustCompile(`(?i)^(?:disc|disk|cd|dvd|ディスク)[\s._-]*\d+$`)

@@ -24,7 +24,7 @@ func (s *server) registerWatch(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/progress", s.putProgress)
 	mux.HandleFunc("GET /api/continue", s.continueWatching)
 	mux.HandleFunc("GET /api/tags", s.listTags)
-	mux.HandleFunc("PUT /api/tags", s.putTags)
+	mux.Handle("PUT /api/tags", s.adminOnly(s.putTags))
 	mux.HandleFunc("GET /api/search", s.search)
 	mux.HandleFunc("GET /api/folder", s.folder)
 	mux.HandleFunc("GET /api/play/{id}", s.play)

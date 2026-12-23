@@ -182,7 +182,7 @@
           <button class="track" role="radio" aria-checked={player.subId === t.id} onclick={() => player.setSub(t.id)}>
             <span>{label(t)}</span><small>{where(t)}</small>
           </button>
-          {#if t.removable || t.from === 'found'}
+          {#if t.removable || (isAdmin && t.from === 'found')}
             <button class="iconbtn" disabled={busy} aria-label="{say('Remove')} {label(t)}" title={say('Remove')} onclick={() => drop(t)}><Icon name="close" /></button>
           {/if}
         </div>
@@ -237,7 +237,7 @@
     <input bind:this={picker} type="file" accept=".srt,.vtt,.ass,.lrc,.txt" hidden onchange={(e) => add(e.currentTarget.files?.[0])} />
     <div class="acts">
       <button class="btn" disabled={busy} onclick={() => picker?.click()}>{say('Add a file')}</button>
-      <button class="btn" disabled={busy} onclick={find}>{say('Find in my folders')}</button>
+      {#if isAdmin}<button class="btn" disabled={busy} onclick={find}>{say('Find in my folders')}</button>{/if}
     </div>
     {#if isAdmin}<label class="check"><input type="checkbox" bind:checked={beside} />{say('Save added files next to the song or video')}</label>{/if}
     {#if track && track.from !== 'inside'}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { files } from '../lib/files.svelte'
   import { onDestroy } from 'svelte'
   import type { Pv } from '../lib/covers'
   import { actions } from '../lib/actions.svelte'
@@ -70,7 +71,9 @@
       use:autoplay onplaying={() => (playing = true)} onerror={() => { broken = true; stop() }}></video>
     <button class="large" tabindex="-1" aria-hidden="true" onclick={open}></button>
   {/if}
-  <button class="tool edit" aria-label="Cover and PV" title="Cover and PV" onclick={() => (actions.cover = { path, name })}><Icon name="edit" /></button>
+  {#if files.allowed}
+    <button class="tool edit" aria-label="Cover and PV" title="Cover and PV" onclick={() => (actions.cover = { path, name })}><Icon name="edit" /></button>
+  {/if}
   {#if pv}
     <div class="row">
       <button class="tool pill" aria-pressed={on} aria-label={on ? 'Stop the PV' : 'Play the PV'} onclick={press}>

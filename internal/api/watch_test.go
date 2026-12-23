@@ -240,8 +240,8 @@ func TestTags_ReplaceListAndCleanup(t *testing.T) {
 			t.Errorf("%s: %d, want %d", tc.body, code, tc.want)
 		}
 	}
-	// Any signed-in user may tag.
-	if code, _ := e.user("bob").body("PUT", "/api/tags", mustJSON(map[string]any{"path": "media/c.mp4", "tags": []string{"x"}})); code != 200 {
+	// Tags are the same for everyone, so only an admin changes them.
+	if code, _ := e.user("bob").body("PUT", "/api/tags", mustJSON(map[string]any{"path": "media/c.mp4", "tags": []string{"x"}})); code != 403 {
 		t.Fatalf("non-admin: %d", code)
 	}
 }
