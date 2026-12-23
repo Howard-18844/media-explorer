@@ -37,21 +37,25 @@ func IsTrash(dir string) bool {
 }
 
 // InTrash reports whether rel is a Delete folder of the app or something in
-// one, be it the one of this root's drive or of another root inside this one.
-// It is never indexed, so listings, search and libraries don't know it. The
-// disk is asked only for paths with such a name in them.
+// one, be it the one of this root's drive, of another root inside this one, or
+// one that this root itself is inside of. It is never indexed, so listings,
+// search and libraries don't know it. The disk is asked only for paths with
+// such a name in them.
 func InTrash(root config.Root, rel string) bool {
-	for start := 0; start < len(rel); {
-		end := len(rel)
-		if i := strings.IndexByte(rel[start:], '/'); i >= 0 {
-			end = start + i
-		}
-		if TrashName(rel[start:end]) && IsTrash(filepath.Join(root.Path, filepath.FromSlash(rel[:end]))) {
+	at := filepath.Join(root.Path, filepath.FromSlash(rel))
+	if a, err := filepath.Abs(at); err == nil {
+		at = a
+	}
+	for {
+		if IsTrash(at) { // the name is looked at first
 			return true
 		}
-		start = end + 1
+		up := filepath.Dir(at)
+		if up == at {
+			return false
+		}
+		at = up
 	}
-	return false
 }
 
 // Ref is a place on a drive.
