@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -85,9 +86,12 @@ func (s *server) helperURL(r *http.Request, row index.FileRow, video string, hev
 	if err := s.Helpers.Opened(row); err != nil {
 		slog.Warn("helper copies", "err", err)
 	}
-	if err := s.Helpers.Kick(r.Context()); err != nil {
-		slog.Warn("helper copies", "err", err)
-	}
+	// Looking for the next one goes through many videos: playing does not wait for it.
+	go func(ctx context.Context) {
+		if err := s.Helpers.Kick(ctx); err != nil {
+			slog.Warn("helper copies", "err", err)
+		}
+	}(context.WithoutCancel(r.Context()))
 	if _, ok := s.Helpers.Find(row); !ok || !videoOK(video, hevc) {
 		return ""
 	}

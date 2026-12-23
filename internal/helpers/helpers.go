@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/execx"
@@ -58,6 +59,36 @@ type Maker struct {
 	Dir     string
 	// Free is the space left on the disk of Dir; tests replace it.
 	Free func(dir string) (int64, error)
+
+	mu      sync.Mutex
+	skipped map[int64]time.Time // videos passed over for a while, so the others get their turn
+}
+
+// later is how long a video whose copy failed or did not fit waits for another try.
+const later = time.Hour
+
+func (m *Maker) skip(id int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.skipped == nil {
+		m.skipped = map[int64]time.Time{}
+	}
+	m.skipped[id] = time.Now()
+}
+
+// due says that f may be tried now and its drive is there.
+func (m *Maker) due(f index.FileRow) bool {
+	m.mu.Lock()
+	at, ok := m.skipped[f.ID]
+	m.mu.Unlock()
+	return (!ok || time.Since(at) >= later) && m.reachable(f)
+}
+
+// forget: the room or the choices changed, so everything may be tried again.
+func (m *Maker) forget() {
+	m.mu.Lock()
+	m.skipped = nil
+	m.mu.Unlock()
 }
 
 // Start removes what a copy broken off by the last stop left behind.
@@ -92,6 +123,7 @@ func (m *Maker) Settings() (Settings, error) {
 
 // SetSettings saves them and brings the copies in line.
 func (m *Maker) SetSettings(ctx context.Context, s Settings) error {
+	m.forget()
 	on := "0"
 	if s.On {
 		on = "1"
@@ -141,6 +173,7 @@ func (m *Maker) Find(f index.FileRow) (string, bool) {
 
 // Clear removes every copy, and forgets which videos could not be copied.
 func (m *Maker) Clear() error {
+	m.forget()
 	if _, err := m.shrink(0, 1<<62); err != nil {
 		return err
 	}
@@ -197,7 +230,7 @@ func (m *Maker) Kick(ctx context.Context) error {
 		return err
 	}
 	since := time.Now().Add(-recent).UnixMilli()
-	rows, err := m.Store.Select(ctx, wanted, lately+" DESC", []any{int64(s.LimitGB) << 30, since}, 1, m.reachable)
+	rows, err := m.Store.Select(ctx, wanted, lately+" DESC", []any{int64(s.LimitGB) << 30, since}, 1, m.due)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
@@ -221,11 +254,15 @@ var errNoRoom = errors.New("no room for another helper copy")
 func (m *Maker) Handler() jobs.Handler {
 	return func(ctx context.Context, j jobs.Job) error {
 		err := m.one(ctx, j.TargetID)
-		if errors.Is(err, errNoRoom) {
-			return nil // the next one would not fit either
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if err != nil || ctx.Err() != nil {
-			return err
+		// Neither a video that fails nor one too large may stand in front of the others.
+		if err != nil {
+			m.skip(j.TargetID)
+			if !errors.Is(err, errNoRoom) {
+				slog.Warn("helper copy", "video", j.TargetID, "err", err)
+			}
 		}
 		// This job still counts as running, but the next one has another target.
 		return m.Kick(ctx)
@@ -316,6 +353,7 @@ func (m *Maker) make(ctx context.Context, f index.FileRow, abs string) (name str
 	if video == "hevc" {
 		mp4 = append([]string{"-tag:v", "hvc1"}, mp4...) // Apple plays no other
 	}
+	stopped := ctx.Err
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for _, out := range []struct {
@@ -328,6 +366,10 @@ func (m *Maker) make(ctx context.Context, f index.FileRow, abs string) (name str
 		_, err := m.R.Run(ctx, "ffmpeg", append(append(args, out.args...), tmp)...)
 		if err != nil {
 			var exit *execx.ExitError
+			// One that takes too long would take as long again: it counts as failed.
+			if stopped() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				break
+			}
 			if ctx.Err() != nil || !errors.As(err, &exit) || exit.Signaled || exit.Code < 0 {
 				return "", 0, err // stopped, or ffmpeg itself is the trouble
 			}

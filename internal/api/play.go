@@ -401,7 +401,7 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 	}
 	// Asked for the file as it is: a copy that plays directly is better than converting.
 	// force: it was tried and did not show, so the original is converted.
-	if u := s.helperURL(r, row, v, q.Get("hevc") == "1"); u != "" && mode != "direct" && height == 0 && q.Get("force") != "1" {
+	if u := s.helperURL(r, row, v, q.Get("hevc") == "1"); u != "" && height == 0 && q.Get("force") != "1" {
 		mode, out.URL, out.VideoCopy = "direct", u, nil
 	}
 	out.Mode = mode

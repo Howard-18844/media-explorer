@@ -178,12 +178,27 @@ func TestLimitAndDisk(t *testing.T) {
 	}
 }
 
+// A video that fails must not stand in front of the next one.
+func TestOneBadVideo(t *testing.T) {
+	m, ff, add := newMaker(t)
+	good := add("good.mkv", ac3, time.Hour)
+	bad := add("bad.mkv", ac3, time.Minute)
+	ff.err = &execx.ExitError{Code: -1, Signaled: true}
+	run(t, m, bad)
+	if got := queued(t, m); len(got) != 1 || got[0] != good.ID {
+		t.Fatal("the next one is not queued", got)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	m, ff, add := newMaker(t)
 	f := add("bad.mkv", ac3, time.Minute)
 	ff.err = &execx.ExitError{Code: -1, Signaled: true}
-	if err := m.Handler()(context.Background(), jobs.Job{TargetID: f.ID}); err == nil {
-		t.Fatal("a killed ffmpeg is tried again")
+	run(t, m, f)
+	var rows int
+	m.Store.DB.QueryRow(`SELECT COUNT(*) FROM helper_copies`).Scan(&rows)
+	if rows != 0 {
+		t.Fatal("a killed ffmpeg is tried again later")
 	}
 	ff.err, ff.runs = &execx.ExitError{Code: 1}, 0
 	run(t, m, f)
