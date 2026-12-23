@@ -7,6 +7,7 @@
   import { cards } from '../lib/cards.svelte'
   import ServicesSettings from './ServicesSettings.svelte'
   import SoundSettings from './SoundSettings.svelte'
+  import HelperCopies from './HelperCopies.svelte'
 
   let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
@@ -130,6 +131,7 @@
 
       {:else if current.v === 'sound'}
         <SoundSettings />
+        <HelperCopies admin={!!services} />
 
       {:else if current.v === 'phone'}
         <div class="group">
