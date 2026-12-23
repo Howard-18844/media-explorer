@@ -66,7 +66,6 @@ export class PieceStream {
   private closed = false
   private moved: boolean // the element has gone to where it is to start
   private version = ''
-  private dirty = false // the last piece was not appended to its end
   private ahead = AHEAD
   private rate = 0 // bytes per second of video
   private soughtAt = 0
@@ -233,23 +232,28 @@ export class PieceStream {
       this.sb.changeType(type)
       this.type = type
     }
-    if (this.dirty && this.ms.readyState === 'open') this.sb.abort() // forget the rest of the broken piece
-    this.dirty = true
     if (before) before.end = start
     const p: Piece = { start, done: false, tries: 1 + (this.pieces.find((x) => x.start === start)?.tries ?? 0) }
     this.pieces = [...this.pieces.filter((x) => x.start !== start), p]
     l.piece = p
     let size = 0
+    let whole = false
     const body = res.body!.getReader()
-    for (;;) {
-      const { done, value } = await body.read()
-      if (done) break
-      size += value.length
-      await this.append(value, l.ac.signal)
-      this.since = 0
-      this.stuck()
+    try {
+      for (;;) {
+        const { done, value } = await body.read()
+        if (done) break
+        size += value.length
+        await this.append(value, l.ac.signal)
+        this.since = 0
+        this.stuck()
+      }
+      whole = true
+    } finally {
+      // The rest of a broken piece is forgotten at once: later, as after the end was reached,
+      // it can no longer be, and what comes next would be read as part of it.
+      if (!whole && !this.closed && this.ms.readyState === 'open') this.sb.abort()
     }
-    this.dirty = false
     p.done = true
     await this.tidy(size, start)
   }
