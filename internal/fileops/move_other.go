@@ -22,6 +22,8 @@ func moveIn(from *dir, a string, to *dir, b string) error {
 		rename:  func() error { return syscall.Rename(x, y) },
 		dropOld: func() error { return from.Remove(a) },
 		dropNew: func() error { return to.Remove(b) },
+		seeOld:  func() (fs.FileInfo, error) { return from.Lstat(a) },
+		seeNew:  func() (fs.FileInfo, error) { return to.Lstat(b) },
 	})
 }
 

@@ -138,6 +138,7 @@ type calls struct {
 	mkdir            func() error // an empty folder at the new place
 	rename           func() error
 	dropOld, dropNew func() error // only an empty folder, or a name
+	seeOld, seeNew   func() (fs.FileInfo, error)
 }
 
 // moveCarefully moves on a file system that can't promise by itself to replace
@@ -154,7 +155,17 @@ func moveCarefully(isDir bool, c calls) error {
 			return err
 		}
 		if err := c.rename(); err != nil {
-			_ = c.dropNew() // the empty one, if it still is
+			// The empty one goes, if it still is, but only while the old
+			// folder is there: a drive may say no after renaming, and then
+			// the new one is the only one.
+			switch _, serr := c.seeOld(); {
+			case serr == nil:
+				_ = c.dropNew()
+			case errors.Is(serr, fs.ErrNotExist):
+				if fi, nerr := c.seeNew(); nerr == nil && fi.IsDir() {
+					return nil // renamed
+				}
+			}
 			if errors.Is(err, fs.ErrExist) {
 				return errTaken
 			}
@@ -171,9 +182,19 @@ func moveCarefully(isDir bool, c calls) error {
 		}
 		return noSafeMove
 	}
-	if err := c.dropOld(); err != nil {
-		_ = c.dropNew()
-		return err
+	err := c.dropOld()
+	if err == nil {
+		return nil
 	}
-	return nil
+	// The new name may only go while the old one is surely the same file. When
+	// that can't be told both stay, and settle sorts it out later.
+	old, oerr := c.seeOld()
+	now, nerr := c.seeNew()
+	switch {
+	case errors.Is(oerr, fs.ErrNotExist) && nerr == nil:
+		return nil // the old name is gone all the same: it was moved
+	case oerr == nil && nerr == nil && os.SameFile(old, now):
+		_ = c.dropNew()
+	}
+	return err
 }

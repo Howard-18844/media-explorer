@@ -3,6 +3,7 @@ package fileops
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -261,6 +262,7 @@ func TestMoveCarefully(t *testing.T) {
 			link: func() error { return os.Link(at(a), at(b)) }, mkdir: func() error { return os.Mkdir(at(b), 0o755) },
 			rename:  func() error { os.Remove(at(b)); return os.Rename(at(a), at(b)) },
 			dropOld: func() error { return os.Remove(at(a)) }, dropNew: func() error { return os.Remove(at(b)) },
+			seeOld:  func() (fs.FileInfo, error) { return os.Lstat(at(a)) }, seeNew: func() (fs.FileInfo, error) { return os.Lstat(at(b)) },
 		}
 	}
 	read := func(n string) string { b, _ := os.ReadFile(at(n)); return string(b) }
@@ -319,5 +321,66 @@ func TestLinksSwappedIn(t *testing.T) {
 	}
 	if !reflect.DeepEqual(e.strs(`SELECT state FROM file_ops`), []string{}) {
 		t.Fatal("written down")
+	}
+}
+
+// A step that says it failed may have been done all the same (a network drive),
+// or the old name may be gone by other means: the last copy is never removed.
+func TestMoveCarefully_LastCopy(t *testing.T) {
+	d := t.TempDir()
+	at := func(n string) string { return filepath.Join(d, n) }
+	read := func(n string) string { b, _ := os.ReadFile(at(n)); return string(b) }
+	way := func(a, b string) calls {
+		return calls{
+			link: func() error { return os.Link(at(a), at(b)) }, mkdir: func() error { return os.Mkdir(at(b), 0o755) },
+			rename:  func() error { os.Remove(at(b)); return os.Rename(at(a), at(b)) },
+			dropOld: func() error { return os.Remove(at(a)) }, dropNew: func() error { return os.Remove(at(b)) },
+			seeOld:  func() (fs.FileInfo, error) { return os.Lstat(at(a)) }, seeNew: func() (fs.FileInfo, error) { return os.Lstat(at(b)) },
+		}
+	}
+	// Gone, but reported as failed.
+	os.WriteFile(at("a"), []byte("a"), 0o644)
+	c := way("a", "b")
+	c.dropOld = func() error { os.Remove(at("a")); return os.ErrPermission }
+	if err := moveCarefully(false, c); err != nil || read("b") != "a" {
+		t.Error("gone but failed:", err, read("b"))
+	}
+	// Can't be told: both stay.
+	os.WriteFile(at("c"), []byte("c"), 0o644)
+	c = way("c", "d")
+	c.dropOld = func() error { return os.ErrPermission }
+	c.seeOld = func() (fs.FileInfo, error) { return nil, os.ErrPermission }
+	if err := moveCarefully(false, c); err == nil || read("c") != "c" || read("d") != "c" {
+		t.Error("unknown:", err, read("c"), read("d"))
+	}
+	// Another file has taken the old name since: the new one is the only copy.
+	os.WriteFile(at("e"), []byte("e"), 0o644)
+	c = way("e", "f")
+	c.dropOld = func() error { os.Remove(at("e")); os.WriteFile(at("e"), []byte("new"), 0o644); return os.ErrPermission }
+	if err := moveCarefully(false, c); err == nil || read("f") != "e" || read("e") != "new" {
+		t.Error("replaced:", err, read("f"))
+	}
+	// An empty folder that was renamed although the drive said no.
+	os.Mkdir(at("x"), 0o755)
+	c = way("x", "y")
+	c.rename = func() error { os.Remove(at("y")); os.Rename(at("x"), at("y")); return os.ErrPermission }
+	err := moveCarefully(true, c)
+	if fi, serr := os.Lstat(at("y")); err != nil || serr != nil || !fi.IsDir() {
+		t.Error("folder:", err, serr)
+	}
+}
+
+// What the folder branch drops is never a folder with something in it.
+func TestMoveCarefully_DropNewKeepsFull(t *testing.T) {
+	d := t.TempDir()
+	os.Mkdir(filepath.Join(d, "to"), 0o755)
+	os.WriteFile(filepath.Join(d, "to", "1"), []byte("1"), 0o644)
+	to, err := os.OpenRoot(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer to.Close()
+	if err := to.Remove("to"); err == nil {
+		t.Fatal("removed a folder that is not empty")
 	}
 }

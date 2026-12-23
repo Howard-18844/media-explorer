@@ -22,7 +22,10 @@ func moveIn(from *dir, a string, to *dir, b string) error {
 			if lerr != nil {
 				return lerr
 			}
-			return moveCarefully(fi.IsDir(), linuxCalls(x, a, y, b, fi.IsDir()))
+			c := linuxCalls(x, a, y, b, fi.IsDir())
+			c.seeOld = func() (fs.FileInfo, error) { return from.Lstat(a) }
+			c.seeNew = func() (fs.FileInfo, error) { return to.Lstat(b) }
+			return moveCarefully(fi.IsDir(), c)
 		}
 		if errors.Is(err, unix.EEXIST) || errors.Is(err, unix.ENOTEMPTY) {
 			return errTaken
