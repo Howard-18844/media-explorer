@@ -713,10 +713,13 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         Events.listener = null;
-        if (PlayerActivity.live == null) {
+        // Audio kept on the phone plays on without this page: its buttons and notification stay.
+        if (OfflineAudio.live != null) OfflineAudio.live.pageButtons = null;
+        else if (PlayerActivity.live == null) {
             PlaybackService.buttons = null;
             PlaybackService.update(this, null);
         }
+        if (PlayerActivity.live == null) Overlay.hide(); // nobody feeds the lyrics window any more
         io.shutdownNow();
         if (web != null) web.destroy();
         super.onDestroy();

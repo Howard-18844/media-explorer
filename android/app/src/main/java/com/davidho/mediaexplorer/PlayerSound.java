@@ -29,6 +29,7 @@ final class PlayerSound {
     private Double lufs;
     private float fade = 1;
     private PlayerMessage loop;
+    Double loopStart; // point A of a loop with no end yet; only of the file that plays
     private Runnable told; // the settings changed
     long sleepAt; // 0: no timer
 
@@ -60,6 +61,7 @@ final class PlayerSound {
 
     /** Another file plays: its loudness and its loop. */
     void track(String next) {
+        if (!next.equals(path)) loopStart = null;
         path = next;
         lufs = null;
         apply();
