@@ -228,8 +228,10 @@ func (s *server) postTranslation(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch {
 	case row.IsDir:
+		// Those not yet asked for come first, so asking again reaches the rest.
 		files, err = s.Store.Select(r.Context(), `f.is_dir=0 AND f.kind IN ('audio','video') AND f.root=? AND f.rel>? AND f.rel<?`,
-			"f.rel", []any{row.Root, row.Rel + "/", row.Rel + "0"}, maxWorkFiles, s.fileThere)
+			`EXISTS(SELECT 1 FROM subtitle_tasks k WHERE k.root=f.root AND k.rel=f.rel AND k.track='' AND k.lang=? AND k.state<>'failed'), f.rel`,
+			[]any{row.Root, row.Rel + "/", row.Rel + "0", in.Lang}, maxWorkFiles, s.fileThere)
 	case !isPlayable(row):
 		writeErr(w, http.StatusBadRequest, "not an audio or video file")
 		return

@@ -123,3 +123,21 @@ func TestAddedSubtitlesHaveLimits(t *testing.T) {
 	add(c, "b.mp3", "200 MB", 413)
 	add(e.user("kid"), "b.mp3", "", 200) // the bytes are counted for each account
 }
+
+func TestAskingAWorkAgainReachesTheRest(t *testing.T) {
+	e := newEnv(t)
+	deps := e.deps
+	deps.Subs = &subs.Translator{DB: e.db}
+	e.srv.Config.Handler = New(deps)
+	e.add("W", "dir", 0, 1, false, "")
+	for i := range maxWorkFiles + 1 {
+		e.add(fmt.Sprintf("W/%03d.mp3", i), "audio", 1, 1, false, "")
+	}
+	c := e.login()
+	for _, want := range []int{maxWorkFiles, maxWorkFiles + 1} {
+		c.json("POST", "/api/subs/translation", `{"path":"media/W","lang":"en"}`, nil)
+		if n := e.count(`SELECT COUNT(*) FROM subtitle_tasks`); n != want {
+			t.Fatal(n, want)
+		}
+	}
+}

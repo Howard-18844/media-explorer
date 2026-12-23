@@ -155,23 +155,20 @@ func TestAnOutageCostsOneRequest(t *testing.T) {
 // picky refuses, as a whole, a request holding a line it will not take.
 type picky struct {
 	fake
-	bad func(line string) bool
+	bad func(prompt string) bool
 }
 
 func (p *picky) Text(ctx context.Context, prompt string, n int) (string, error) {
-	var lines map[string]string
-	json.Unmarshal([]byte(prompt[strings.LastIndex(prompt, "Lines to translate: ")+20:]), &lines)
-	for _, l := range lines {
-		if p.bad(l) {
-			p.calls++
-			return "", services.ErrRefused
-		}
+	// Anywhere in the request: the lines around count too.
+	if p.bad(prompt) {
+		p.calls++
+		return "", services.ErrRefused
 	}
 	return p.fake.Text(ctx, prompt, n)
 }
 
 func TestARefusedLineIsFoundAndNothingRests(t *testing.T) {
-	p := &picky{bad: func(l string) bool { return l == "line 7" }}
+	p := &picky{bad: func(s string) bool { return strings.Contains(s, `"line 7"`) }}
 	tr := newTranslator(t, 40, p)
 	state, _, kept, empty := run(t, tr)
 	if state != "done" || kept != 40 || empty != 1 || !tr.paused.at.IsZero() || p.calls > 14 {
@@ -179,11 +176,19 @@ func TestARefusedLineIsFoundAndNothingRests(t *testing.T) {
 	}
 }
 
+func TestARefusedLineDoesNotBlankTheNextBatch(t *testing.T) {
+	p := &picky{bad: func(s string) bool { return strings.Contains(s, `"line 39"`) }}
+	tr := newTranslator(t, 50, p)
+	if state, _, kept, empty := run(t, tr); state != "done" || kept != 50 || empty != 1 {
+		t.Fatal(state, kept, empty, p.calls)
+	}
+}
+
 func TestAServiceThatRefusesEverythingRests(t *testing.T) {
 	p := &picky{bad: func(string) bool { return true }}
 	tr := newTranslator(t, 40, p)
 	state, _, kept, _ := run(t, tr)
-	if state != "waiting" || kept != 0 || tr.paused.at.IsZero() || p.calls > 20 {
+	if state != "waiting" || kept != 0 || tr.paused.at.IsZero() || p.calls > 24 {
 		t.Fatal(state, kept, p.calls)
 	}
 	tr.Wake() // a request does not end the rest

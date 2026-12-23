@@ -299,12 +299,14 @@ func (t *Translator) translate(ctx context.Context, cues []Cue, batch []int, lan
 			got++
 		}
 	}
-	var do func(part []int, halved bool) error
-	do = func(part []int, halved bool) error {
+	// bare: without the lines around, one of which may be what is refused.
+	var do func(part []int, halved, bare bool) error
+	do = func(part []int, halved, bare bool) error {
 		if _, done := out[part[0]]; done && len(part) == 1 {
 			return nil
 		}
-		lines, err := t.ask(ctx, cues, part, lang)
+		lines, err := t.ask(ctx, cues, part, lang, bare)
+		refused := errors.Is(err, services.ErrRefused)
 		switch {
 		case err == nil:
 			keep(lines)
@@ -314,12 +316,14 @@ func (t *Translator) translate(ctx context.Context, cues []Cue, batch []int, lan
 				out[n] = ""
 			}
 			return nil
-		case errors.Is(err, services.ErrRefused) && len(part) == 1:
+		case refused && len(part) == 1 && !bare:
+			return do(part, halved, true)
+		case refused && len(part) == 1:
 			out[part[0]] = ""
 			if alone++; alone >= refusedAlone && got == 0 && !probed {
 				// One more line, from the far end: refused too, and it is not the lines.
 				probed = true
-				lines, err := t.ask(ctx, cues, batch[len(batch)-1:], lang)
+				lines, err := t.ask(ctx, cues, batch[len(batch)-1:], lang, true)
 				if err != nil {
 					clear(out)
 					return err
@@ -327,36 +331,36 @@ func (t *Translator) translate(ctx context.Context, cues []Cue, batch []int, lan
 				keep(lines)
 			}
 			return nil
-		case errors.Is(err, services.ErrRefused), errors.Is(err, errUnusable):
+		case refused, errors.Is(err, errUnusable):
 			halved = halved || errors.Is(err, errUnusable)
+			bare = bare || refused
 			half := (len(part) + 1) / 2
-			if err := do(part[:half], halved); err != nil {
+			if err := do(part[:half], halved, bare); err != nil {
 				return err
 			}
-			return do(part[half:], halved)
+			return do(part[half:], halved, bare)
 		}
 		return err
 	}
 	// With one line there is nothing to halve, so it is asked twice.
 	if len(batch) == 1 {
-		lines, err := t.ask(ctx, cues, batch, lang)
-		if errors.Is(err, errUnusable) {
-			return out, do(batch, true)
-		}
-		if err == nil {
+		lines, err := t.ask(ctx, cues, batch, lang, false)
+		switch {
+		case err == nil:
 			return lines, nil
-		}
-		if errors.Is(err, services.ErrRefused) {
-			return map[int]string{batch[0]: ""}, nil
+		case errors.Is(err, errUnusable):
+			return out, do(batch, true, false)
+		case errors.Is(err, services.ErrRefused):
+			return out, do(batch, false, true)
 		}
 		return out, err
 	}
-	err := do(batch, false)
+	err := do(batch, false, false)
 	return out, err
 }
 
-func (t *Translator) ask(ctx context.Context, cues []Cue, batch []int, lang string) (map[int]string, error) {
-	prompt, size := prompt(cues, batch, lang)
+func (t *Translator) ask(ctx context.Context, cues []Cue, batch []int, lang string, bare bool) (map[int]string, error) {
+	prompt, size := prompt(cues, batch, lang, bare)
 	var failed error = services.ErrNoKey
 	unusable, refused := false, false
 	for _, s := range t.Services {
@@ -387,7 +391,8 @@ func (t *Translator) ask(ctx context.Context, cues []Cue, batch []int, lang stri
 	return nil, failed
 }
 
-func prompt(cues []Cue, batch []int, lang string) (string, int) {
+// prompt asks for the lines of batch, with those around them unless bare.
+func prompt(cues []Cue, batch []int, lang string, bare bool) (string, int) {
 	lines := map[string]string{}
 	size := 0
 	for _, n := range batch {
@@ -396,7 +401,7 @@ func prompt(cues []Cue, batch []int, lang string) (string, int) {
 	}
 	texts := func(from, to int) string {
 		out := []string{}
-		for i := max(0, from); i < min(len(cues), to); i++ {
+		for i := max(0, from); !bare && i < min(len(cues), to); i++ {
 			if utf8.RuneCountInString(cues[i].Text) <= lineChars {
 				out = append(out, cues[i].Text)
 			}
