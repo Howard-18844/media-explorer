@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { blockedTags } from '../lib/blocked.svelte'
   import { keptLists } from '../lib/kept'
@@ -37,13 +38,13 @@
 
 {#if list?.entries.length}
   <section aria-labelledby="similar-title">
-    <h2 id="similar-title">Similar works</h2>
+    <h2 id="similar-title">{t('Similar works')}</h2>
     <ul>
       {#each list.entries as e (e.path)}<li><WorkCard entry={e} why={whyText(list.why[e.path], e.work)} small={width < 768} {onOpen} /></li>{/each}
     </ul>
   </section>
 {:else if failed}
-  <p>Similar works did not load. <button onclick={() => again++}>Try again</button></p>
+  <p>{t('Similar works did not load.')} <button onclick={() => again++}>{t('Try again')}</button></p>
 {/if}
 
 <style>

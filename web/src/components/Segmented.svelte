@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+  import { t } from '../lib/i18n.svelte'
   // One choice of a few, the same everywhere: the lists of My list, the periods of the ranking.
   let { options, value, label, onPick, links = false }: {
     options: { v: T; label: string }[]
@@ -10,7 +11,7 @@
 </script>
 
 <div class="seg" role="group" aria-label={label}>
-  {#each options as o (o.v)}<button aria-pressed={value === o.v} data-go={links ? o.v : undefined} onclick={() => { if (value !== o.v) onPick(o.v) }}>{o.label}</button>{/each}
+  {#each options as o (o.v)}<button aria-pressed={value === o.v} data-go={links ? o.v : undefined} onclick={() => { if (value !== o.v) onPick(o.v) }}>{t(o.label)}</button>{/each}
 </div>
 
 <style>

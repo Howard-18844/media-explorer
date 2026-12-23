@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { failure, usersApi } from '../lib/users'
 
   // The "Change password" tab of the settings, for everybody.
@@ -12,7 +13,7 @@
   async function save(e: Event) {
     e.preventDefault()
     done = false
-    error = next === again ? '' : 'The two new passwords differ.'
+    error = next === again ? '' : t('The two new passwords differ.')
     if (error) return
     busy = true
     try {
@@ -28,12 +29,12 @@
 </script>
 
 <form onsubmit={save}>
-  <label>Current password<input class="field" type="password" autocomplete="current-password" required bind:value={old} /></label>
-  <label>New password<input class="field" type="password" autocomplete="new-password" minlength="8" required bind:value={next} /></label>
-  <label>New password again<input class="field" type="password" autocomplete="new-password" minlength="8" required bind:value={again} /></label>
+  <label>{t('Current password')}<input class="field" type="password" autocomplete="current-password" required bind:value={old} /></label>
+  <label>{t('New password')}<input class="field" type="password" autocomplete="new-password" minlength="8" required bind:value={next} /></label>
+  <label>{t('New password again')}<input class="field" type="password" autocomplete="new-password" minlength="8" required bind:value={again} /></label>
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
-  {#if done}<p class="hint" role="status">Password changed. Your other devices are signed out.</p>{/if}
-  <button class="btn primary" disabled={busy}>Change password</button>
+  {#if done}<p class="hint" role="status">{t('Password changed. Your other devices are signed out.')}</p>{/if}
+  <button class="btn primary" disabled={busy}>{t('Change password')}</button>
 </form>
 
 <style>

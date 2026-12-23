@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string | number">
+  import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { player } from '../lib/player.svelte'
@@ -21,6 +22,7 @@
   let root: HTMLDivElement | undefined = $state()
   let list: HTMLDivElement | undefined = $state()
   const shown = $derived(options.find((o) => o.value === value)?.label ?? '')
+  const word = (s: string) => (s ? t(s) : '')
 
   function setOpen(v: boolean) {
     open = v
@@ -89,16 +91,16 @@
 </script>
 
 <div class="menu {cls}" bind:this={root}>
-  <button class="mbtn" class:on class:open {title} aria-label="{label}: {shown}" aria-haspopup="menu" aria-expanded={open} {disabled}
+  <button class="mbtn" class:on class:open {title} aria-label="{label}: {word(shown)}" aria-haspopup="menu" aria-expanded={open} {disabled}
     onclick={() => setOpen(!open)}>
-    <span class="cur">{shown}</span>
+    <span class="cur">{word(shown)}</span>
     <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 6.5L5 3.5l3 3" /></svg>
   </button>
   {#if open}
     <div class="list" role="menu" aria-label={label} bind:this={list}>
       {#each options as o (o.value)}
         <button role="menuitemradio" aria-checked={o.value === value} class:sel={o.value === value} onclick={() => pick(o.value)}>
-          <span class="tick" aria-hidden="true">{#if o.value === value}<Icon name="check" size={14} />{/if}</span>{o.label}
+          <span class="tick" aria-hidden="true">{#if o.value === value}<Icon name="check" size={14} />{/if}</span>{word(o.label)}
         </button>
       {/each}
     </div>

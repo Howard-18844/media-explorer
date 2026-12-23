@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { onMount, untrack } from 'svelte'
   import type { Entry } from '../lib/api'
@@ -114,14 +115,14 @@
   }
 </script>
 
-<div class="viewer" bind:this={root} role="dialog" aria-modal="true" aria-label="Image viewer" tabindex="-1" onkeydown={onKey}>
+<div class="viewer" bind:this={root} role="dialog" aria-modal="true" aria-label={t('Image viewer')} tabindex="-1" onkeydown={onKey}>
   <header>
     <span class="title" title={sfw.beside(cur.path, cur.name)}>{sfw.name(cur.path, cur.name)}</span>
     <span class="count">{snap.index + 1} / {images.length}</span>
-    <button class="vb" aria-label="Toggle slideshow" aria-pressed={snap.running} onclick={() => { v.slideshow.toggle(); refocus() }}>
+    <button class="vb" aria-label={t('Toggle slideshow')} aria-pressed={snap.running} onclick={() => { v.slideshow.toggle(); refocus() }}>
       <Icon name={snap.running ? 'pause' : 'play'} />
     </button>
-    <button class="vb" aria-label="Close" onclick={onClose}><Icon name="close" /></button>
+    <button class="vb" aria-label={t('Close')} onclick={onClose}><Icon name="close" /></button>
   </header>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="stage" bind:this={stage} use:wheelAction onpointerdown={down} onpointermove={move} onpointerup={up}
@@ -131,8 +132,8 @@
     </div>
   </div>
   {#if images.length > 1}
-    <button class="nav prev vb" aria-label="Previous image" onclick={() => { v.prev(); refocus() }}><Icon name="left" size={24} /></button>
-    <button class="nav next vb" aria-label="Next image" onclick={() => { v.next(); refocus() }}><Icon name="chevron" size={24} /></button>
+    <button class="nav prev vb" aria-label={t('Previous image')} onclick={() => { v.prev(); refocus() }}><Icon name="left" size={24} /></button>
+    <button class="nav next vb" aria-label={t('Next image')} onclick={() => { v.next(); refocus() }}><Icon name="chevron" size={24} /></button>
   {/if}
 </div>
 

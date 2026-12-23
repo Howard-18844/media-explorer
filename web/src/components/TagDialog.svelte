@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import type { Entry } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
@@ -30,10 +31,10 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dlg} aria-labelledby="tags-title" onclose={closed} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="body">
-    <h2 id="tags-title">Tags</h2>
+    <h2 id="tags-title">{tx('Tags')}</h2>
     <p class="name" title={sfw.beside(entry.path, entry.path)}>{sfw.name(entry.path, entry.name)}</p>
     <TagEditor path={entry.path} {tags} onChanged={(t) => { tags = t; onChanged(entry.path, t) }} />
-    <div class="actions"><button class="btn primary" onclick={() => dlg.close()}>Done</button></div>
+    <div class="actions"><button class="btn primary" onclick={() => dlg.close()}>{tx('Done')}</button></div>
   </div>
 </dialog>
 

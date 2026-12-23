@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import { api, type Library, type Volume } from '../lib/api'
   import { keptLists } from '../lib/kept'
@@ -50,9 +51,9 @@
   {#if libs.length || isAdmin}
     <section aria-labelledby="dl-title">
       <div class="head">
-        <h1 id="dl-title">Libraries</h1>
-        {#if isAdmin && libs.length > 1}<button class="btn" aria-pressed={arranging} onclick={() => (arranging = !arranging)}>{arranging ? 'Done' : 'Arrange'}</button>{/if}
-        {#if isAdmin && !arranging}<button class="btn" onclick={() => onEdit(null)}><Icon name="plus" />Add</button>{/if}
+        <h1 id="dl-title">{t('Libraries')}</h1>
+        {#if isAdmin && libs.length > 1}<button class="btn" aria-pressed={arranging} onclick={() => (arranging = !arranging)}>{arranging ? t('Done') : t('Arrange')}</button>{/if}
+        {#if isAdmin && !arranging}<button class="btn" onclick={() => onEdit(null)}><Icon name="plus" />{t('Add')}</button>{/if}
       </div>
       {#if libs.length}
         <ul class="list">
@@ -60,22 +61,22 @@
             <li>
               <button class="go" data-go={'lib:' + l.id} onclick={() => onGo('lib:' + l.id)}>
                 <span class="sign">{#if l.icon}{l.icon}{:else}<Icon name={l.type} size={20} />{/if}</span>
-                <span class="txt"><span class="name">{l.name}</span><small>{l.folders.length} {l.folders.length === 1 ? 'folder' : 'folders'}</small></span>
+                <span class="txt"><span class="name">{l.name}</span><small>{l.folders.length} {l.folders.length === 1 ? t('folder') : t('folders')}</small></span>
                 {#if !arranging}<Icon name="chevron" />{/if}
               </button>
               {#if arranging}
-                <button class="iconbtn" aria-label="Move {l.name} up" disabled={i === 0} onclick={() => move(i, -1)}><Icon name="up" /></button>
-                <button class="iconbtn" aria-label="Move {l.name} down" disabled={i === libs.length - 1} onclick={() => move(i, 1)}><Icon name="down" /></button>
-              {:else if isAdmin}<button class="iconbtn" aria-label="Edit the library {l.name}" onclick={() => onEdit(l)}><Icon name="edit" /></button>{/if}
+                <button class="iconbtn" aria-label={t('Move {name} up', { name: l.name })} disabled={i === 0} onclick={() => move(i, -1)}><Icon name="up" /></button>
+                <button class="iconbtn" aria-label={t('Move {name} down', { name: l.name })} disabled={i === libs.length - 1} onclick={() => move(i, 1)}><Icon name="down" /></button>
+              {:else if isAdmin}<button class="iconbtn" aria-label={t('Edit the library {name}', { name: l.name })} onclick={() => onEdit(l)}><Icon name="edit" /></button>{/if}
             </li>
           {/each}
         </ul>
-      {:else}<p class="none">A library joins folders of several drives into one list. Add one to start.</p>{/if}
+      {:else}<p class="none">{t('A library joins folders of several drives into one list. Add one to start.')}</p>{/if}
     </section>
   {/if}
 
   <section aria-labelledby="dd-title">
-    <div class="head"><h1 id="dd-title">Drives</h1>{#if isAdmin}<button class="btn" onclick={onCleanUp}><Icon name="trash" />Clean up</button>{/if}</div>
+    <div class="head"><h1 id="dd-title">{t('Drives')}</h1>{#if isAdmin}<button class="btn" onclick={onCleanUp}><Icon name="trash" />{t('Clean up')}</button>{/if}</div>
     {#if shown?.length}
       <ul class={view === 'grid' ? 'cards' : 'list'}>
         {#each shown as d (at(d))}
@@ -84,7 +85,7 @@
               <span class="sign"><Icon name="drive" size={view === 'grid' ? 26 : 20} /></span>
               <span class="txt">
                 <span class="name">{nameOf(d)}</span>
-                {#if !d.online}<small>Offline</small>{:else if d.total}<small>{formatBytes(d.free ?? 0) || '0 B'} free of {formatBytes(d.total)}</small>{/if}
+                {#if !d.online}<small>{t('Offline')}</small>{:else if d.total}<small>{t('{free} free of {total}', { free: formatBytes(d.free ?? 0) || '0 B', total: formatBytes(d.total) })}</small>{/if}
               </span>
               {#if view === 'grid'}{#if d.total}<span class="room" aria-hidden="true"><span style="transform:scaleX({d.online ? used(d) : 0})"></span></span>{/if}{:else}<Icon name="chevron" />{/if}
             </button>
@@ -92,9 +93,9 @@
         {/each}
       </ul>
     {:else if failed}
-      <p class="none">The drives did not load. <button class="link" onclick={() => again++}>Try again</button></p>
+      <p class="none">{t('The drives did not load.')} <button class="link" onclick={() => again++}>{t('Try again')}</button></p>
     {:else if drives}
-      <p class="none">{drives.length ? 'No drive is connected right now.' : 'No drives are set up on this server.'}</p>
+      <p class="none">{drives.length ? t('No drive is connected right now.') : t('No drives are set up on this server.')}</p>
     {:else}<ul class={view === 'grid' ? 'cards' : 'list'} aria-hidden="true"><li class="wait"></li><li class="wait"></li></ul>{/if}
   </section>
 </div>

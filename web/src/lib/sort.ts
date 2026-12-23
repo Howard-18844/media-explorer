@@ -1,3 +1,4 @@
+import { msg } from './i18n.svelte'
 import type { Entry } from './api'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -7,19 +8,19 @@ export type Order = 'asc' | 'desc'
 
 // SORT_LABELS: the sort menu, in menu order.
 export const SORT_LABELS: { by: SortBy; label: string }[] = [
-  { by: 'name', label: 'Name' },
-  { by: 'added', label: 'Date added' },
-  { by: 'released', label: 'Release date' },
-  { by: 'stars', label: 'My stars' },
-  { by: 'rating', label: 'DLsite rating' },
-  { by: 'duration', label: 'Duration' },
-  { by: 'random', label: 'Random' },
-  { by: 'count', label: 'Item count' },
-  { by: 'tag', label: 'Tags' },
-  { by: 'mtime', label: 'Date modified' },
-  { by: 'size', label: 'Size' },
-  { by: 'kind', label: 'Type' },
-  { by: 'resolution', label: 'Resolution' },
+  { by: 'name', label: msg('Name') },
+  { by: 'added', label: msg('Date added') },
+  { by: 'released', label: msg('Release date') },
+  { by: 'stars', label: msg('My stars') },
+  { by: 'rating', label: msg('DLsite rating') },
+  { by: 'duration', label: msg('Duration') },
+  { by: 'random', label: msg('Random') },
+  { by: 'count', label: msg('Item count') },
+  { by: 'tag', label: msg('Tags') },
+  { by: 'mtime', label: msg('Date modified') },
+  { by: 'size', label: msg('Size') },
+  { by: 'kind', label: msg('Type') },
+  { by: 'resolution', label: msg('Resolution') },
 ]
 
 // firstOrder: the order one expects on choosing a sort: the best and the newest on top.

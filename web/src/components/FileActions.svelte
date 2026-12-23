@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { files } from '../lib/files.svelte'
   import DeleteDialog from './DeleteDialog.svelte'
   import FilesWindow from './FilesWindow.svelte'
@@ -20,7 +21,7 @@
   {:else}<DeleteDialog entries={a.entries} onClose={close} />{/if}
 {/if}
 {#if files.working}
-  <div class="work" role="status"><span class="spin" aria-hidden="true"></span>Working on it{#if files.working.total > 1}<span class="n">{files.working.count.toLocaleString()} of {files.working.total.toLocaleString()}</span>{/if}</div>
+  <div class="work" role="status"><span class="spin" aria-hidden="true"></span>{t('Working on it')}{#if files.working.total > 1}<span class="n">{t('{n} of {total}', { n: files.working.count.toLocaleString(), total: files.working.total.toLocaleString() })}</span>{/if}</div>
 {/if}
 {#if files.said && !files.page && !files.working}{#key files.said.seq}<UndoToast said={files.said} />{/key}{/if}
 

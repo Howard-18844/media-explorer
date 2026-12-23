@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { tick } from 'svelte'
   import { player } from '../lib/player.svelte'
   import { fraction, resumeAt } from '../lib/progress'
@@ -16,11 +17,11 @@
 
 <div class="pl">
   <header>
-    <span class="label">Playing from</span>
-    <span class="src" title={sfw.beside(player.current?.path, player.source.folder)}>{sfw.beside(player.current?.path, player.source.title) || 'Queue'}</span>
+    <span class="label">{tx('Playing from')}</span>
+    <span class="src" title={sfw.beside(player.current?.path, player.source.folder)}>{sfw.beside(player.current?.path, player.source.title) || tx('Queue')}</span>
     <span class="n">{player.index + 1} / {player.queue.length}</span>
   </header>
-  <ol bind:this={list} aria-label="Playlist">
+  <ol bind:this={list} aria-label={tx('Playlist')}>
     {#each player.queue as t, i (t.path)}
       {@const p = player.progressFor(t)}
       <li>
@@ -31,7 +32,7 @@
           </span>
           <span class="txt">
             <span class="name" title={tipOf(t)}>{nameOf(t)}</span>
-            <span class="dur">{i === player.index ? (player.paused ? 'Paused' : 'Now playing') : t.durationMs ? fmtTime(t.durationMs) : ''}</span>
+            <span class="dur">{i === player.index ? (player.paused ? tx('Paused') : tx('Now playing')) : t.durationMs ? fmtTime(t.durationMs) : ''}</span>
           </span>
         </button>
       </li>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
   import { cardFor, nameOf, sfw, tipOf } from '../lib/sfw.svelte'
@@ -132,16 +133,16 @@
     {#if entry.watched || entry.watchedCount || entry.favorite}
       <div class="marks" style="top:{6 + marksRow * 24}px">
         {#if entry.favorite}
-          <span class="mk fav" role="img" aria-label="Favourite"><svg viewBox="0 0 16 16"><path d="M8 13.5S2.5 10.2 2.5 6.3A2.8 2.8 0 018 5a2.8 2.8 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z" /></svg></span>
+          <span class="mk fav" role="img" aria-label={tx('Favourite')}><svg viewBox="0 0 16 16"><path d="M8 13.5S2.5 10.2 2.5 6.3A2.8 2.8 0 018 5a2.8 2.8 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z" /></svg></span>
         {/if}
         {#if entry.watched}
-          <span class="mk seen" role="img" aria-label="Watched"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg></span>
+          <span class="mk seen" role="img" aria-label={tx('Watched')}><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg></span>
         {:else if entry.watchedCount}
-          <span class="mk part" title="Watched {entry.watchedCount} of {entry.mediaCount}">{entry.watchedCount}/{entry.mediaCount}</span>
+          <span class="mk part" title={tx('Watched {n} of {total}', { n: entry.watchedCount ?? 0, total: entry.mediaCount ?? 0 })}>{entry.watchedCount}/{entry.mediaCount}</span>
         {/if}
       </div>
     {/if}
-    <button class="more" aria-label="More for {nameOf(entry)}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
+    <button class="more" aria-label={tx('More for {name}', { name: nameOf(entry) })} tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
       ondblclick={(e) => e.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
     {#if showProg}<div class="prog" aria-hidden="true"><span style="width:{fraction(prog) * 100}%"></span></div>{/if}
     {#if isItem || card.playMs || badges.location || badges.offline}
@@ -149,7 +150,7 @@
         {#if card.playMs}<span class="badge text" style="flex:none">{fmtTime(card.playMs)}</span>
         {:else if isItem}<span class="badge" aria-hidden="true"><KindIcon kind="dir" size={16} /></span>{/if}
         {#if badges.location && size >= 150 && !sfw.hides(entry.path)}<span class="badge text loc">{badges.location}</span>{/if}
-        {#if badges.offline}<span class="badge text off"><Icon name="drive" size={12} />Offline</span>{/if}
+        {#if badges.offline}<span class="badge text off"><Icon name="drive" size={12} />{tx('Offline')}</span>{/if}
       </div>
     {/if}
   </div>

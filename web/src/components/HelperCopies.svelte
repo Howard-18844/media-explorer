@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { formatBytes } from '../lib/library'
   import { clearHelperCopies, helperCopies, saveHelperCopies, type Helpers } from '../lib/helpers'
@@ -13,7 +14,7 @@
     busy = true
     error = ''
     try { s = await f() }
-    catch (e) { error = (e as Error).message || 'The server cannot be reached. Try again.' }
+    catch (e) { error = (e as Error).message || t('The server cannot be reached. Try again.') }
     busy = false
   }
   onMount(() => void run(helperCopies))
@@ -23,30 +24,30 @@
     if (s && n >= 1) void run(() => saveHelperCopies({ on: s!.on, limitGB: n }))
     else el.value = String(s?.limitGB ?? '')
   }
-  const count = (n: number) => (n === 1 ? '1 copy' : `${n} copies`)
+  const count = (n: number) => t(n === 1 ? '{n} copy' : '{n} copies', { n })
 </script>
 
 <div class="group" aria-busy={busy}>
-  <h4>Helper copies</h4>
+  <h4>{t('Helper copies')}</h4>
   <div class="item">
     <label class="txt" for="s-helpers">
-      <span class="name">Make copies that play at once</span>
-      <span class="hint">For videos opened lately whose sound browsers can't play, or that are slow to jump in. Made while nobody uses the app; your files stay as they are.</span>
+      <span class="name">{t('Make copies that play at once')}</span>
+      <span class="hint">{t('For videos opened lately whose sound browsers can\'t play, or that are slow to jump in. Made while nobody uses the app; your files stay as they are.')}</span>
     </label>
     <input id="s-helpers" class="switch" type="checkbox" role="switch" checked={!!s?.on} disabled={!admin || !s || busy}
       onchange={(e) => { const on = e.currentTarget.checked; void run(() => saveHelperCopies({ on, limitGB: s!.limitGB })) }} />
   </div>
   <div class="item">
-    <label class="txt" for="s-helper-limit"><span class="name">Most space to use</span><span class="hint">The longest unused go first.</span></label>
+    <label class="txt" for="s-helper-limit"><span class="name">{t('Most space to use')}</span><span class="hint">{t('The longest unused go first.')}</span></label>
     <span class="unit"><input id="s-helper-limit" class="field num" type="number" min="1" step="1" value={s?.limitGB ?? ''} disabled={!admin || !s || busy} onchange={(e) => limit(e.currentTarget)} /> GB</span>
   </div>
   <div class="item">
-    <div class="txt"><span class="name">Space used</span><span class="hint">{s ? (s.count ? `${formatBytes(s.usedBytes)} in ${count(s.count)}` : 'None yet') : '…'}</span></div>
-    <button class="btn" disabled={!admin || !s?.count || busy} onclick={() => run(clearHelperCopies)}>Clear</button>
+    <div class="txt"><span class="name">{t('Space used')}</span><span class="hint">{s ? (s.count ? t('{size} in {copies}', { size: formatBytes(s.usedBytes), copies: count(s.count) }) : t('None yet')) : '…'}</span></div>
+    <button class="btn" disabled={!admin || !s?.count || busy} onclick={() => run(clearHelperCopies)}>{t('Clear')}</button>
   </div>
 </div>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
-{#if !admin}<p class="hint">Only an admin can change these.</p>{/if}
+{#if !admin}<p class="hint">{t('Only an admin can change these.')}</p>{/if}
 
 <style>
   h4 { margin: 0; padding: 12px 16px 0; font-size: 13px; font-weight: 600; color: var(--muted); }

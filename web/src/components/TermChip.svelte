@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { TermKind } from '../lib/api'
   import { hue } from '../lib/works'
 
@@ -13,7 +14,7 @@
   const plain = $derived(kind === 'maker' || kind === 'series' || kind === 'month')
 </script>
 
-<button class="term" class:tinted={!plain} style={plain ? undefined : `--h:${hue(name)}`} title="{alt ? alt + '. ' : ''}Show everything with this" onclick={() => onTerm(kind, name)}>{name}</button>
+<button class="term" class:tinted={!plain} style={plain ? undefined : `--h:${hue(name)}`} title={(alt ? alt + '. ' : '') + t('Show everything with this')} onclick={() => onTerm(kind, name)}>{name}</button>
 
 <style>
   .term { position: relative; max-width: 100%; min-height: 28px; padding: 3px 11px; border: 0; border-radius: 999px; font-size: 13px; font-weight: 500; line-height: 1.4; text-align: left; overflow-wrap: anywhere; }

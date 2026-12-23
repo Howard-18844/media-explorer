@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import Mark from './Mark.svelte'
   import { api } from '../lib/api'
   let { onDone }: { onDone: () => void } = $props()
@@ -24,11 +25,11 @@
 <div class="center">
   <form class="card" onsubmit={submit}>
     <Mark size={52} />
-    <h1>Sign in</h1>
+    <h1>{t('Sign in')}</h1>
     
-    <label>Username <input bind:value={username} autocomplete="username" required /></label>
-    <label>Password <input type="password" bind:value={password} autocomplete="current-password" required /></label>
+    <label>{t('Username')} <input bind:value={username} autocomplete="username" required /></label>
+    <label>{t('Password')} <input type="password" bind:value={password} autocomplete="current-password" required /></label>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
-    <button class="primary" disabled={busy}>Sign in</button>
+    <button class="primary" disabled={busy}>{t('Sign in')}</button>
   </form>
 </div>

@@ -1,5 +1,6 @@
 // How the player treats each kind of stream the server offers (see /api/play), and the
 // quality choice remembered per browser.
+import { t } from './i18n.svelte'
 import type { PlayInfo } from './api'
 
 export type Quality = 'original' | '1080' | '720'
@@ -85,7 +86,7 @@ export function shownQuality(pref: Quality, offered: Quality[]): Quality {
 }
 
 export function qualityLabel(q: Quality): string {
-  return q === 'original' ? 'Original' : q + 'p'
+  return q === 'original' ? t('Original') : q + 'p'
 }
 
 // badge: what the server is doing with the current file, in a word or two.
@@ -93,13 +94,13 @@ export function badge(info: PlayInfo | null): string {
   if (!info) return ''
   switch (info.mode) {
     case 'direct':
-      return 'Direct'
+      return t('Direct')
     case 'remux':
-      return 'Remux'
+      return t('Remux')
     case 'transcode': {
-      if (info.videoCopy) return 'Converting audio'
+      if (info.videoCopy) return t('Converting audio')
       const q = new URL(info.url, 'http://x').searchParams.get('q')
-      return q ? `Transcoding ${q}p` : 'Transcoding'
+      return q ? t('Transcoding {q}p', { q }) : t('Transcoding')
     }
   }
   return ''

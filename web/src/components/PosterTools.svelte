@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onDestroy } from 'svelte'
   import type { Pv } from '../lib/covers'
   import { actions } from '../lib/actions.svelte'
@@ -63,20 +64,20 @@
   onDestroy(() => clearTimeout(timer))
 </script>
 
-<div class="tools" role="group" aria-label="Cover" onpointerenter={enter} onpointerleave={leave}>
+<div class="tools" role="group" aria-label={t('Cover')} onpointerenter={enter} onpointerleave={leave}>
   {#if on && small}
     <!-- svelte-ignore a11y_media_has_caption -->
     <video class="covervid pv" class:playing src={small} muted loop playsinline disablepictureinpicture tabindex="-1" aria-hidden="true"
       use:autoplay onplaying={() => (playing = true)} onerror={() => { broken = true; stop() }}></video>
     <button class="large" tabindex="-1" aria-hidden="true" onclick={open}></button>
   {/if}
-  <button class="tool edit" aria-label="Cover and PV" title="Cover and PV" onclick={() => (actions.cover = { path, name })}><Icon name="edit" /></button>
+  <button class="tool edit" aria-label={t('Cover and PV')} title={t('Cover and PV')} onclick={() => (actions.cover = { path, name })}><Icon name="edit" /></button>
   {#if pv}
     <div class="row">
-      <button class="tool pill" aria-pressed={on} aria-label={on ? 'Stop the PV' : 'Play the PV'} onclick={press}>
+      <button class="tool pill" aria-pressed={on} aria-label={on ? t('Stop the PV') : t('Play the PV')} onclick={press}>
         <Icon name={on ? 'pause' : 'play'} size={14} fill={!on} />PV
       </button>
-      {#if on}<button class="tool" aria-label="Watch the PV large, with sound" title="Large, with sound" onclick={open}><Icon name="expand" /></button>{/if}
+      {#if on}<button class="tool" aria-label={t('Watch the PV large, with sound')} title={t('Large, with sound')} onclick={open}><Icon name="expand" /></button>{/if}
     </div>
   {/if}
 </div>

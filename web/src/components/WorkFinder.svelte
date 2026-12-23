@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { api, type FoundWork, type GuessWork, type Work } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
@@ -74,9 +75,9 @@
       const r = await api.workByCover(path)
       guesses = r.match ? [r.match, ...r.guesses.filter((g) => g.code !== r.match!.code)] : r.guesses
       const asked = r.asked.map((a) => NAMES[a] ?? a)
-      coverNote = (r.match ? 'Its cover matches the picture. ' : guesses.length ? 'No cover is surely the picture; these came closest. ' : 'Nothing found from the picture. ')
-        + 'Searched: DLsite by name' + (asked.length ? ', ' + asked.join(', ') : '') + '.'
-        + (asked.length ? '' : ' Set up NVIDIA, Gemini or Google Vision in Settings to read the picture too.')
+      coverNote = (r.match ? t('Its cover matches the picture. ') : guesses.length ? 'No cover is surely the picture; these came closest. ' : t('Nothing found from the picture. '))
+        + t('Searched: DLsite by name') + (asked.length ? ', ' + asked.join(', ') : '') + '.'
+        + (asked.length ? '' : t(' Set up NVIDIA, Gemini or Google Vision in Settings to read the picture too.'))
     } catch (e) {
       coverNote = (e as Error).message
     } finally {
@@ -110,13 +111,13 @@
 <dialog bind:this={dlg} aria-labelledby="finder-title" onclose={closed} onclick={(e) => { if (e.target === dlg && saving === null) dlg.close() }}>
   <div class="body">
     <div class="head">
-      <h2 id="finder-title">Find details</h2>
-      <button class="iconbtn" aria-label="Close" disabled={saving !== null} onclick={() => dlg.close()}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
+      <h2 id="finder-title">{t('Find details')}</h2>
+      <button class="iconbtn" aria-label={t('Close')} disabled={saving !== null} onclick={() => dlg.close()}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
     </div>
-    <p class="name" title={path}>For: {name}</p>
+    <p class="name" title={path}>{t('For: {name}', { name })}</p>
     <form onsubmit={(e) => { e.preventDefault(); search() }}>
-      <input class="field" type="search" aria-label="Title or code" placeholder="Title, RJ01394299 or SSIS-001" maxlength="200" bind:this={input} bind:value={text} spellcheck="false" autocomplete="off" />
-      <button class="btn primary" disabled={searching || saving !== null || !text.trim()}>{searching ? 'Searching…' : 'Search'}</button>
+      <input class="field" type="search" aria-label={t('Title or code')} placeholder={t('Title, RJ01394299 or SSIS-001')} maxlength="200" bind:this={input} bind:value={text} spellcheck="false" autocomplete="off" />
+      <button class="btn primary" disabled={searching || saving !== null || !text.trim()}>{searching ? t('Searching…') : t('Search')}</button>
     </form>
     {#if err}<p class="err" role="alert">{err}</p>{/if}
 
@@ -125,11 +126,11 @@
         <button class="card" class:now={r.code === work?.code} disabled={saving !== null} onclick={() => use(r.code)}>
           <span class="pic">{#if r.cover}<ThumbImg url={r.cover} kind="audio" />{:else}<KindIcon kind={r.source === 'r18' ? 'video' : 'audio'} size={40} />{/if}</span>
           <span class="txt">
-            {#if r.apart !== undefined && r.apart >= 0 && r.apart <= SAME}<span class="same">Same cover</span>{/if}
+            {#if r.apart !== undefined && r.apart >= 0 && r.apart <= SAME}<span class="same">{t('Same cover')}</span>{/if}
             <span class="t" lang="ja" title={r.title}>{r.title}</span>
             {#if r.maker}<span class="m">{r.maker}</span>{/if}
             <span class="m">{r.code}{r.type ? ' · ' + r.type : ''}</span>
-            {#if saving === r.code}<span class="s">Saving…</span>{:else if r.code === work?.code}<span class="s">In use now</span>{/if}
+            {#if saving === r.code}<span class="s">{t('Saving…')}</span>{:else if r.code === work?.code}<span class="s">{t('In use now')}</span>{/if}
           </span>
         </button>
       </li>
@@ -139,26 +140,26 @@
       {#if hasPicture}
         <div class="bycover">
           <p class="note" role="status">
-            {#if coverSearching}Searching with the folder's picture. This can take a minute.
+            {#if coverSearching}{t('Searching with the folder\'s picture. This can take a minute.')}
             {:else if coverNote}{coverNote}
-            {:else if guesses.length}From the folder's picture, searched earlier:
-            {:else}Not found by name? The folder's picture can be searched with.{/if}
+            {:else if guesses.length}{t('From the folder\'s picture, searched earlier:')}
+            {:else}{t('Not found by name? The folder\'s picture can be searched with.')}{/if}
           </p>
-          <button class="btn" disabled={coverSearching || saving !== null} onclick={byCover}>{coverSearching ? 'Searching…' : 'Search with the picture'}</button>
+          <button class="btn" disabled={coverSearching || saving !== null} onclick={byCover}>{coverSearching ? t('Searching…') : t('Search with the picture')}</button>
         </div>
         {#if guesses.length}<ul class="guesses">{#each guesses as r (r.code)}{@render card(r)}{/each}</ul>{/if}
       {/if}
       <p class="note" role="status">
-        {#if searching}Searching DLsite. This can take a few seconds.
-        {:else if results?.length}{results.length === 1 ? '1 result' : results.length + ' results'}. Pick the one this is.
-        {:else if results}Nothing found. Try fewer words of the title, or the code.{/if}
+        {#if searching}{t('Searching DLsite. This can take a few seconds.')}
+        {:else if results?.length}{t(results.length === 1 ? '{n} result. Pick the one this is.' : '{n} results. Pick the one this is.', { n: results.length })}
+        {:else if results}{t('Nothing found. Try fewer words of the title, or the code.')}{/if}
       </p>
       {#if results?.length}
         <ul>{#each results as r (r.code)}{@render card(r)}{/each}</ul>
       {/if}
     </div>
     {#if work}
-      <div class="foot"><button class="btn" disabled={saving !== null} onclick={() => use('')}>{saving === '' ? 'Removing…' : 'Remove details'}</button></div>
+      <div class="foot"><button class="btn" disabled={saving !== null} onclick={() => use('')}>{saving === '' ? t('Removing…') : t('Remove details')}</button></div>
     {/if}
   </div>
 </dialog>

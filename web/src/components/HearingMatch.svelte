@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg } from '../lib/i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import { player } from '../lib/player.svelte'
   import { fill } from '../lib/soundWords'
@@ -20,9 +21,9 @@
   } = $props()
 
   const TEXT = {
-    centre: 'You hear a soft pulsing noise. Close your eyes and move it until it sits exactly in the middle of your head.',
-    quiet: 'Move the slider down until the sound is only just clear, not merely noticeable.',
-    loud: 'Move the slider up slowly and stop at the loudest you would still enjoy for an hour.',
+    centre: msg('You hear a soft pulsing noise. Close your eyes and move it until it sits exactly in the middle of your head.'),
+    quiet: msg('Move the slider down until the sound is only just clear, not merely noticeable.'),
+    loud: msg('Move the slider up slowly and stop at the loudest you would still enjoy for an hour.'),
   }
   const LISTEN_DB = -26 // LUFS while centring: an ordinary listening level
   // Each step mounts this anew, so where it begins is worked out once.
@@ -56,10 +57,10 @@
 
 <p>{say(TEXT[step])}</p>
 {#if step === 'centre'}
-  <SoundSlider label={say('Position')} value={v} text={side} min={range.min} max={range.max} step={0.5} zero={0} start={say('Left')} end={say('Right')} oninput={set} />
+  <SoundSlider label={say('Position|hearing')} value={v} text={side} min={range.min} max={range.max} step={0.5} zero={0} start={say('Left')} end={say('Right')} oninput={set} />
   {#if profile.limitDb < LIMIT_MAX && Math.abs(v) >= profile.limitDb}<p class="hint">{say('This is as far as it goes. You can allow up to 10 dB under More, but have your hearing checked first.')}</p>{/if}
 {:else}
-  <SoundSlider label={say('Level')} value={v} text="{Math.round(v)} LUFS" min={range.min} max={range.max} step={1} start={say('Quieter')} end={say('Louder')} oninput={set} />
+  <SoundSlider label={say('Level|hearing')} value={v} text="{Math.round(v)} LUFS" min={range.min} max={range.max} step={1} start={say('Quieter')} end={say('Louder')} oninput={set} />
 {/if}
 <button class="btn primary" onclick={() => ondone(v)}>{say(step === 'centre' ? 'It is in the middle' : step === 'quiet' ? 'This is the quietest' : 'This is the loudest')}</button>
 

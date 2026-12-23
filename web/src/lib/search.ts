@@ -1,3 +1,4 @@
+import { msg, t as tx } from './i18n.svelte'
 import { call, type SearchResult, type TermCount, type TermKind, type TermList, type TermLists } from './api'
 import type { SortBy } from './sort'
 
@@ -117,30 +118,30 @@ export function opened(s: unknown): { q: string; filters: Filters } {
 // ---- what there is to choose ----
 
 export const KINDS = [
-  { v: 'dir', label: 'Folders' }, { v: 'video', label: 'Videos' }, { v: 'audio', label: 'Audio' },
-  { v: 'image', label: 'Pictures' }, { v: 'subtitle', label: 'Subtitles' }, { v: 'other', label: 'Other files' },
+  { v: 'dir', label: msg('Folders') }, { v: 'video', label: msg('Videos') }, { v: 'audio', label: msg('Audio') },
+  { v: 'image', label: msg('Pictures') }, { v: 'subtitle', label: msg('Subtitles') }, { v: 'other', label: msg('Other files') },
 ]
 export const AGES: { v: Age; label: string }[] = [
-  { v: 'all', label: 'All ages' }, { v: 'r15', label: 'R-15' }, { v: 'r18', label: 'Adults only' }, { v: 'unknown', label: 'Not known' },
+  { v: 'all', label: msg('All ages') }, { v: 'r15', label: 'R-15' }, { v: 'r18', label: msg('Adults only') }, { v: 'unknown', label: msg('Not known') },
 ]
 export const PROGRESS: { v: Progress; label: string }[] = [
-  { v: 'new', label: 'Not started' }, { v: 'started', label: 'In progress' }, { v: 'finished', label: 'Finished' },
+  { v: 'new', label: msg('Not started') }, { v: 'started', label: msg('In progress') }, { v: 'finished', label: msg('Finished') },
 ]
 export const LENGTHS: { label: string; r: Range }[] = [
-  { label: 'Up to 10 min', r: { from: 0, to: 10 } }, { label: '10 to 30 min', r: { from: 10, to: 30 } }, { label: '30 to 60 min', r: { from: 30, to: 60 } },
-  { label: '1 to 2 h', r: { from: 60, to: 120 } }, { label: '2 h or more', r: { from: 120, to: 0 } },
+  { label: msg('Up to 10 min'), r: { from: 0, to: 10 } }, { label: msg('10 to 30 min'), r: { from: 10, to: 30 } }, { label: msg('30 to 60 min'), r: { from: 30, to: 60 } },
+  { label: msg('1 to 2 h'), r: { from: 60, to: 120 } }, { label: msg('2 h or more'), r: { from: 120, to: 0 } },
 ]
 // What a search can be narrowed to, in the order a DLsite page lists it.
 export const PICKS: { kind: TermKind; list: TermList; label: string }[] = [
-  { kind: 'tag', list: 'tags', label: 'Tags' },
-  { kind: 'actor', list: 'actors', label: 'Voices' },
-  { kind: 'maker', list: 'makers', label: 'Circles' },
-  { kind: 'month', list: 'months', label: 'Released' },
-  { kind: 'series', list: 'series', label: 'Series' },
-  { kind: 'author', list: 'authors', label: 'Authors' },
-  { kind: 'scenario', list: 'scenarios', label: 'Scenario' },
-  { kind: 'illust', list: 'illusts', label: 'Illustrators' },
-  { kind: 'music', list: 'musics', label: 'Music' },
+  { kind: 'tag', list: 'tags', label: msg('Tags') },
+  { kind: 'actor', list: 'actors', label: msg('Voices') },
+  { kind: 'maker', list: 'makers', label: msg('Circles') },
+  { kind: 'month', list: 'months', label: msg('Released') },
+  { kind: 'series', list: 'series', label: msg('Series') },
+  { kind: 'author', list: 'authors', label: msg('Authors') },
+  { kind: 'scenario', list: 'scenarios', label: msg('Scenario') },
+  { kind: 'illust', list: 'illusts', label: msg('Illustrators') },
+  { kind: 'music', list: 'musics', label: msg('Music') },
 ]
 
 const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'language' }) : null
@@ -189,7 +190,7 @@ export function onlyTerm(f: Filters, kind: TermKind, name: string): Filters {
 
 function rangeText(r: Range, unit = ''): string {
   if (r.from && r.to) return r.from === r.to ? `${r.from}${unit}` : `${r.from} to ${r.to}${unit}`
-  return r.from ? `${r.from}${unit} or more` : `up to ${r.to}${unit}`
+  return r.from ? tx('{n} or more', { n: `${r.from}${unit}` }) : tx('up to {n}', { n: `${r.to}${unit}` })
 }
 
 // applied: the filters in use one by one, each with what is left without it.
@@ -204,15 +205,15 @@ export function applied(f: Filters): Applied[] {
   for (const t of f.terms) add(section(t.kind), t.kind + ' ' + t.name, t.name, dropTerm(f, t.kind, t.name))
   if (isSet(f.stars)) add('rating', 'stars', 'My stars: ' + rangeText(f.stars), { stars: ANY })
   if (isSet(f.rating)) add('rating', 'dlsite', 'DLsite: ' + rangeText(f.rating), { rating: ANY })
-  for (const a of f.ages) add('age', a, a === 'unknown' ? 'Age not known' : AGES.find((x) => x.v === a)!.label, { ages: toggled(f.ages, a) })
+  for (const a of f.ages) add('age', a, a === 'unknown' ? tx('Age not known') : tx(AGES.find((x) => x.v === a)!.label), { ages: toggled(f.ages, a) })
   for (const l of f.langs) add('lang', l, langLabel(l), { langs: toggled(f.langs, l) })
-  for (const p of f.progress) add('progress', p, PROGRESS.find((x) => x.v === p)!.label, { progress: toggled(f.progress, p) })
+  for (const p of f.progress) add('progress', p, tx(PROGRESS.find((x) => x.v === p)!.label), { progress: toggled(f.progress, p) })
   if (isSet(f.minutes)) {
     const known = LENGTHS.find((l) => l.r.from === f.minutes.from && l.r.to === f.minutes.to)
-    add('length', 'length', known?.label ?? rangeText(f.minutes, ' min'), { minutes: ANY })
+    add('length', 'length', (known ? tx(known.label) : undefined) ?? rangeText(f.minutes, tx(' min')), { minutes: ANY })
   }
   for (const r of f.released) add('more', r, r, dropTerm(f, 'month', r))
-  for (const k of f.kinds) add('kind', k, KINDS.find((x) => x.v === k)?.label ?? k, { kinds: toggled(f.kinds, k) })
+  for (const k of f.kinds) add('kind', k, tx(KINDS.find((x) => x.v === k)?.label ?? k), { kinds: toggled(f.kinds, k) })
   if (f.favorite) add('more', 'favorite', 'Favourites', { favorite: false })
   if (f.subs) add('more', 'subs', 'Has subtitles', { subs: false })
   if (f.here) add('more', 'here', 'This folder only', { here: false })
@@ -231,7 +232,7 @@ export function suggestions(q: string, terms: AllTerms, fold: (s: string) => str
     if (p.kind === 'month') continue
     for (const t of terms[p.list]) {
       const all = [fold(t.name), fold(t.alt ?? '')]
-      if (all.some((n) => n.includes(f))) out.push({ ...t, kind: p.kind, what: p.label, rank: all.some((n) => n === f) ? 2 : all.some((n) => n.startsWith(f)) ? 1 : 0 })
+      if (all.some((n) => n.includes(f))) out.push({ ...t, kind: p.kind, what: tx(p.label), rank: all.some((n) => n === f) ? 2 : all.some((n) => n.startsWith(f)) ? 1 : 0 })
     }
   }
   return out.sort((a, b) => b.rank - a.rank || b.count - a.count).slice(0, max).map(({ rank: _, ...s }) => s)

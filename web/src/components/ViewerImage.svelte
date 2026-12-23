@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onDestroy, untrack } from 'svelte'
   import type { Entry } from '../lib/api'
   import { imageSrc } from '../lib/viewer'
@@ -51,9 +52,9 @@
       <div class="thumb"><ThumbImg url={thumbUrl} kind="image" iconSize={64} /></div>
     {/if}
     {#if phase === 'pending'}
-      <div class="note" role="status">Generating full preview…</div>
+      <div class="note" role="status">{t('Generating full preview…')}</div>
     {:else}
-      <div class="note" role="status">Full preview unavailable</div>
+      <div class="note" role="status">{t('Full preview unavailable')}</div>
     {/if}
   {/if}
 </div>

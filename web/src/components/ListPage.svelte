@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { docs, isDoc } from '../lib/docs.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { api, type Entry, type PlaylistInfo } from '../lib/api'
@@ -42,7 +43,7 @@
         const l = await api.playlists()
         if (s === seq) lists = l
       } else {
-        const r = pl !== null ? await api.playlist(pl) : { name: 'History', count: 0, ...(await api.history()) }
+        const r = pl !== null ? await api.playlist(pl) : { name: tx('History'), count: 0, ...(await api.history()) }
         if (s !== seq) return
         entries = during.reduce((l, change) => l.map(change), r.entries)
         title = r.name
@@ -50,7 +51,7 @@
       }
       if (s === seq) { error = ''; shownAt = at }
     } catch (e) {
-      if (s === seq) error = (e as Error).message || 'Could not load this list.'
+      if (s === seq) error = (e as Error).message || tx('Could not load this list.')
     }
     if (s === seq) ready = true
   }
@@ -100,7 +101,7 @@
     queue = queue.then(() => api.setPlaylist(to, change)).then(
       () => { if (s === seq) void load(playlistLoc(to)) },
       () => {
-        onToast('Could not save that. Try again.')
+        onToast(tx('Could not save that. Try again.'))
         if (id === to) void load(playlistLoc(to))
       })
   }
@@ -111,7 +112,7 @@
     arrange(next, { move: e.path, after: next[i + by - 1]?.path ?? '' })
   }
   async function attempt(f: () => Promise<unknown>) {
-    try { await f() } catch (e) { onToast((e as Error).message || 'That did not work. Try again.') }
+    try { await f() } catch (e) { onToast((e as Error).message || tx('That did not work. Try again.')) }
   }
   const create = () => attempt(async () => {
     const p = await api.createPlaylist(newName)
@@ -139,8 +140,8 @@
 
 {#snippet createForm()}
   <form onsubmit={(e) => { e.preventDefault(); if (newName.trim()) void create() }}>
-    <input class="field" placeholder="New playlist" aria-label="New playlist name" maxlength="100" required bind:value={newName} />
-    <button class="btn primary">Create</button>
+    <input class="field" placeholder={tx('New playlist')} aria-label={tx('New playlist name')} maxlength="100" required bind:value={newName} />
+    <button class="btn primary">{tx('Create')}</button>
   </form>
 {/snippet}
 
@@ -148,7 +149,7 @@
   {#if loc === PLAYLISTS}
     {#if empty}
       <Empty icon="list">
-        <p>No playlists yet. Use “Add to playlist” on a file or folder, or start one here.</p>
+        <p>{tx('No playlists yet. Use “Add to playlist” on a file or folder, or start one here.')}</p>
         {@render createForm()}
       </Empty>
     {:else}
@@ -159,36 +160,36 @@
       {#each lists as l (l.id)}
         <li><button class="row" onclick={() => onGo(playlistLoc(l.id))}>
           <span class="th"><KindIcon kind="audio" size={20} /></span>
-          <span class="txt"><span class="name">{l.name}</span><span class="sub">{l.count} {l.count === 1 ? 'file' : 'files'}</span></span>
+          <span class="txt"><span class="name">{l.name}</span><span class="sub">{l.count} {l.count === 1 ? tx('file') : tx('files')}</span></span>
         </button></li>
       {/each}
     </ul>
   {:else}
     {#if renaming !== null}
       <form onsubmit={(e) => { e.preventDefault(); rename() }}>
-        <input class="field" aria-label="Playlist name" maxlength="100" bind:value={renaming} />
-        <button class="btn primary" disabled={!renaming.trim()}>Save</button>
-        <button class="btn" type="button" onclick={() => (renaming = null)}>Cancel</button>
+        <input class="field" aria-label={tx('Playlist name')} maxlength="100" bind:value={renaming} />
+        <button class="btn primary" disabled={!renaming.trim()}>{tx('Save')}</button>
+        <button class="btn" type="button" onclick={() => (renaming = null)}>{tx('Cancel')}</button>
       </form>
-    {:else if id !== null}<h1>{title || 'Playlist'}</h1>{/if}
-    {#if ready && !error && !empty}<p class="sub">{entries.length} {entries.length === 1 ? 'file' : 'files'}{total ? ' · ' + fmtTime(total) : ''}{gone ? ` · ${gone} can't be found right now` : ''}</p>{/if}
+    {:else if id !== null}<h1>{title || tx('Playlist')}</h1>{/if}
+    {#if ready && !error && !empty}<p class="sub">{tx(entries.length === 1 ? '{n} file' : '{n} files', { n: entries.length })}{total ? ' · ' + fmtTime(total) : ''}{gone ? ' · ' + tx('{n} can\'t be found right now', { n: gone }) : ''}</p>{/if}
     {#if !empty || id !== null}
       <div class="acts">
         {#if !empty}
-          <button class="btn primary" disabled={!tracks.length} onclick={() => play(tracks, 0)}>Play</button>
-          <button class="btn" disabled={tracks.length < 2} onclick={() => play(tracks, Math.floor(Math.random() * tracks.length), true)}>Shuffle</button>
+          <button class="btn primary" disabled={!tracks.length} onclick={() => play(tracks, 0)}>{tx('Play')}</button>
+          <button class="btn" disabled={tracks.length < 2} onclick={() => play(tracks, Math.floor(Math.random() * tracks.length), true)}>{tx('Shuffle')}</button>
         {/if}
-        {#if id !== null}<button class="btn" onclick={() => (renaming = title)}>Rename</button>{/if}
+        {#if id !== null}<button class="btn" onclick={() => (renaming = title)}>{tx('Rename')}</button>{/if}
         <button class="btn" class:danger={sure} onclick={remove}>
-          {sure ? (id !== null ? 'Delete this playlist?' : 'Clear it all?') : id !== null ? 'Delete' : 'Clear'}
+          {sure ? (id !== null ? tx('Delete this playlist?') : tx('Clear it all?')) : id !== null ? tx('Delete') : tx('Clear')}
         </button>
-        {#if sure}<button class="btn" onclick={() => (sure = false)}>Keep</button>{/if}
+        {#if sure}<button class="btn" onclick={() => (sure = false)}>{tx('Keep')}</button>{/if}
       </div>
     {/if}
     {#if error}<p class="none" role="alert">{error}</p>
     {:else if empty}
-      {#if id !== null}<Empty icon="list"><p>Nothing in here yet. Use “Add to playlist” on a file or folder.</p></Empty>
-      {:else}<Empty icon="clock"><p>Nothing played yet. Play a video or a song and it is listed here.</p></Empty>{/if}
+      {#if id !== null}<Empty icon="list"><p>{tx('Nothing in here yet. Use “Add to playlist” on a file or folder.')}</p></Empty>
+      {:else}<Empty icon="clock"><p>{tx('Nothing played yet. Play a video or a song and it is listed here.')}</p></Empty>{/if}
     {/if}
     <ol>
       {#each entries as e, i (e.path)}
@@ -197,14 +198,14 @@
             <span class="th">{#if e.thumb}<ThumbImg url={e.thumb + '&v=256'} kind={e.kind} iconSize={20} />{:else}<KindIcon kind={e.kind} size={20} />{/if}</span>
             <span class="txt">
               <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
-              <span class="sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location?.split('/').pop())}{e.offline ? ' · offline' : ''}</span>
+              <span class="sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location?.split('/').pop())}{e.offline ? tx(' · offline') : ''}</span>
             </span>
             <span class="dur">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>
           </button>
           {#if id !== null}
-            <button class="iconbtn" aria-label="Move up" title="Move up" disabled={i === 0} onclick={() => move(i, -1)}><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" /></svg></button>
-            <button class="iconbtn" aria-label="Move down" title="Move down" disabled={i === entries.length - 1} onclick={() => move(i, 1)}><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" /></svg></button>
-            <button class="iconbtn" aria-label="Remove from playlist" title="Remove from playlist" onclick={() => arrange(entries.filter((x) => x.path !== e.path), { remove: [e.path] })}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
+            <button class="iconbtn" aria-label={tx('Move up')} title={tx('Move up')} disabled={i === 0} onclick={() => move(i, -1)}><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" /></svg></button>
+            <button class="iconbtn" aria-label={tx('Move down')} title={tx('Move down')} disabled={i === entries.length - 1} onclick={() => move(i, 1)}><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" /></svg></button>
+            <button class="iconbtn" aria-label={tx('Remove from playlist')} title={tx('Remove from playlist')} onclick={() => arrange(entries.filter((x) => x.path !== e.path), { remove: [e.path] })}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
           {/if}
         </li>
       {/each}

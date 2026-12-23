@@ -1,4 +1,5 @@
 // Downloading: one file as it is, folders and selections as a ZIP the server makes on the way.
+import { t } from './i18n.svelte'
 import { call, type Entry } from './api'
 
 export type ZipPlan = { url: string; name: string; files: number; size: number; missing: string[] }
@@ -24,7 +25,8 @@ export const planZip = (paths: string[]) => call<ZipPlan>('POST', '/api/zip', { 
 export function downloadOf(chosen: Entry[]) {
   const lone = chosen.length === 1 && chosen[0].kind !== 'dir' ? chosen[0] : null
   return {
-    label: lone ? 'Download' : 'Download as ZIP',
+    slot: 'get' as const,
+    label: lone ? t('Download') : t('Download as ZIP'),
     hidden: chosen.some((e) => !e.path.includes('/')), // a whole library folder is too much
     disabled: !!lone?.offline,
     action: () => (lone ? download('/api/file/' + lone.id, lone.name) : (zip.asked = chosen.map((e) => e.path))),

@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { onMount, tick, untrack, type Snippet } from 'svelte'
   import { computeLayout, fillTile, fitTile, NARROW, visibleRange, indicesInRect, type Layout } from '../lib/virtual'
   import { click, clear, selectAll, moveFocus, rubberBand, type Sel } from '../lib/selection'
@@ -230,7 +231,7 @@
       <div class="cell" class:rows={rowsMode} class:selected class:focused={sel.focus === i} role="option" aria-selected={selected}
         aria-disabled={e.offline ? 'true' : undefined} data-i={i} style="left:{p.left}px; top:{p.top}px; width:{p.w}px; height:{p.h}px">
         {#if cell}{@render cell({ entry: e, index: i, selected })}{:else if tile}{@render tile(e, layout.tile, selected)}{/if}
-        {#if clicks.single || picking}<button class="check" tabindex="-1" aria-label={selected ? 'Take ' + e.name + ' out of the selection' : 'Select ' + e.name}><span><Icon name="check" size={13} /></span></button>{/if}
+        {#if clicks.single || picking}<button class="check" tabindex="-1" aria-label={selected ? tx('Take ') + e.name + tx(' out of the selection') : tx('Select ') + e.name}><span><Icon name="check" size={13} /></span></button>{/if}
       </div>
     {/each}
     {#if band}<div class="band" style="left:{band.x}px; top:{band.y}px; width:{band.w}px; height:{band.h}px"></div>{/if}

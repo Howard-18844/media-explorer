@@ -1,17 +1,18 @@
+import { msg } from './i18n.svelte'
 import type { SortBy } from './sort'
 
 export type ColumnId = 'name' | 'kind' | 'duration' | 'size' | 'mtime' | 'resolution' | 'added' | 'location'
 export type Column = { id: ColumnId; label: string; px: number; by?: SortBy; right?: boolean; grow?: boolean }
 
 const ALL: Record<ColumnId, Column> = {
-  name: { id: 'name', label: 'Name', px: 220, by: 'name', grow: true },
-  kind: { id: 'kind', label: 'Type', px: 88, by: 'kind' },
-  duration: { id: 'duration', label: 'Duration', px: 72, by: 'duration', right: true },
-  size: { id: 'size', label: 'Size', px: 72, by: 'size', right: true },
-  mtime: { id: 'mtime', label: 'Date modified', px: 128, by: 'mtime' },
-  resolution: { id: 'resolution', label: 'Resolution', px: 88, by: 'resolution' },
-  added: { id: 'added', label: 'Date added', px: 128, by: 'added' },
-  location: { id: 'location', label: 'Location', px: 110 },
+  name: { id: 'name', label: msg('Name'), px: 220, by: 'name', grow: true },
+  kind: { id: 'kind', label: msg('Type'), px: 88, by: 'kind' },
+  duration: { id: 'duration', label: msg('Duration'), px: 72, by: 'duration', right: true },
+  size: { id: 'size', label: msg('Size'), px: 72, by: 'size', right: true },
+  mtime: { id: 'mtime', label: msg('Date modified'), px: 128, by: 'mtime' },
+  resolution: { id: 'resolution', label: msg('Resolution'), px: 88, by: 'resolution' },
+  added: { id: 'added', label: msg('Date added'), px: 128, by: 'added' },
+  location: { id: 'location', label: msg('Location'), px: 110 },
 }
 
 // folder: one folder. library: from many places, with the drive each is on. below: a folder and

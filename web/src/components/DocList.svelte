@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   // The text and PDF files of a folder page, under its tracks.
   import type { Entry } from '../lib/api'
   import { docs, isDoc } from '../lib/docs.svelte'
@@ -11,7 +12,7 @@
 
 {#if shown.length}
   <details>
-    <summary><span class="chev"><Icon name="chevron" size={14} /></span>Text and documents <span class="n">{shown.length}</span></summary>
+    <summary><span class="chev"><Icon name="chevron" size={14} /></span>{t('Text and documents')} <span class="n">{shown.length}</span></summary>
     <ul>
       {#each shown as e (e.path)}
         <li><button disabled={!!e.offline} title={tipOf(e)} onclick={() => docs.show(e, shown)}>{nameOf(e)}</button></li>

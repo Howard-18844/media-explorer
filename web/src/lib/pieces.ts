@@ -1,6 +1,7 @@
 // Plays converted video from short pieces (see /api/pieces). They are put into the element through
 // Media Source, at the file's own times: a jump into what is loaded needs nothing, any other loads
 // only what is there, and the last picture stays until the new one has come.
+import { t as tx } from './i18n.svelte'
 import { csrfToken } from './api'
 import { hole, loaded, plan, rangesOf, around, toDrop, type Piece } from './piecePlan'
 
@@ -320,8 +321,8 @@ export class PieceStream {
     }
     if (!this.told && Date.now() - this.since > (e instanceof Refused && e.status !== 429 ? 0 : STARVED_MS) && !around(this.ranges, this.at)) {
       this.told = true
-      this.on.trouble(e instanceof Refused ? (e.status === 409 ? 'This drive is not plugged in.' : e.message || 'The server refused.')
-        : 'The connection was lost. Playing goes on by itself once the server can be reached.')
+      this.on.trouble(e instanceof Refused ? (e.status === 409 ? tx('This drive is not plugged in.') : e.message || tx('The server refused.'))
+        : tx('The connection was lost. Playing goes on by itself once the server can be reached.'))
     }
     await this.rest(Math.min(4000, 400 * 2 ** (this.failures - 1)))
   }

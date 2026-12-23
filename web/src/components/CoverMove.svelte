@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { coverApi, pointed, shownPart, sized, stepped, withoutPosition, type CoverState, type Position } from '../lib/covers'
   import ThumbImg from './ThumbImg.svelte'
 
@@ -73,15 +74,15 @@
 </script>
 
 {#if !now.cover}
-  <div class="empty"><p>There is no cover to move yet. Choose one first.</p></div>
+  <div class="empty"><p>{t('There is no cover to move yet. Choose one first.')}</p></div>
 {:else}
   <div class="scroll">
     <div class="top">
-      <p class="hint" id="move-hint">Drag the dot to what should always show<span class="keys">, or use the arrow keys</span>.</p>
+      <p class="hint" id="move-hint">{t('Drag the dot to what should always show')}<span class="keys">{t(', or use the arrow keys')}</span>.</p>
       {#if now.backdrop}
-        <div class="seg" role="group" aria-label="Picture">
-          <button aria-pressed={what === 'cover'} onclick={() => (what = 'cover')}>Cover</button>
-          <button aria-pressed={what === 'backdrop'} onclick={() => (what = 'backdrop')}>Backdrop</button>
+        <div class="seg" role="group" aria-label={t('Picture')}>
+          <button aria-pressed={what === 'cover'} onclick={() => (what = 'cover')}>{t('Cover')}</button>
+          <button aria-pressed={what === 'backdrop'} onclick={() => (what = 'backdrop')}>{t('Backdrop')}</button>
         </div>
       {/if}
     </div>
@@ -89,8 +90,8 @@
       <div class="room">
         {#key what}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <div class="stage" class:ready={ratio > 0} class:dragging bind:this={stage} role="slider" tabindex="0" aria-label="Part that shows" aria-describedby="move-hint"
-            aria-valuemin="0" aria-valuemax="100" aria-valuenow={p.x} aria-valuetext="{p.x}% from the left, {p.y}% from the top"
+          <div class="stage" class:ready={ratio > 0} class:dragging bind:this={stage} role="slider" tabindex="0" aria-label={t('Part that shows')} aria-describedby="move-hint"
+            aria-valuemin="0" aria-valuemax="100" aria-valuenow={p.x} aria-valuetext={t('{x}% from the left, {y}% from the top', { x: p.x, y: p.y })}
             onmousedown={(e) => e.preventDefault()} onpointerdown={down} onpointermove={(e) => { if (dragging) put(e) }} onpointerup={() => (dragging = false)} onpointercancel={() => (dragging = false)} onkeydown={key}>
             <ThumbImg url={pictures[what]} kind="image" onload={measured} />
             {#if part}
@@ -101,8 +102,8 @@
         {/key}
       </div>
       <div class="previews" aria-hidden="true">
-        <figure class="square"><div style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></div><figcaption>Card</figcaption></figure>
-        <figure class="home"><div style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></div><figcaption>Home</figcaption></figure>
+        <figure class="square"><div style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></div><figcaption>{t('Card')}</figcaption></figure>
+        <figure class="home"><div style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></div><figcaption>{t('Home')}</figcaption></figure>
         <figure class="page">
           <div>
             <span class="back" class:blur={!now.backdrop} style:--at={css(now.backdrop ? at.backdrop : at.cover)}><ThumbImg url={pictures.backdrop || pictures.cover} /></span>
@@ -110,15 +111,15 @@
             <span class="mini" style:--at={css(at.cover)}><ThumbImg url={pictures.cover} /></span>
             <span class="lines"><i></i><i></i></span>
           </div>
-          <figcaption>Page and backdrop</figcaption>
+          <figcaption>{t('Page and backdrop')}</figcaption>
         </figure>
       </div>
     </div>
     {#if err}<p class="err" role="alert">{err}</p>{/if}
   </div>
   <div class="foot">
-    <button class="btn" disabled={saving || !custom} onclick={() => (moved = { ...moved, [what]: usual[what] })}>Reset</button>
-    <button class="btn primary" disabled={saving || !dirty} onclick={save}>{saving ? 'Saving…' : 'Save position'}</button>
+    <button class="btn" disabled={saving || !custom} onclick={() => (moved = { ...moved, [what]: usual[what] })}>{t('Reset')}</button>
+    <button class="btn primary" disabled={saving || !dirty} onclick={save}>{saving ? t('Saving…') : t('Save position')}</button>
   </div>
 {/if}
 

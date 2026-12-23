@@ -1,3 +1,5 @@
+import { t } from './i18n.svelte'
+import { msg } from './i18n.svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { call, type Entry } from './api'
 import { tr } from './translate.svelte'
@@ -11,7 +13,7 @@ import { cardOf, type Card } from './works'
 
 const KEY = 'me.sfw'
 const BATCH = 1000
-export const HIDDEN = 'Hidden title'
+export const HIDDEN = msg('Hidden title')
 
 const idOf = (url: string) => Number(/\/api\/(?:thumb|art|sprite|file)\/(\d+)/.exec(url)?.[1] ?? 0)
 
@@ -55,7 +57,7 @@ class Sfw {
   // name is a title as shown for what is at path; nothing much while that is still being asked.
   name(path: string | undefined, title: string): string {
     if (!this.hides(path)) return title
-    return this.paths.has(path!) ? HIDDEN : '…'
+    return this.paths.has(path!) ? t(HIDDEN) : '…'
   }
   // beside: words that go with a title (a folder, a location), gone with it.
   beside(path: string | undefined, text: string | undefined): string {

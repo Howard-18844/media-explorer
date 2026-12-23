@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { tick, untrack } from 'svelte'
   import { api, type Entry, type TermKind } from '../lib/api'
   import { actions } from '../lib/actions.svelte'
@@ -49,10 +50,10 @@
   const next = $derived(nextEpisode(episodes))
   const playLabel = $derived.by(() => {
     const e = episodes[next]
-    if (!e) return 'Play'
-    if (e.progress > 0 && !e.watched) return `Resume episode ${e.number}`
-    if (e.watched) return 'Play again'
-    return next > 0 ? `Play episode ${e.number}` : 'Play'
+    if (!e) return tx('Play')
+    if (e.progress > 0 && !e.watched) return tx('Resume episode {n}', { n: e.number })
+    if (e.watched) return tx('Play again')
+    return next > 0 ? tx('Play episode {n}', { n: e.number }) : tx('Play')
   })
 
   let asked = 0
@@ -70,7 +71,7 @@
       if (v.auto) void api.ls(at).then((l) => { if (n === asked) here = l.entries }, () => {})
       if (first) sel = narrow ? -1 : Math.max(0, nextEpisode(v.episodes.filter((e) => !e.entry.blocked)))
     } catch (e) {
-      if (n === asked) error = (e as Error).message || 'Could not load this series.'
+      if (n === asked) error = (e as Error).message || tx('Could not load this series.')
     }
   }
   // Again after it is edited, and after the player closes: what was watched may have changed.
@@ -99,7 +100,7 @@
   const terms = (e: Entry, ...kinds: TermKind[]) => (e.work?.terms ?? []).filter((t) => kinds.includes(t.kind)).slice(0, 12)
 
   async function remove() {
-    if (!view?.id || !confirm(`Delete the series “${title}”? The folders and files stay.`)) return
+    if (!view?.id || !confirm(tx('Delete the series “{title}”? The folders and files stay.', { title }))) return
     try {
       await seriesApi.remove(view.id)
       actions.seriesChanged++
@@ -109,9 +110,9 @@
     }
   }
   const items = $derived([
-    { label: 'Edit', hidden: !view?.id, action: () => (actions.series = { kind: 'edit', id: view!.id!, name: view!.title, entries: view!.episodes.map((e) => e.entry) }) },
-    { label: 'Show as folders', hidden: !view?.auto, action: () => onFolders(at) },
-    { label: 'Delete series', hidden: !view?.id, action: () => void remove() },
+    { label: tx('Edit'), hidden: !view?.id, action: () => (actions.series = { kind: 'edit', id: view!.id!, name: view!.title, entries: view!.episodes.map((e) => e.entry) }) },
+    { label: tx('Show as folders'), hidden: !view?.auto, action: () => onFolders(at) },
+    { label: tx('Delete series'), hidden: !view?.id, action: () => void remove() },
   ])
 </script>
 
@@ -122,25 +123,25 @@
     {#each terms(e.entry, 'maker', 'actor', 'tag') as t (t.kind + t.name)}<TermChip kind={t.kind} name={t.name} alt={t.alt} {onTerm} />{/each}
   </div>
   <div class="acts">
-    <button class="btn" disabled={!playable(e.files).length} onclick={() => play(i)}><Icon name="play" fill />Play</button>
-    <button class="btn" disabled={e.entry.offline} onclick={() => onOpen(e.entry)}>Open</button>
+    <button class="btn" disabled={!playable(e.files).length} onclick={() => play(i)}><Icon name="play" fill />{tx('Play')}</button>
+    <button class="btn" disabled={e.entry.offline} onclick={() => onOpen(e.entry)}>{tx('Open')}</button>
   </div>
 {/snippet}
 
 <div class="series">
   {#if !view}
-    <p class="note" role={error ? 'alert' : 'status'}>{error || 'Loading…'} {#if error}<button class="btn" onclick={load}>Try again</button>{/if}</p>
+    <p class="note" role={error ? 'alert' : 'status'}>{error || tx('Loading…')} {#if error}<button class="btn" onclick={load}>{tx('Try again')}</button>{/if}</p>
   {:else}
     <header>
       <div class="head">
         <h1>{title}</h1>
-        <p>{episodes.length} {episodes.length === 1 ? 'episode' : 'episodes'}{total ? ` · ${fmtTime(total)}` : ''}</p>
+        <p>{episodes.length} {episodes.length === 1 ? tx('episode') : tx('episodes')}{total ? ` · ${fmtTime(total)}` : ''}</p>
       </div>
       <button class="btn primary" disabled={next < 0} onclick={() => play(next)}><Icon name="play" fill />{playLabel}</button>
-      <button class="iconbtn" aria-label="More" title="More" aria-haspopup="menu" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu = { x: r.right - 200, y: r.bottom + 4 } }}><Icon name="dots" /></button>
+      <button class="iconbtn" aria-label={tx('More')} title={tx('More')} aria-haspopup="menu" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu = { x: r.right - 200, y: r.bottom + 4 } }}><Icon name="dots" /></button>
     </header>
     {#if error}<p class="note" role="alert">{error}</p>{/if}
-    {#if !episodes.length}<p class="note">No episodes to show. Use More to change the series.</p>{/if}
+    {#if !episodes.length}<p class="note">{tx('No episodes to show. Use More to change the series.')}</p>{/if}
     <div class="body">
       <ol bind:this={list}>
         {#each episodes as e, i (e.entry.path)}
@@ -152,10 +153,10 @@
               <span class="num">{e.number}</span>
               <span class="what">
                 <span class="name">{nameOf(e.entry)}</span>
-                <span class="sub">{e.entry.offline ? 'Offline' : e.durationMs ? fmtTime(e.durationMs) : ''}</span>
-                {#if e.progress > 0 && !e.watched}<span class="bar" role="progressbar" aria-label="Watched so far" aria-valuenow={Math.round(e.progress * 100)}><i style="width:{e.progress * 100}%"></i></span>{/if}
+                <span class="sub">{e.entry.offline ? tx('Offline') : e.durationMs ? fmtTime(e.durationMs) : ''}</span>
+                {#if e.progress > 0 && !e.watched}<span class="bar" role="progressbar" aria-label={tx('Watched so far')} aria-valuenow={Math.round(e.progress * 100)}><i style="width:{e.progress * 100}%"></i></span>{/if}
               </span>
-              {#if e.watched}<span class="done" title="Watched"><Icon name="check" /><span class="sr">Watched</span></span>{/if}
+              {#if e.watched}<span class="done" title={tx('Watched')}><Icon name="check" /><span class="sr">{tx('Watched')}</span></span>{/if}
             </button>
             {#if narrow && sel === i}<div class="inline">{@render detail(e, i)}</div>{/if}
           </li>

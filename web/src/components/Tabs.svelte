@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import { TABS, type Tab } from '../lib/tabs'
 
@@ -7,9 +8,9 @@
   const ICON: Record<Tab, IconName> = { home: 'home', drives: 'drive', search: 'search', list: 'list' }
 </script>
 
-<nav class:bottom aria-label="Main">
+<nav class:bottom aria-label={tx('Main')}>
   {#each TABS as t (t.id)}
-    <button aria-current={tab === t.id ? 'page' : undefined} onclick={() => onPick(t.id)}><Icon name={ICON[t.id]} size={bottom ? 22 : 17} /><span>{t.label}</span></button>
+    <button aria-current={tab === t.id ? 'page' : undefined} onclick={() => onPick(t.id)}><Icon name={ICON[t.id]} size={bottom ? 22 : 17} /><span>{tx(t.label)}</span></button>
   {/each}
 </nav>
 

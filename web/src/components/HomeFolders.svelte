@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import type { Library } from '../lib/api'
   import { homeApi, rowTitle, type HomeFilter, type HomeRow } from '../lib/home'
@@ -24,16 +25,16 @@
   const own = $derived(!!target && !!filter?.rows[target])
   const list = $derived(!filter ? [] : target ? (filter.rows[target] ?? filter.default) : filter.default)
   const locked = $derived(!!target && !own)
-  const label = (p: string) => (p.startsWith('lib:') ? (libs.find((l) => 'lib:' + l.id === p)?.name ?? 'A removed library') : sfw.name(p, p))
+  const label = (p: string) => (p.startsWith('lib:') ? (libs.find((l) => 'lib:' + l.id === p)?.name ?? t('A removed library')) : sfw.name(p, p))
 
   let asked = 0
   function find() {
     const n = ++asked
-    homeApi.folders(q.trim(), top).then((r) => { if (n === asked) found = r.folders }, () => { if (n === asked) error = 'The folders did not load. Close this and try again.' })
+    homeApi.folders(q.trim(), top).then((r) => { if (n === asked) found = r.folders }, () => { if (n === asked) error = t('The folders did not load. Close this and try again.') })
   }
   const later = debounce(find, 250)
   onMount(() => {
-    homeApi.filter().then((f) => (filter = { default: f.default ?? [], rows: f.rows ?? {} }), () => (error = 'The choice did not load. Close this and try again.'))
+    homeApi.filter().then((f) => (filter = { default: f.default ?? [], rows: f.rows ?? {} }), () => (error = t('The choice did not load. Close this and try again.')))
     find()
   })
 
@@ -61,18 +62,18 @@
   }
 </script>
 
-<Sheet title="Folders on Home" tall {onClose}>
+<Sheet title={t('Folders on Home')} tall {onClose}>
   {#if error}<p class="err" role="alert">{error}</p>{/if}
-  <label class="for">Choose for
+  <label class="for">{t('Choose for')}
     <select class="field" bind:value={target}>
-      <option value="">All of Home</option>
+      <option value="">{t('All of Home')}</option>
       {#each rows as r (r.id)}<option value={r.id}>{rowTitle(r, r.entries.some((e) => sfw.hides(e.path)), 'a work')}</option>{/each}
     </select>
   </label>
   {#if target}
-    <label class="check"><input type="checkbox" checked={!own} onchange={(e) => same(e.currentTarget.checked)} />Same as Home</label>
+    <label class="check"><input type="checkbox" checked={!own} onchange={(e) => same(e.currentTarget.checked)} />{t('Same as Home')}</label>
   {/if}
-  <p class="note">{list.length ? 'Only works inside:' : 'Works from everywhere.'}</p>
+  <p class="note">{list.length ? t('Only works inside:') : t('Works from everywhere.')}</p>
   {#if list.length}
     <ul>
       {#each list as p (p)}<li><label class="check"><input type="checkbox" checked disabled={locked} onchange={() => toggle(p)} />{label(p)}</label></li>{/each}
@@ -80,21 +81,21 @@
   {/if}
   {#if !locked}
     {#if libs.length}
-      <h3>Libraries</h3>
+      <h3>{t('Libraries')}</h3>
       <ul>
         {#each libs as l (l.id)}<li><label class="check"><input type="checkbox" checked={list.includes('lib:' + l.id)} onchange={() => toggle('lib:' + l.id)} />{l.name}</label></li>{/each}
       </ul>
     {/if}
-    <h3>Folders</h3>
-    <input class="field" type="search" placeholder="Find a folder" aria-label="Find a folder" bind:value={q} oninput={() => later()} />
-    <label class="check"><input type="checkbox" bind:checked={top} onchange={find} />Top-level folders only</label>
+    <h3>{t('Folders')}</h3>
+    <input class="field" type="search" placeholder={t('Find a folder')} aria-label={t('Find a folder')} bind:value={q} oninput={() => later()} />
+    <label class="check"><input type="checkbox" bind:checked={top} onchange={find} />{t('Top-level folders only')}</label>
     <ul>
-      {#each found as p (p)}<li><label class="check"><input type="checkbox" checked={list.includes(p)} onchange={() => toggle(p)} />{label(p)}</label></li>{:else}<li class="note">No folder matches.</li>{/each}
+      {#each found as p (p)}<li><label class="check"><input type="checkbox" checked={list.includes(p)} onchange={() => toggle(p)} />{label(p)}</label></li>{:else}<li class="note">{t('No folder matches.')}</li>{/each}
     </ul>
   {/if}
   {#snippet foot(close)}
-    <button class="btn" onclick={close}>Cancel</button>
-    <button class="btn primary" disabled={!filter} onclick={() => save(close)}>Save</button>
+    <button class="btn" onclick={close}>{t('Cancel')}</button>
+    <button class="btn primary" disabled={!filter} onclick={() => save(close)}>{t('Save')}</button>
   {/snippet}
 </Sheet>
 

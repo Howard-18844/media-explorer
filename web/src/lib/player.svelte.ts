@@ -1,6 +1,7 @@
 // The one media player of the app. The <video> element lives in PlayerStage (kept mounted while
 // something is queued, so audio keeps playing when the player view is closed); PlayerBar and the
 // playlist drive it through this store.
+import { t as tx } from './i18n.svelte'
 import { tick } from 'svelte'
 import { api, type Entry, type PlayInfo } from './api'
 import { nextIndex, prevIndex, shuffled, type Repeat } from './playlist'
@@ -198,7 +199,7 @@ class Player {
       on('ended', () => {
         // A piped stream that stops early broke: keep the spot, don't count it as finished.
         if (endedEarly(this.info, this.offset, el.currentTime, this.duration)) {
-          this.error = 'The video stopped before the end. Press play or seek to continue from here.'
+          this.error = tx('The video stopped before the end. Press play or seek to continue from here.')
           this.loading = false
           return
         }
@@ -226,7 +227,7 @@ class Player {
         if (inPieces) return void this.reload(true)
         this.error = streamed(this.info)
           ? 'The video stopped. Another video may be converting on the server; try again in a moment, or seek to a new spot.'
-          : 'This file could not be played.'
+          : tx('This file could not be played.')
         this.loading = false
       }),
       on('loadedmetadata', () => {
@@ -234,7 +235,7 @@ class Player {
         if (lost === 'convert' && !this.forced) void this.load(this.index, this.time * 1000, { force: true, keepPaused: el.paused && !this.loading })
         else if (lost) {
           this.loading = false
-          this.error = "This device can't show this video's picture, and converting is turned off on the server."
+          this.error = tx('This device can\'t show this video\'s picture, and converting is turned off on the server.')
           this.clearMeta()
           this.pauseEl()
           el.removeAttribute('src')
@@ -416,7 +417,7 @@ class Player {
     } catch (err) {
       if (seq !== this.loadSeq) return
       this.loading = false
-      this.error = (err as Error).message || 'Could not start playback.'
+      this.error = (err as Error).message || tx('Could not start playback.')
       this.tellNative()
       return
     }
@@ -427,7 +428,7 @@ class Player {
     this.syncPosition()
     if (info.mode === 'unsupported') {
       this.loading = false
-      this.error = info.reason || "This file can't be played in the browser."
+      this.error = info.reason || tx('This file can\'t be played in the browser.')
       this.tellNative()
       this.pauseEl()
       this.el?.removeAttribute('src')
@@ -1141,7 +1142,7 @@ class Player {
     if (!native?.openVideo || !e) return
     const place = (x: Entry) => resumeAt(this.progressFor(x))
     const pref = readPref('me.subLang')
-    this.mxNote = 'Playing in the phone\u2019s player.'
+    this.mxNote = tx('Playing in the phone’s player.')
     // Subtitles must not hold the video up: without an answer soon it starts with those inside it.
     await sfw.know(this.queue)
     const tracks = await Promise.race([api.subtitles(e.id).catch(() => []), new Promise<SubTrack[]>((r) => setTimeout(() => r([]), 2500))])
@@ -1149,7 +1150,7 @@ class Player {
     const { whole, ...q } = phoneQueue(this.queue, this.index, this.order, place)
     q.items[q.index].subs = phoneSubs(tracks, null, pref)
     const hidden = q.items.filter((i) => sfw.hides(i.path))
-    for (const i of hidden) i.title = HIDDEN
+    for (const i of hidden) i.title = tx(HIDDEN)
     const req: PhoneRequest = {
       ...q, positionMs: Math.round(startMs ?? place(e)), subLang: phoneLang(tracks, null, pref), from: hidden.length ? '' : this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
       background: this.background, privacy: this.privacy || hidden.length > 0, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx, lang: playerText.lang,
@@ -1175,7 +1176,7 @@ class Player {
   private phoneTold(r: { path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }) {
     if (r.durationMs > 0 && (r.finished || r.positionMs > 0))
       void this.keepPlace(r.path, { positionMs: r.finished ? r.durationMs : r.positionMs, durationMs: r.durationMs })
-    if (r.lang === 'en' || r.lang === 'zh') playerText.set(r.lang) // it has the same button
+    if ((r.lang === 'en' || r.lang === 'zh') && r.lang !== playerText.lang) void playerText.set(r.lang) // it has the same button
     const i = this.queue.findIndex((x) => x.path === r.path)
     if (i < 0) return // the page was loaded anew meanwhile: the place is all that matters
     if (!r.closed) {
@@ -1222,14 +1223,14 @@ class Player {
       const [video, ...subs] = await Promise.all([api.ticket(e.id), ...files.map((t) => api.ticket(Number(t.id.slice(1))))])
       if (this.current?.path !== e.path) return
       const wanted = this.subId ?? pickTrack(tracks, readPref('me.subLang'), false)?.id
-      this.mxNote = 'Playing in MX Player. Your place is saved here when you leave it.'
+      this.mxNote = tx('Playing in MX Player. Your place is saved here when you leave it.')
       native.openMx(JSON.stringify({
         path: e.path, url: video.url, title: sfw.name(e.path, e.label ?? e.name), positionMs: Math.round(pos), durationMs: Math.round(this.duration * 1000), kind: e.kind,
         subs: files.map((t, i) => ({ url: subs[i].url, name: t.label, on: t.id === wanted })),
       }))
     } catch (err) {
       this.mxNote = ''
-      this.mxError = (err as Error).message || 'Could not open MX Player.'
+      this.mxError = (err as Error).message || tx('Could not open MX Player.')
     }
   }
   // playHere: after MX Player failed, play the file in the app's own player.

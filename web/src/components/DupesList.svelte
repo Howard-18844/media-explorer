@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t } from '../lib/i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import { canChoose, chosenSize, pick, type Keep } from '../lib/dupes'
   import { dirOf, filesApi, onDrive, nameOf, type DupeGroup, type DupeStatus, type Smaller } from '../lib/files'
@@ -11,7 +12,7 @@
   import RowThumb from './RowThumb.svelte'
 
   const MB = 1 << 20
-  const SIZES = [{ v: 0, label: 'All files' }, { v: MB, label: 'Over 1 MB' }, { v: 100 * MB, label: 'Over 100 MB' }]
+  const SIZES = [{ v: 0, label: msg('All files') }, { v: MB, label: msg('Over 1 MB') }, { v: 100 * MB, label: msg('Over 100 MB') }]
   let works = $state(false) // the same work twice, instead of the same file
   let st = $state.raw<DupeStatus | null>(null)
   let groups = $state.raw<DupeGroup[] | null>(null)
@@ -36,7 +37,7 @@
       error = ''
       const all = new Set(groups.flatMap((g) => g.copies.map((c) => c.path)))
       chosen = new Set([...chosen].filter((p) => all.has(p)))
-    } catch (e) { if (n === seq) error = (e as Error).message || 'The server could not be reached.' }
+    } catch (e) { if (n === seq) error = (e as Error).message || t('The server could not be reached.') }
     if (n === seq) loading = false
   }
   $effect(() => { void files.changes; void works; untrack(() => void load()) })
@@ -65,7 +66,7 @@
   }
   onMount(() => { void watch(); return () => { alive = false; clearTimeout(timer) } })
   async function start() {
-    try { found = 0; st = await filesApi.dupesStart(minSize, now); void watch() } catch (e) { files.say('The search did not start', (e as Error).message) }
+    try { found = 0; st = await filesApi.dupesStart(minSize, now); void watch() } catch (e) { files.say(msg('The search did not start'), (e as Error).message) }
   }
   async function stop() { try { st = await filesApi.dupesStop() } catch { void watch() } }
 
@@ -79,15 +80,15 @@
   const progress = $derived.by(() => {
     if (!st) return ''
     if (running) {
-      if (st.waiting) return 'Waiting until nobody uses the app'
-      if (st.stage === 'full') return `Comparing whole files: ${humanSize(st.bytesDone)} of ${humanSize(st.bytesAll)}`
-      return st.filesAll ? `Looking for likely ones: ${st.filesDone.toLocaleString()} of ${st.filesAll.toLocaleString()} files` : 'Starting'
+      if (st.waiting) return t('Waiting until nobody uses the app')
+      if (st.stage === 'full') return t('Comparing whole files: {done} of {total}', { done: humanSize(st.bytesDone), total: humanSize(st.bytesAll) })
+      return st.filesAll ? t('Looking for likely ones: {done} of {total} files', { done: st.filesDone.toLocaleString(), total: st.filesAll.toLocaleString() }) : t('Starting')
     }
-    const left = st.skipped ? ` ${st.skipped.toLocaleString()} ${st.skipped === 1 ? 'file was' : 'files were'} left out: drive not connected, or not readable.` : ''
-    if (st.state === 'done') return `Last searched ${DAY.format(st.endedAt)}.${left}`
-    if (st.state === 'stopped') return 'Stopped. Searching again goes on where it was.'
-    if (st.state === 'failed') return 'The search failed. Try again.'
-    return 'Files that are the same byte for byte, on any drive. A first search of big drives can take hours.'
+    const left = st.skipped ? ' ' + t(st.skipped === 1 ? '{n} file was left out: drive not connected, or not readable.' : '{n} files were left out: drive not connected, or not readable.', { n: st.skipped.toLocaleString() }) : ''
+    if (st.state === 'done') return t('Last searched {date}.', { date: DAY.format(st.endedAt) }) + left
+    if (st.state === 'stopped') return t('Stopped. Searching again goes on where it was.')
+    if (st.state === 'failed') return t('The search failed. Try again.')
+    return t('Files that are the same byte for byte, on any drive. A first search of big drives can take hours.')
   })
 
   function toggle(p: string) {
@@ -109,66 +110,66 @@
     close()
     void files.run('delete', () => filesApi.dupesDelete(l.map((a) => a.path), true, l))
   }
-  const holds = (n: number, b: number) => `${n.toLocaleString()} ${n === 1 ? 'track or video' : 'tracks and videos'} · ${humanSize(b)}`
+  const holds = (n: number, b: number) => `${n.toLocaleString()} ${n === 1 ? t('track or video') : t('tracks and videos')} · ${humanSize(b)}`
   // SFW mode: one adult copy says what all of them are.
   const of = (g: DupeGroup, words: string) => shown(g.copies[0].path, words, ...g.copies.slice(1).map((c) => c.path))
   const headOf = (g: DupeGroup) => of(g, works ? tr(g.title || g.key) : nameOf(g.copies[0].path))
   const sizeOf = (g: DupeGroup) =>
-    works ? `${of(g, g.key)} · ${g.copies.length} places` : `${g.copies.length} copies · ${humanSize(g.copies[0].total)} each`
+    works ? `${of(g, g.key)} · ${t('{n} places', { n: g.copies.length })}` : t('{n} copies · {size} each', { n: g.copies.length, size: humanSize(g.copies[0].total) })
 </script>
 
 {#if ask.length}
-  <Sheet title={ask.length === 1 ? 'The other copy holds less' : 'The other copies hold less'} hint="They may be different editions, or one may not be complete." onClose={() => (ask = [])}>
+  <Sheet title={ask.length === 1 ? t('The other copy holds less') : t('The other copies hold less')} hint={t('They may be different editions, or one may not be complete.')} onClose={() => (ask = [])}>
     <ul class="ask">
       {#each ask as a (a.path)}
         <li><b title={shown(a.path, a.path, a.keep)}>{shown(a.path, a.name, a.keep)}</b>
-          <span><i>Goes to Delete</i><span>{holds(a.files, a.bytes)}</span></span>
-          <span><i>Stays</i><span>{holds(a.keepFiles, a.keepBytes)}</span></span>
+          <span><i>{t('Goes to Delete')}</i><span>{holds(a.files, a.bytes)}</span></span>
+          <span><i>{t('Stays')}</i><span>{holds(a.keepFiles, a.keepBytes)}</span></span>
           <small title={shown(a.keep, a.keep, a.path)}>{shown(a.keep, a.keep, a.path)}</small></li>
       {/each}
     </ul>
     {#snippet foot(close)}
-      <button class="btn" data-first onclick={close}>Keep {ask.length === 1 ? 'it' : 'them'}</button>
-      <button class="btn primary" onclick={() => accept(close)}>Move to Delete anyway</button>
+      <button class="btn" data-first onclick={close}>{ask.length === 1 ? t('Keep it') : t('Keep them')}</button>
+      <button class="btn primary" onclick={() => accept(close)}>{t('Move to Delete anyway')}</button>
     {/snippet}
   </Sheet>
 {/if}
 <header>
-  <h3>Duplicates</h3>
-  <div class="seg" role="group" aria-label="What to compare">
-    <button aria-pressed={!works} onclick={() => show(false)}>Same file</button>
-    <button aria-pressed={works} onclick={() => show(true)}>Same work</button>
+  <h3>{t('Duplicates')}</h3>
+  <div class="seg" role="group" aria-label={t('What to compare')}>
+    <button aria-pressed={!works} onclick={() => show(false)}>{t('Same file')}</button>
+    <button aria-pressed={works} onclick={() => show(true)}>{t('Same work')}</button>
   </div>
 </header>
 
 <div class="run">
   {#if works}
-    <p>Works found under more than one folder, by their code. The files may differ, an MP3 and a WAV edition for example.</p>
+    <p>{t('Works found under more than one folder, by their code. The files may differ, an MP3 and a WAV edition for example.')}</p>
   {:else}
     <p aria-live="polite">{progress}</p>
     {#if running}
-      <button class="btn" onclick={stop}>Stop</button>
-      <div class="bar" role="progressbar" aria-label="Search" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct * 100)}><span style="transform:scaleX({pct})"></span></div>
+      <button class="btn" onclick={stop}>{t('Stop')}</button>
+      <div class="bar" role="progressbar" aria-label={t('Search')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct * 100)}><span style="transform:scaleX({pct})"></span></div>
     {:else if st}
-      <select class="field" aria-label="Size of the files" bind:value={minSize}>{#each SIZES as s (s.v)}<option value={s.v}>{s.label}</option>{/each}</select>
-      <select class="field" aria-label="When to search" bind:value={now}><option value={false}>While nobody uses the app</option><option value={true}>Right away</option></select>
-      <button class="btn" class:primary={!total} onclick={start}>{st.state ? 'Search again' : 'Search'}</button>
+      <select class="field" aria-label={t('Size of the files')} bind:value={minSize}>{#each SIZES as s (s.v)}<option value={s.v}>{t(s.label)}</option>{/each}</select>
+      <select class="field" aria-label={t('When to search')} bind:value={now}><option value={false}>{t('While nobody uses the app')}</option><option value={true}>{t('Right away')}</option></select>
+      <button class="btn" class:primary={!total} onclick={start}>{st.state ? t('Search again') : t('Search')}</button>
     {/if}
   {/if}
 </div>
 
 <div class="list" aria-busy={groups === null}>
-  {#if error}<p class="empty bad" role="alert">{error} <button class="btn" onclick={() => load()}>Try again</button></p>
+  {#if error}<p class="empty bad" role="alert">{error} <button class="btn" onclick={() => load()}>{t('Try again')}</button></p>
   {:else if groups === null}{#each [1, 2, 3] as i (i)}<div class="ghost"></div>{/each}
   {:else if !groups.length}
-    <div class="empty"><Icon name="copies" size={28} /><b>{works ? 'No work is there twice' : running ? 'None found so far' : st?.state === 'done' ? 'No duplicates' : 'Not searched yet'}</b>
-      <span>{works ? 'Only works whose code is known are compared.' : running ? 'They appear here as they are found.' : st?.state === 'done' ? 'Every file of this size is there once.' : 'Start a search to see which files are there more than once.'}</span></div>
+    <div class="empty"><Icon name="copies" size={28} /><b>{works ? t('No work is there twice') : running ? t('None found so far') : st?.state === 'done' ? t('No duplicates') : t('Not searched yet')}</b>
+      <span>{works ? t('Only works whose code is known are compared.') : running ? t('They appear here as they are found.') : st?.state === 'done' ? t('Every file of this size is there once.') : t('Start a search to see which files are there more than once.')}</span></div>
   {:else}
     <div class="tools">
-      <span>{total.toLocaleString()} {works ? (total === 1 ? 'work' : 'works') : total === 1 ? 'group' : 'groups'} · {humanSize(wasted)} {works ? 'in further copies' : 'used by further copies'}</span>
+      <span>{total.toLocaleString()} {works ? (total === 1 ? t('work') : t('works')) : total === 1 ? t('group') : t('groups')} · {humanSize(wasted)} {works ? t('in further copies') : t('used by further copies')}</span>
       {#if !works}
-        <select class="field" aria-label="Choose for me" value="" onchange={(e) => { const v = e.currentTarget.value as Keep | 'none'; chosen = v === 'none' ? new Set() : pick(groups!, v as Keep); e.currentTarget.value = '' }}>
-          <option value="" disabled hidden>Choose for me</option><option value="oldest">All but the oldest</option><option value="newest">All but the newest</option><option value="none">None</option>
+        <select class="field" aria-label={t('Choose for me')} value="" onchange={(e) => { const v = e.currentTarget.value as Keep | 'none'; chosen = v === 'none' ? new Set() : pick(groups!, v as Keep); e.currentTarget.value = '' }}>
+          <option value="" disabled hidden>{t('Choose for me')}</option><option value="oldest">{t('All but the oldest')}</option><option value="newest">{t('All but the newest')}</option><option value="none">{t('None')}</option>
         </select>
       {/if}
     </div>
@@ -184,26 +185,26 @@
             {@const on = chosen.has(c.path)}
             {@const can = on || canChoose(g, chosen, c.path)}
             <li class:on class:off={c.offline}>
-              <label title={c.offline ? 'Its drive is not connected' : can ? of(g, c.path) : 'One copy always stays'}>
-                <input class="tick" type="checkbox" checked={on} disabled={!can} onchange={() => toggle(c.path)} aria-label="Delete {of(g, c.path)}, on {c.drive}" />
+              <label title={c.offline ? t('Its drive is not connected') : can ? of(g, c.path) : t('One copy always stays')}>
+                <input class="tick" type="checkbox" checked={on} disabled={!can} onchange={() => toggle(c.path)} aria-label={t('Delete {name}, on {drive}', { name: of(g, c.path), drive: c.drive })} />
                 <span class="d"><Icon name="drive" size={14} />{c.drive}</span>
-                <span class="p"><bdi>{of(g, works ? onDrive(c) : dirOf(onDrive(c)) ? dirOf(onDrive(c)) + '/' : 'Top of the drive')}</bdi>{#if !works && of(g, nameOf(c.path)) !== headOf(g)}<b>{of(g, nameOf(c.path))}</b>{/if}</span>
-                <span class="x">{c.offline ? 'Offline' : on ? 'To Delete' : works ? `${c.files} ${c.files === 1 ? 'file' : 'files'} · ${humanSize(c.total)}` : DAY.format(c.mtime)}</span>
+                <span class="p"><bdi>{of(g, works ? onDrive(c) : dirOf(onDrive(c)) ? dirOf(onDrive(c)) + '/' : t('Top of the drive'))}</bdi>{#if !works && of(g, nameOf(c.path)) !== headOf(g)}<b>{of(g, nameOf(c.path))}</b>{/if}</span>
+                <span class="x">{c.offline ? t('Offline') : on ? t('To Delete') : works ? `${c.files} ${c.files === 1 ? t('file') : t('files')} · ${humanSize(c.total)}` : DAY.format(c.mtime)}</span>
               </label>
             </li>
           {/each}
         </ul>
       </section>
     {/each}
-    {#if groups.length < total}<button class="btn moreg" disabled={loading} onclick={() => load(true)}>Show more</button>{/if}
+    {#if groups.length < total}<button class="btn moreg" disabled={loading} onclick={() => load(true)}>{t('Show more')}</button>{/if}
   {/if}
 </div>
 
 {#if chosen.size}
   <footer>
-    <span class="sum">{chosen.size.toLocaleString()} chosen · {humanSize(bytes)}. One copy of each stays.</span>
-    <button class="btn" onclick={() => (chosen = new Set())}>Clear</button>
-    <button class="btn primary" disabled={files.busy} onclick={remove}>Move to Delete</button>
+    <span class="sum">{t('{n} chosen · {size}. One copy of each stays.', { n: chosen.size.toLocaleString(), size: humanSize(bytes) })}</span>
+    <button class="btn" onclick={() => (chosen = new Set())}>{t('Clear')}</button>
+    <button class="btn primary" disabled={files.busy} onclick={remove}>{t('Move to Delete')}</button>
   </footer>
 {/if}
 

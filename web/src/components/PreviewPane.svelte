@@ -36,6 +36,7 @@
 </script>
 
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { untrack } from 'svelte'
   import ThumbImg from './ThumbImg.svelte'
@@ -97,12 +98,12 @@
     if (hover?.kind === 'image' && url === hover.url) failedHover = url
   }
   const typeLabel = $derived(
-    !entry ? '' : isItem ? 'Item folder' : entry.kind === 'dir' ? 'Folder'
+    !entry ? '' : isItem ? tx('Item folder') : entry.kind === 'dir' ? tx('Folder')
       : (entry.name.includes('.') ? entry.name.split('.').pop()!.toUpperCase() + ' ' : '') + 'file (' + entry.kind + ')',
   )
   const dim = $derived(entry?.width && entry?.height ? `${entry.width} × ${entry.height}` : '')
   const total = $derived(selection.reduce((s, e) => s + (e.kind === 'dir' ? 0 : e.size), 0))
-  const playLabel = $derived(isItem ? 'Open' : resume ? 'Resume from ' + fmtTime(resume) : 'Play')
+  const playLabel = $derived(isItem ? tx('Open') : resume ? tx('Resume from ') + fmtTime(resume) : tx('Play'))
 </script>
 
 <div class="pane">
@@ -117,7 +118,7 @@
           <KindIcon kind={artKind} size={64} />
         {/if}
         {#if canPlay}
-          <button class="play" aria-label={(isItem ? 'Open ' : 'Play ') + nameOf(entry)} onclick={() => onPlay(entry!)}>
+          <button class="play" aria-label={(isItem ? tx('Open ') : tx('Play ')) + nameOf(entry)} onclick={() => onPlay(entry!)}>
             <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>
           </button>
         {/if}
@@ -130,28 +131,28 @@
     </div>
     <h2 class="title" title={tipOf(entry)}>{nameOf(entry)}</h2>
     <MarkButtons {entry} {onMark} />
-    <div class="own"><Stars {entry} />{#if canQueue(entry)}<button class="btn" onclick={() => (actions.addTo = [entry])}>Add to playlist</button>{/if}</div>
+    <div class="own"><Stars {entry} />{#if canQueue(entry)}<button class="btn" onclick={() => (actions.addTo = [entry])}>{tx('Add to playlist')}</button>{/if}</div>
     {#if entry.work || entry.kind === 'dir' || entry.kind === 'video' || entry.kind === 'audio'}
-      <h3>Details</h3>
+      <h3>{tx('Details')}</h3>
       <WorkDetails work={entry.work} path={entry.path} {onTerm} onChanged={onWork} />
     {/if}
-    <h3>File</h3>
+    <h3>{tx('File')}</h3>
     <dl>
-      <dt>Type</dt><dd>{typeLabel}</dd>
-      {#if entry.kind !== 'dir'}<dt>Size</dt><dd>{fmtSize(entry.size)}</dd>{/if}
-      {#if entry.kind === 'dir' && entry.count !== undefined}<dt>Items</dt><dd>{entry.count}</dd>{/if}
-      {#if entry.mtime}<dt>Modified</dt><dd>{new Date(entry.mtime).toLocaleString()}</dd>{/if}
-      {#if entry.added}<dt>Added</dt><dd>{new Date(entry.added).toLocaleString()}</dd>{/if}
-      {#if dim}<dt>Resolution</dt><dd>{dim}</dd>{/if}
-      {#if entry.durationMs}<dt>Duration</dt><dd>{fmtDuration(entry.durationMs)}</dd>{/if}
-      {#if !sfw.hides(entry.path)}<dt>Path</dt><dd class="path">{entry.path}</dd>{/if}
+      <dt>{tx('Type')}</dt><dd>{typeLabel}</dd>
+      {#if entry.kind !== 'dir'}<dt>{tx('Size')}</dt><dd>{fmtSize(entry.size)}</dd>{/if}
+      {#if entry.kind === 'dir' && entry.count !== undefined}<dt>{tx('Items')}</dt><dd>{entry.count}</dd>{/if}
+      {#if entry.mtime}<dt>{tx('Modified')}</dt><dd>{new Date(entry.mtime).toLocaleString()}</dd>{/if}
+      {#if entry.added}<dt>{tx('Added')}</dt><dd>{new Date(entry.added).toLocaleString()}</dd>{/if}
+      {#if dim}<dt>{tx('Resolution')}</dt><dd>{dim}</dd>{/if}
+      {#if entry.durationMs}<dt>{tx('Duration')}</dt><dd>{fmtDuration(entry.durationMs)}</dd>{/if}
+      {#if !sfw.hides(entry.path)}<dt>{tx('Path')}</dt><dd class="path">{entry.path}</dd>{/if}
     </dl>
     {#if offline}<p class="warn" role="status">{offlineMessage(entry.location || entry.path.split('/')[0])}</p>{/if}
     {#if entry.broken}<p class="warn" role="alert">{entry.broken}</p>{/if}
-    <h3>Tags</h3>
+    <h3>{tx('Tags')}</h3>
     <TagEditor path={entry.path} tags={entry.tags ?? []} disabled={offline} onChanged={(t) => onTagsChanged(entry!.path, t)} />
     {#if isItem && mains.length}
-      <h3>Main files</h3>
+      <h3>{tx('Main files')}</h3>
       <ul class="mains">
         {#each mains as m (m.id)}
           <li><span class="mname">{sfw.name(m.path, m.name)}</span>{#if m.durationMs}<span class="mdur">{fmtDuration(m.durationMs)}</span>{/if}</li>
@@ -161,13 +162,13 @@
   {:else if selection.length > 1}
     <div class="multi">
       <KindIcon kind="dir" size={48} />
-      <p class="big">{selection.length} items selected</p>
-      <p class="muted">Total size: {fmtSize(total)}</p>
+      <p class="big">{tx('{n} items selected', { n: selection.length })}</p>
+      <p class="muted">{tx('Total size: {size}', { size: fmtSize(total) })}</p>
     </div>
   {:else}
     <div class="placeholder">
       <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="10" width="34" height="28" rx="4" /><path d="M7 30l9-8 8 7 6-5 11 9" /><circle cx="31" cy="19" r="3" /></svg>
-      <p>Select a file or folder to see its details here.</p>
+      <p>{tx('Select a file or folder to see its details here.')}</p>
     </div>
   {/if}
 </div>

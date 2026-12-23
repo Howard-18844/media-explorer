@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { files } from '../lib/files.svelte'
   import { nameOf, tipOf } from '../lib/sfw.svelte'
@@ -9,20 +10,20 @@
   let { entries, onClose }: { entries: Entry[]; onClose: () => void } = $props()
   const SHOWN = 5
   const one = $derived(entries.length === 1)
-  const about = (e: Entry) => (e.kind === 'dir' ? (e.count === undefined ? 'Folder' : e.count ? `${e.count} ${e.count === 1 ? 'item' : 'items'} inside` : 'Empty folder') : humanSize(e.size))
+  const about = (e: Entry) => (e.kind === 'dir' ? (e.count === undefined ? t('Folder') : e.count ? t(e.count === 1 ? '{n} item inside' : '{n} items inside', { n: e.count }) : t('Empty folder')) : humanSize(e.size))
 </script>
 
-<Sheet title={one ? 'Delete this folder?' : `Delete ${entries.length.toLocaleString()} items?`} {onClose}
-  hint="They go to the Delete folder of their own drive. You can put them back until you empty it.">
+<Sheet title={one ? t('Delete this folder?') : t('Delete {n} items?', { n: entries.length.toLocaleString() })} {onClose}
+  hint={t('They go to the Delete folder of their own drive. You can put them back until you empty it.')}>
   <ul>
     {#each entries.slice(0, SHOWN) as e (e.path)}
       <li><RowThumb entry={e} /><span class="w"><span class="t" title={tipOf(e)}>{nameOf(e)}</span><small>{about(e)}</small></span></li>
     {/each}
   </ul>
-  {#if entries.length > SHOWN}<p>and {(entries.length - SHOWN).toLocaleString()} more</p>{/if}
+  {#if entries.length > SHOWN}<p>{t('and {n} more', { n: (entries.length - SHOWN).toLocaleString() })}</p>{/if}
   {#snippet foot(close)}
-    <button class="btn" onclick={close}>Cancel</button>
-    <button class="btn primary" data-first onclick={() => { const l = entries; onClose(); void files.delete(l) }}>Delete</button>
+    <button class="btn" onclick={close}>{t('Cancel')}</button>
+    <button class="btn primary" data-first onclick={() => { const l = entries; onClose(); void files.delete(l) }}>{t('Delete')}</button>
   {/snippet}
 </Sheet>
 

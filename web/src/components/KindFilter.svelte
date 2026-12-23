@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { KIND_GROUPS, type KindGroup } from '../lib/kinds'
   import Icon from './Icon.svelte'
 
@@ -14,12 +15,12 @@
   let root: HTMLDivElement
   const kinds = $derived.by(() => {
     const left = KIND_GROUPS.filter((g) => !hidden.includes(g.v))
-    if (!left.length) return 'Nothing shown'
-    return left.length <= 2 ? left.map((g) => g.label).join(', ') : `${left.length} of ${KIND_GROUPS.length} kinds`
+    if (!left.length) return tx('Nothing shown')
+    return left.length <= 2 ? left.map((g) => tx(g.label)).join(tx(', ')) : tx('{n} of {total} kinds', { n: left.length, total: KIND_GROUPS.length })
   })
   // The button counts what is set; its spoken name lists it.
   const active = $derived([...(hidden.length ? [kinds] : []), ...toggles.filter((t) => t.on).map((t) => t.label)])
-  const label = $derived(active.length ? `Filter · ${active.length}` : 'Filter')
+  const label = $derived(active.length ? tx('Filter · {n}', { n: active.length }) : tx('Filter'))
   const toggle = (g: KindGroup) => onChange(hidden.includes(g) ? hidden.filter((x) => x !== g) : [...hidden, g])
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' && open) {
@@ -34,16 +35,16 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="kf" bind:this={root} onkeydown={key} onfocusout={(e) => { if (e.relatedTarget && !root.contains(e.relatedTarget as Node)) open = false }}>
-  <button class="kbtn" class:on={active.length > 0} aria-expanded={open} aria-haspopup="true" aria-label={active.length ? `Filter: ${active.join(', ')}` : 'Filter'} onclick={() => (open = !open)}>
+  <button class="kbtn" class:on={active.length > 0} aria-expanded={open} aria-haspopup="true" aria-label={active.length ? tx('Filter: {list}', { list: active.join(tx(', ')) }) : tx('Filter')} onclick={() => (open = !open)}>
     {label}<span class="chev" class:open><Icon name="chevron" size={11} /></span>
   </button>
   {#if open}
-    <button class="veil" aria-label="Close" tabindex="-1" onclick={() => (open = false)}></button>
-    <div class="panel" role="group" aria-label="What the list shows">
+    <button class="veil" aria-label={tx('Close')} tabindex="-1" onclick={() => (open = false)}></button>
+    <div class="panel" role="group" aria-label={tx('What the list shows')}>
       {#each KIND_GROUPS as g (g.v)}
         <label><input type="checkbox" checked={!hidden.includes(g.v)} onchange={() => toggle(g.v)} /><span class="box"><Icon name="check" size={12} /></span><span class="l">{g.label}</span><span class="n">{counts[g.v] || ''}</span></label>
       {/each}
-      <button class="all" disabled={!hidden.length} onclick={() => onChange([])}>Show all kinds</button>
+      <button class="all" disabled={!hidden.length} onclick={() => onChange([])}>{tx('Show all kinds')}</button>
       <hr />
       {#each toggles as t (t.label)}
         <label title={t.title}><input type="checkbox" checked={t.on} onchange={t.onToggle} /><span class="box"><Icon name="check" size={12} /></span><span class="l">{t.label}</span></label>

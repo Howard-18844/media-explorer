@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { dirOf, filesApi, nameOf, type Recent } from '../lib/files'
   import { files } from '../lib/files.svelte'
   import { shown } from '../lib/shown'
@@ -7,31 +8,31 @@
   let list = $state.raw<Recent[] | null>(null)
   let error = $state('')
   async function load() {
-    try { list = (await filesApi.changes()).changes; error = '' } catch (e) { error = (e as Error).message || 'The server could not be reached.' }
+    try { list = (await filesApi.changes()).changes; error = '' } catch (e) { error = (e as Error).message || t('The server could not be reached.') }
   }
   $effect(() => { void files.changes; void load() })
   const ICONS: Record<Recent['kind'], IconName> = { rename: 'edit', move: 'moveUp', delete: 'trash', restore: 'undo' }
   const AT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  const more = (c: Recent) => (c.count > 1 ? ` and ${c.count - 1} more` : '')
-  const title = (c: Recent) => ({ rename: 'Renamed', move: 'Moved', delete: 'Deleted', restore: 'Put back' })[c.kind] + ` “${shown(c.from, nameOf(c.from), c.to)}”` + more(c)
-  const detail = (c: Recent) => (c.kind === 'rename' ? `Now “${shown(c.to, nameOf(c.to), c.from)}”` : c.kind === 'delete' ? `From ${shown(c.from, dirOf(c.from), c.to)}` : `To ${shown(c.to, dirOf(c.to), c.from)}`)
+  const more = (c: Recent) => (c.count > 1 ? ' ' + t('and {n} more', { n: c.count - 1 }) : '')
+  const title = (c: Recent) => ({ rename: t('Renamed'), move: t('Moved'), delete: t('Deleted'), restore: t('Put back') })[c.kind] + ` “${shown(c.from, nameOf(c.from), c.to)}”` + more(c)
+  const detail = (c: Recent) => (c.kind === 'rename' ? t('Now “{name}”', { name: shown(c.to, nameOf(c.to), c.from) }) : c.kind === 'delete' ? t('From {name}', { name: shown(c.from, dirOf(c.from), c.to) }) : t('To {name}', { name: shown(c.to, dirOf(c.to), c.from) }))
 </script>
 
 <header>
-  <h3>Recent changes</h3>
-  <p>Take back what was renamed, moved or deleted here, up to half a year later.</p>
+  <h3>{t('Recent changes')}</h3>
+  <p>{t('Take back what was renamed, moved or deleted here, up to half a year later.')}</p>
 </header>
 <div class="list" aria-busy={list === null}>
-  {#if error}<p class="empty bad" role="alert">{error} <button class="btn" onclick={load}>Try again</button></p>
+  {#if error}<p class="empty bad" role="alert">{error} <button class="btn" onclick={load}>{t('Try again')}</button></p>
   {:else if list === null}{#each [1, 2, 3, 4] as i (i)}<div class="ghost"></div>{/each}
-  {:else if !list.length}<div class="empty"><Icon name="undo" size={28} /><b>Nothing to take back</b><span>What you rename, move or delete is listed here.</span></div>
+  {:else if !list.length}<div class="empty"><Icon name="undo" size={28} /><b>{t('Nothing to take back')}</b><span>{t('What you rename, move or delete is listed here.')}</span></div>
   {:else}
     <ul>
       {#each list as c (c.batch)}
         <li>
           <span class="ic"><Icon name={ICONS[c.kind]} size={16} /></span>
           <span class="w"><span class="t" title={shown(c.from, c.from, c.to)}>{title(c)}</span><small title={shown(c.to, c.to, c.from)}>{detail(c)} · {AT.format(c.at)}</small></span>
-          <button class="btn" disabled={files.busy} aria-label="Undo: {title(c)}" onclick={() => files.undo(c.batch)}>Undo</button>
+          <button class="btn" disabled={files.busy} aria-label={t('Undo: {name}', { name: title(c) })} onclick={() => files.undo(c.batch)}>{t('Undo')}</button>
         </li>
       {/each}
     </ul>

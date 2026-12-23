@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   // The window a text or PDF file is read in: the whole height, on a phone the whole screen.
   import { onMount, type Snippet } from 'svelte'
   import { setOverlay } from '../lib/overlay'
@@ -25,7 +26,7 @@
 <dialog bind:this={dlg} aria-label={title} onkeydown={onKey} onclose={() => { opener?.focus?.({ preventScroll: true }); onClose() }}>
   <header>
     <h2 title={tip}>{title}</h2>
-    <button class="iconbtn" aria-label="Close" onclick={() => dlg.close()}><Icon name="close" /></button>
+    <button class="iconbtn" aria-label={t('Close')} onclick={() => dlg.close()}><Icon name="close" /></button>
   </header>
   {#if tools}<div class="tools">{@render tools()}</div>{/if}
   {@render children()}

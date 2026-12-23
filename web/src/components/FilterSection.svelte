@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import type { TermCount, TermKind } from '../lib/api'
   import { fold } from '../lib/fold'
   import { AGES, KINDS, LENGTHS, PICKS, PROGRESS, cycleTerm, langLabel, termState, toggled, type AllTerms, type Filters, type Range, type Section } from '../lib/search'
@@ -50,12 +51,12 @@
 {#snippet range(k: 'stars' | 'rating', title: string, steps: number[])}
   <div class="row">
     <span class="lab">{title}</span>
-    <select class="field" aria-label="{title}, from" value={filters[k].from} onchange={(e) => setEnd(k, 'from', Number(e.currentTarget.value))}>
-      <option value={0}>Any</option>{#each steps as s (s)}<option value={s}>{s}</option>{/each}
+    <select class="field" aria-label={tx('{title}, from', { title })} value={filters[k].from} onchange={(e) => setEnd(k, 'from', Number(e.currentTarget.value))}>
+      <option value={0}>{tx('Any')}</option>{#each steps as s (s)}<option value={s}>{s}</option>{/each}
     </select>
-    <span class="to">to</span>
-    <select class="field" aria-label="{title}, up to" value={filters[k].to} onchange={(e) => setEnd(k, 'to', Number(e.currentTarget.value))}>
-      <option value={0}>Any</option>{#each steps as s (s)}<option value={s}>{s}</option>{/each}
+    <span class="to">{tx('to')}</span>
+    <select class="field" aria-label={tx('{title}, up to', { title })} value={filters[k].to} onchange={(e) => setEnd(k, 'to', Number(e.currentTarget.value))}>
+      <option value={0}>{tx('Any')}</option>{#each steps as s (s)}<option value={s}>{s}</option>{/each}
     </select>
   </div>
 {/snippet}
@@ -64,51 +65,51 @@
   {#if section === 'saved'}
     <SavedSearches {q} {filters} {on} {onSearch} />
   {:else if section === 'rating'}
-    {@render range('stars', 'My stars', nums(1, 5, 1))}
+    {@render range('stars', tx('My stars'), nums(1, 5, 1))}
     {@render range('rating', 'DLsite', nums(1, 5, 0.5))}
   {:else if section === 'age'}
-    <div class="opts">{#each AGES as a (a.v)}{@render choice(filters.ages.includes(a.v), a.label, () => onChange({ ...filters, ages: toggled(filters.ages, a.v) }), terms ? (terms.ages.find((t) => t.name === a.v)?.count ?? 0) : undefined)}{/each}</div>
-    <p class="hint">As DLsite rates a work. JAV counts as adults only.</p>
+    <div class="opts">{#each AGES as a (a.v)}{@render choice(filters.ages.includes(a.v), tx(a.label), () => onChange({ ...filters, ages: toggled(filters.ages, a.v) }), terms ? (terms.ages.find((t) => t.name === a.v)?.count ?? 0) : undefined)}{/each}</div>
+    <p class="hint">{tx('As DLsite rates a work. JAV counts as adults only.')}</p>
   {:else if section === 'lang'}
     <div class="opts">
       {#each terms?.langs ?? [] as l (l.name)}{@render choice(filters.langs.includes(l.name), langLabel(l.name), () => onChange({ ...filters, langs: toggled(filters.langs, l.name) }), l.count)}{/each}
     </div>
-    {#if terms && !terms.langs.length}<p class="hint">No language is known yet. It comes with the details from DLsite, while nobody uses the app.</p>{/if}
+    {#if terms && !terms.langs.length}<p class="hint">{tx('No language is known yet. It comes with the details from DLsite, while nobody uses the app.')}</p>{/if}
   {:else if section === 'progress'}
-    <div class="opts">{#each PROGRESS as p (p.v)}{@render choice(filters.progress.includes(p.v), p.label, () => onChange({ ...filters, progress: toggled(filters.progress, p.v) }))}{/each}</div>
+    <div class="opts">{#each PROGRESS as p (p.v)}{@render choice(filters.progress.includes(p.v), tx(p.label), () => onChange({ ...filters, progress: toggled(filters.progress, p.v) }))}{/each}</div>
   {:else if section === 'length'}
-    <div class="opts">{#each LENGTHS as l (l.label)}{@render choice(sameLength(l.r), l.label, () => onChange({ ...filters, minutes: sameLength(l.r) ? { from: 0, to: 0 } : l.r }))}{/each}</div>
+    <div class="opts">{#each LENGTHS as l (l.label)}{@render choice(sameLength(l.r), tx(l.label), () => onChange({ ...filters, minutes: sameLength(l.r) ? { from: 0, to: 0 } : l.r }))}{/each}</div>
     <div class="row">
-      <span class="lab">Minutes</span>
-      <input class="field num" type="number" inputmode="numeric" min="0" placeholder="Any" aria-label="Minutes, from" value={filters.minutes.from || ''} onchange={(e) => setEnd('minutes', 'from', Number(e.currentTarget.value))} />
-      <span class="to">to</span>
-      <input class="field num" type="number" inputmode="numeric" min="0" placeholder="Any" aria-label="Minutes, up to" value={filters.minutes.to || ''} onchange={(e) => setEnd('minutes', 'to', Number(e.currentTarget.value))} />
+      <span class="lab">{tx('Minutes')}</span>
+      <input class="field num" type="number" inputmode="numeric" min="0" placeholder={tx('Any')} aria-label={tx('Minutes, from')} value={filters.minutes.from || ''} onchange={(e) => setEnd('minutes', 'from', Number(e.currentTarget.value))} />
+      <span class="to">{tx('to')}</span>
+      <input class="field num" type="number" inputmode="numeric" min="0" placeholder={tx('Any')} aria-label={tx('Minutes, up to')} value={filters.minutes.to || ''} onchange={(e) => setEnd('minutes', 'to', Number(e.currentTarget.value))} />
     </div>
-    <p class="hint">Of a folder, everything in it counts together.</p>
+    <p class="hint">{tx('Of a folder, everything in it counts together.')}</p>
   {:else if section === 'kind'}
-    <div class="opts">{#each KINDS as k (k.v)}{@render choice(filters.kinds.includes(k.v), k.label, () => onChange({ ...filters, kinds: toggled(filters.kinds, k.v) }))}{/each}</div>
-    <p class="hint">Remembered for the next search. None chosen means everything.</p>
+    <div class="opts">{#each KINDS as k (k.v)}{@render choice(filters.kinds.includes(k.v), tx(k.label), () => onChange({ ...filters, kinds: toggled(filters.kinds, k.v) }))}{/each}</div>
+    <p class="hint">{tx('Remembered for the next search. None chosen means everything.')}</p>
   {:else}
     {#if section === 'more'}
       <div class="opts plain">
-        {@render choice(filters.favorite, 'Favourites', () => onChange({ ...filters, favorite: !filters.favorite }))}
-        {@render choice(filters.subs, 'Has subtitles', () => onChange({ ...filters, subs: !filters.subs }))}
-        {#if here}{@render choice(filters.here, 'This folder only', () => onChange({ ...filters, here: !filters.here }))}{/if}
+        {@render choice(filters.favorite, tx('Favourites'), () => onChange({ ...filters, favorite: !filters.favorite }))}
+        {@render choice(filters.subs, tx('Has subtitles'), () => onChange({ ...filters, subs: !filters.subs }))}
+        {#if here}{@render choice(filters.here, tx('This folder only'), () => onChange({ ...filters, here: !filters.here }))}{/if}
       </div>
     {/if}
     {#if pick}
       <div class="tools">
         {#if section === 'more'}
-          <select class="field" aria-label="Look through" value={pick.kind} onchange={(e) => { other = e.currentTarget.value as TermKind; find = '' }}>
-            {#each others as p (p.kind)}<option value={p.kind}>{p.label}</option>{/each}
+          <select class="field" aria-label={tx('Look through')} value={pick.kind} onchange={(e) => { other = e.currentTarget.value as TermKind; find = '' }}>
+            {#each others as p (p.kind)}<option value={p.kind}>{tx(p.label)}</option>{/each}
           </select>
         {/if}
-        <input class="field find" type="search" placeholder="Find in {pick.label.toLowerCase()}" aria-label="Find in {pick.label.toLowerCase()}" autocomplete="off" spellcheck="false" bind:value={find} />
+        <input class="field find" type="search" placeholder={tx('Find in {name}', { name: tx(pick.label).toLowerCase() })} aria-label={tx('Find in {name}', { name: tx(pick.label).toLowerCase() })} autocomplete="off" spellcheck="false" bind:value={find} />
         {#if anyKind}
           {@const k = anyKind}
-          <div class="seg" role="group" aria-label="With several chosen">
-            <button aria-pressed={!isAny} onclick={() => onChange({ ...filters, any: filters.any.filter((x) => x !== k) })}>All of them</button>
-            <button aria-pressed={isAny} onclick={() => { if (!isAny) onChange({ ...filters, any: [...filters.any, k] }) }}>Any</button>
+          <div class="seg" role="group" aria-label={tx('With several chosen')}>
+            <button aria-pressed={!isAny} onclick={() => onChange({ ...filters, any: filters.any.filter((x) => x !== k) })}>{tx('All of them')}</button>
+            <button aria-pressed={isAny} onclick={() => { if (!isAny) onChange({ ...filters, any: [...filters.any, k] }) }}>{tx('Any')}</button>
           </div>
         {/if}
       </div>
@@ -116,14 +117,14 @@
         {#each options.slice(0, SHOWN) as t (t.name)}
           {@const s = termState(filters, pick.kind, t.name)}
           <button class="opt" class:in={s === 'in'} class:out={s === 'out'} aria-pressed={s !== ''} title={t.alt} onclick={() => onChange(cycleTerm(filters, pick.kind, t.name))}>
-            {s === 'out' ? 'Not ' : ''}{t.name}<i>{t.count.toLocaleString()}</i>
+            {s === 'out' ? tx('Not ') : ''}{t.name}<i>{t.count.toLocaleString()}</i>
           </button>
         {:else}
-          {#if terms}<p class="hint">{find ? 'Nothing by that name.' : 'None yet. They appear as details are found.'}</p>{/if}
+          {#if terms}<p class="hint">{find ? tx('Nothing by that name.') : tx('None yet. They appear as details are found.')}</p>{/if}
         {/each}
-        {#if options.length > SHOWN}<p class="hint wide">{(options.length - SHOWN).toLocaleString()} more. Type to find them.</p>{/if}
+        {#if options.length > SHOWN}<p class="hint wide">{tx('{n} more. Type to find them.', { n: (options.length - SHOWN).toLocaleString() })}</p>{/if}
         {#if section === 'tag' && options.length}
-          <p class="hint wide">Tap a tag again to leave it out of the results. {#if filters.tags.length + filters.notTags.length}<BlockTags tags={[...filters.tags, ...filters.notTags]} />{/if}</p>
+          <p class="hint wide">{tx('Tap a tag again to leave it out of the results.')} {#if filters.tags.length + filters.notTags.length}<BlockTags tags={[...filters.tags, ...filters.notTags]} />{/if}</p>
         {/if}
       </div>
     {/if}

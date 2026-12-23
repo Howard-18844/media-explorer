@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { tr } from '../lib/translate.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { blockedTags } from '../lib/blocked.svelte'
@@ -60,8 +61,8 @@
     const v = tracks.filter((t) => t.kind === 'video').length
     const a = tracks.length - v
     const parts = []
-    if (v) parts.push(`${v} ${v === 1 ? 'video' : 'videos'}`)
-    if (a) parts.push(`${a} ${a === 1 ? 'track' : 'tracks'}`)
+    if (v) parts.push(tx(v === 1 ? '{n} video' : '{n} videos', { n: v }))
+    if (a) parts.push(tx(a === 1 ? '{n} track' : '{n} tracks', { n: a }))
     return parts.join(' · ')
   })
   // With watched tracks hidden, Play starts at the first one that is left.
@@ -122,7 +123,7 @@
       {/if}
       <div class="info">
         <h1>{name.title}{#if (work || name.code) && !secret}{' '}<span class="hcode"><CodeChip code={work?.code ?? name.code} /></span>{/if}</h1>
-        {#if work && !own}<p class="of">In {sfw.name(data.entry.path, tr(work.title))}</p>{/if}
+        {#if work && !own}<p class="of">{tx('In {name}', { name: sfw.name(data.entry.path, tr(work.title)) })}</p>{/if}
         {#if work}<WorkFacts {work} {secret} playMs={total} {onTerm} />{/if}
         {#if !work || data.entry.tags?.length}
           <p class="meta">
@@ -134,18 +135,18 @@
         <div class="actions">
           {#if resume}
             <button class="btn primary" onclick={() => onPlay(resume.track, resume.at)}>
-              <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>Resume from {fmtTime(resume.at)}
+              <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>{tx('Resume from {time}', { time: fmtTime(resume.at) })}
             </button>
-            <button class="btn" onclick={() => onPlay(resume.track, 0)}>Start over</button>
+            <button class="btn" onclick={() => onPlay(resume.track, 0)}>{tx('Start over')}</button>
           {:else if tracks.length}
             <button class="btn primary" onclick={() => onPlay(first!, 0)}>
-              <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>Play
+              <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>{tx('Play')}
             </button>
           {/if}
           <MarkButtons entry={data.entry} {onMark} compact />
-          {#if tracks.length || data.folders?.length}<button class="iconbtn" aria-label="Add to playlist" title="Add to playlist" onclick={() => (actions.addTo = [data.entry])}><Icon name="plus" /></button>{/if}
-          <button class="iconbtn" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={!!menu} bind:this={moreBtn} onclick={openMenu}><Icon name="dots" /></button>
-          <span class="yours"><span aria-hidden="true">Your rating</span><Stars entry={data.entry} /></span>
+          {#if tracks.length || data.folders?.length}<button class="iconbtn" aria-label={tx('Add to playlist')} title={tx('Add to playlist')} onclick={() => (actions.addTo = [data.entry])}><Icon name="plus" /></button>{/if}
+          <button class="iconbtn" aria-label={tx('More')} title={tx('More')} aria-haspopup="menu" aria-expanded={!!menu} bind:this={moreBtn} onclick={openMenu}><Icon name="dots" /></button>
+          <span class="yours"><span aria-hidden="true">{tx('Your rating')}</span><Stars entry={data.entry} /></span>
         </div>
         <div class="wd">
           <WorkDetails {work} path={data.entry.path} {own} page shown={name.title} editions={data.editions} {onTerm} onChanged={onWork} onOpen={onOpenWork} />
@@ -156,19 +157,19 @@
     <div class="bar">
       <ViewSwitch mode="tracks" onPick={onBrowse} />
       {#if work && kinds}<span class="kinds">{kinds}</span>{/if}
-      <button class="toggle" aria-pressed={hideWatched} onclick={onHideWatched}>Hide watched</button>
+      <button class="toggle" aria-pressed={hideWatched} onclick={onHideWatched}>{tx('Hide watched')}</button>
       {#if blocked}<BlockedNote count={blocked} />{/if}
     </div>
 
     {#if folders.length}
-      <ul class="folders" aria-label="Folders">
+      <ul class="folders" aria-label={tx('Folders')}>
         {#each folders as f (f.path)}
           {@const art = folderArt(f)}
           <li>
             <button class="folder" data-go={f.offline ? undefined : itemLoc(f.path)} class:off={tileBadges(f, false).offline} onclick={() => onOpenFolder(f)}>
               <span class="fart" data-cover={f.path}>{#if art}<ThumbImg url={art + '&v=256'} kind="dir" iconSize={24} />{:else}<KindIcon kind="dir" size={24} />{/if}</span>
               <span class="fname" title={tipOf(f)}>{nameOf(f)}</span>
-              {#if f.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" /></span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
+              {#if f.watched}<span class="seen" role="img" aria-label={tx('Watched')}><Icon name="check" /></span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
             </button>
           </li>
         {/each}
@@ -177,9 +178,9 @@
 
     {#if tracks.length}
       <TrackList path={data.entry.path} {list} poster={data.poster} {highlight} {hideWatched} onPlay={(t) => onPlay(t)} {onMark} />
-      {#if hidden}<p class="none">{hidden} watched {hidden === 1 ? 'track is' : 'tracks are'} hidden.</p>{/if}
+      {#if hidden}<p class="none">{tx(hidden === 1 ? '{n} watched track is hidden.' : '{n} watched tracks are hidden.', { n: hidden })}</p>{/if}
     {:else if !data.folders?.length}
-      <p class="none">No audio or video files in this folder. “All files” shows what else is here.</p>
+      <p class="none">{tx('No audio or video files in this folder. “All files” shows what else is here.')}</p>
     {/if}
     <DocList list={blockedTags.seen(data.docs ?? [])} />
     {#if work}<SimilarWorks path={data.entry.path} code={work.code} onOpen={onOpenWork} />{/if}
@@ -187,7 +188,7 @@
 </div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) moreBtn?.focus() }}
-    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, downloadOf([data.entry]), ...files.items([data.entry], false)]} />
+    items={[{ label: tx('Cover and PV…'), action: () => covers() }, { label: tx('Move the cover…'), hidden: !data.poster, action: () => covers('position') }, downloadOf([data.entry]), ...files.items([data.entry], false)]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { setOverlay } from '../lib/overlay'
   import Icon from './Icon.svelte'
@@ -17,9 +18,9 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dlg} aria-label="Sample video" onclose={() => { opener?.focus?.(); onClose() }} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
-  <div class="head"><p title={name}>{name}</p><button class="iconbtn" aria-label="Close" onclick={() => dlg.close()}><Icon name="close" /></button></div>
-  {#if failed}<p class="note" role="alert">DLsite did not send the video. Try again later.</p>
+<dialog bind:this={dlg} aria-label={t('Sample video')} onclose={() => { opener?.focus?.(); onClose() }} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
+  <div class="head"><p title={name}>{name}</p><button class="iconbtn" aria-label={t('Close')} onclick={() => dlg.close()}><Icon name="close" /></button></div>
+  {#if failed}<p class="note" role="alert">{t('DLsite did not send the video. Try again later.')}</p>
   {:else}
     <!-- svelte-ignore a11y_media_has_caption -->
     <video {src} controls autoplay playsinline onerror={() => (failed = true)}></video>

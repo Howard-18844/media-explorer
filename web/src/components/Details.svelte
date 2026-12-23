@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
@@ -62,7 +63,7 @@
   export function getScroll(): number { return grid?.getScroll() ?? 0 }
   export function setScroll(y: number) { grid?.setScroll(y) }
 
-  const KINDS = { dir: 'Folder', video: 'Video', audio: 'Audio', image: 'Picture', subtitle: 'Subtitles', other: 'File' }
+  const KINDS = { dir: t('Folder'), video: t('Video'), audio: t('Audio'), image: t('Picture'), subtitle: t('Subtitles'), other: t('File') }
   function type(e: Entry): string {
     if (e.kind === 'dir') return KINDS.dir
     const at = e.name.lastIndexOf('.')
@@ -83,19 +84,19 @@
 {#snippet name(e: Entry)}
   <span class="words">
     <span class="t main" title={tipOf(e)}>{nameOf(e)}</span>
-    {#if e.favorite}<span class="fav" role="img" aria-label="Favourite"><Icon name="heart" size={13} fill /></span>{/if}
-    {#if e.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}
+    {#if e.favorite}<span class="fav" role="img" aria-label={t('Favourite')}><Icon name="heart" size={13} fill /></span>{/if}
+    {#if e.watched}<span class="seen" role="img" aria-label={t('Watched')}><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}
   </span>
 {/snippet}
 
 <div class="fill" bind:this={box}>
-  <Grid bind:this={grid} {items} bind:sel {picking} {tail} rowsMode rowH={slim ? 60 : 48} headerH={slim ? 0 : 32} label="Files" {onOpen} {onContext} header={slim ? undefined : head}>
+  <Grid bind:this={grid} {items} bind:sel {picking} {tail} rowsMode rowH={slim ? 60 : 48} headerH={slim ? 0 : 32} label={t('Files')} {onOpen} {onContext} header={slim ? undefined : head}>
     {#snippet cell({ entry: e })}
       {#if slim}
         <div class="row slim" class:offline={e.offline}>
           <RowThumb entry={e} />
-          <span class="two">{@render name(e)}<span class="t sub">{words(e)}{e.offline ? ' · offline' : ''}</span></span>
-          <button class="more" aria-label="More for {nameOf(e)}" tabindex="-1" onpointerdown={(ev) => ev.stopPropagation()}
+          <span class="two">{@render name(e)}<span class="t sub">{words(e)}{e.offline ? t(' · offline') : ''}</span></span>
+          <button class="more" aria-label={t('More for {name}', { name: nameOf(e) })} tabindex="-1" onpointerdown={(ev) => ev.stopPropagation()}
             ondblclick={(ev) => ev.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
         </div>
       {:else}
@@ -109,7 +110,7 @@
               {@const at = c.id === 'mtime' ? e.mtime : e.added}
               <span class="t dim" title={at ? FULL.format(at) : ''}>{at ? DAY.format(at) : ''}{#if at}<small>{TIME.format(at)}</small>{/if}</span>
             {:else if c.id === 'resolution'}<span class="t dim">{e.width && e.height ? `${e.width}×${e.height}` : ''}</span>
-            {:else}<span class="t dim">{sfw.beside(e.path, e.location)}{e.offline ? ' · offline' : ''}</span>{/if}
+            {:else}<span class="t dim">{sfw.beside(e.path, e.location)}{e.offline ? t(' · offline') : ''}</span>{/if}
           {/each}
         </div>
       {/if}
@@ -122,11 +123,11 @@
     {#each cols as c (c.id)}
       {#if c.by}
         {@const by = c.by}
-        <button class="h" class:right={c.right} class:on={sortBy === by} onclick={() => onSort(by)} aria-label="Sort by {c.label}">
-          {c.label}{#if sortBy === by}<span class="arrow" class:up={order === 'asc'}><Icon name="chevron" size={10} /></span>{/if}
+        <button class="h" class:right={c.right} class:on={sortBy === by} onclick={() => onSort(by)} aria-label={t('Sort by {name}', { name: t(c.label) })}>
+          {t(c.label)}{#if sortBy === by}<span class="arrow" class:up={order === 'asc'}><Icon name="chevron" size={10} /></span>{/if}
         </button>
       {:else}
-        <span class="h">{c.label}</span>
+        <span class="h">{t(c.label)}</span>
       {/if}
     {/each}
   </div>

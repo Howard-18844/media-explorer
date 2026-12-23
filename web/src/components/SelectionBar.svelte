@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { actions, canQueue } from '../lib/actions.svelte'
   import { files } from '../lib/files.svelte'
@@ -21,17 +22,17 @@
   const away = $derived(entries.length > 0 && entries.every((e) => e.offline))
 </script>
 
-<div class="sb" role="toolbar" aria-label="Selected files">
-  <button class="x" aria-label="Clear the selection" title="Clear the selection" onclick={onClose}><Icon name="close" size={15} /></button>
-  <span class="n" aria-live="polite">{none ? 'Tap what you want' : `${entries.length.toLocaleString()} selected`}{#if size}<small>{humanSize(size)}</small>{/if}</span>
+<div class="sb" role="toolbar" aria-label={t('Selected files')}>
+  <button class="x" aria-label={t('Clear the selection')} title={t('Clear the selection')} onclick={onClose}><Icon name="close" size={15} /></button>
+  <span class="n" aria-live="polite">{none ? t('Tap what you want') : t('{n} selected', { n: entries.length.toLocaleString() })}{#if size}<small>{humanSize(size)}</small>{/if}</span>
   <span class="gap"></span>
-  {#if !all && (picking || entries.length > 1)}<button class="a" onclick={onAll}><Icon name="rows" size={17} /><span>All</span></button>{/if}
-  {#if !picking}<button class="a touch" onclick={onPick}><Icon name="check" size={17} /><span>Several</span></button>{/if}
-  {#if queue.length}<button class="a playlist" onclick={() => (actions.addTo = queue)}><Icon name="plus" size={17} /><span>Playlist</span></button>{/if}
+  {#if !all && (picking || entries.length > 1)}<button class="a" onclick={onAll}><Icon name="rows" size={17} /><span>{t('All')}</span></button>{/if}
+  {#if !picking}<button class="a touch" onclick={onPick}><Icon name="check" size={17} /><span>{t('Several')}</span></button>{/if}
+  {#if queue.length}<button class="a playlist" onclick={() => (actions.addTo = queue)}><Icon name="plus" size={17} /><span>{t('Playlist')}</span></button>{/if}
   {#if files.allowed}
-    <button class="a" disabled={none || away} title={away ? 'The drive is not connected' : 'Rename (F2)'} onclick={() => files.start('rename', entries)}><Icon name="edit" size={17} /><span>Rename</span></button>
-    <button class="a" disabled={none || away} title={away ? 'The drive is not connected' : 'Move up one level'} onclick={() => files.start('up', entries)}><Icon name="moveUp" size={17} /><span>Move up</span></button>
-    <button class="a" disabled={none || away} title={away ? 'The drive is not connected' : 'Move to the Delete folder (Del)'} onclick={() => files.start('delete', entries)}><Icon name="trash" size={17} /><span>Delete</span></button>
+    <button class="a" disabled={none || away} title={away ? t('The drive is not connected') : t('Rename (F2)')} onclick={() => files.start('rename', entries)}><Icon name="edit" size={17} /><span>{t('Rename')}</span></button>
+    <button class="a" disabled={none || away} title={away ? t('The drive is not connected') : t('Move up one level')} onclick={() => files.start('up', entries)}><Icon name="moveUp" size={17} /><span>{t('Move up')}</span></button>
+    <button class="a" disabled={none || away} title={away ? t('The drive is not connected') : t('Move to the Delete folder (Del)')} onclick={() => files.start('delete', entries)}><Icon name="trash" size={17} /><span>{t('Delete')}</span></button>
   {/if}
 </div>
 

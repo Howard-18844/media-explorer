@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import { api, type Entry } from '../lib/api'
   import { canLoop, coverApi, refusal, sized, upload, type CoverChange, type CoverState } from '../lib/covers'
@@ -29,10 +30,10 @@
   // The web view of the Android app has no file chooser.
   const canUpload = $derived(now.canSave && !native)
   const sources = $derived<{ v: From; label: string }[]>([
-    { v: 'here', label: 'This folder' },
+    { v: 'here', label: t('This folder') },
     ...(now.dlsite ? [{ v: 'dlsite' as const, label: 'DLsite' }] : []),
-    { v: 'drives', label: 'All drives' },
-    ...(canUpload ? [{ v: 'upload' as const, label: 'Upload' }] : []),
+    { v: 'drives', label: t('All drives') },
+    ...(canUpload ? [{ v: 'upload' as const, label: t('Upload') }] : []),
   ])
   let from = $state<From>('here')
   let pick = $state<Pick | null>(null)
@@ -49,12 +50,12 @@
 
   const inside = (p: string) => p.slice(path.length + 1)
   const about = $derived(
-    now.missing ? 'The chosen file is not there now, so the normal cover shows'
-    : now.source === 'chosen' ? 'Chosen for this folder'
-    : now.source === 'above' ? 'Chosen for a folder above'
-    : now.source === 'dlsite' ? 'From DLsite, kept in the app'
-    : now.source === 'folder' ? 'The normal cover'
-    : 'No cover yet')
+    now.missing ? t('The chosen file is not there now, so the normal cover shows')
+    : now.source === 'chosen' ? t('Chosen for this folder')
+    : now.source === 'above' ? t('Chosen for a folder above')
+    : now.source === 'dlsite' ? t('From DLsite, kept in the app')
+    : now.source === 'folder' ? t('The normal cover')
+    : t('No cover yet'))
   const chosen = $derived(now.source === 'chosen' || !!now.missing)
 
   function go(to: From) {
@@ -92,7 +93,7 @@
       const l = (await load(stop.signal)).filter(usable)
       if (mine === seq) list = l
     } catch (e) {
-      if (mine === seq) { err = (e as Error).message === 'offline' ? 'That drive is offline.' : (e as Error).message; list ??= [] }
+      if (mine === seq) { err = (e as Error).message === 'offline' ? t('That drive is offline.') : (e as Error).message; list ??= [] }
     }
     if (mine === seq) loading = false
   }
@@ -137,7 +138,7 @@
   async function apply(change: CoverChange, done: (s: CoverState) => void) {
     busy = true
     err = ''
-    try { done(await coverApi.set(path, change)) } catch (e) { err = (e as Error).message === 'offline' ? 'That drive is offline.' : (e as Error).message }
+    try { done(await coverApi.set(path, change)) } catch (e) { err = (e as Error).message === 'offline' ? t('That drive is offline.') : (e as Error).message }
     busy = false
   }
   async function use() {
@@ -172,7 +173,7 @@
     <button class="opt" aria-pressed={pick?.key === key} disabled={!!no || busy} title={no ? `${name}: ${no}` : name} onclick={() => (pick = pick?.key === key ? null : { key, change })} ondblclick={() => { pick = { key, change }; void use() }}>
       <span class="pic" use:near={() => (seen = { ...seen, [key]: true })}>
         {#if url && seen[key]}<ThumbImg {url} {kind} iconSize={32} />{:else}<KindIcon {kind} size={32} />{/if}
-        {#if kind === 'video'}<span class="clip"><Icon name="play" size={11} fill />{no ? 'Can’t loop' : 'Loops'}</span>{/if}
+        {#if kind === 'video'}<span class="clip"><Icon name="play" size={11} fill />{no ? t('Can’t loop') : t('Loops')}</span>{/if}
         {#if pick?.key === key}<span class="tick"><Icon name="check" size={14} /></span>{/if}
       </span>
       {#if name}<span class="n">{name}</span>{/if}
@@ -188,10 +189,10 @@
       <p>{about}{now.clip ? '. It loops while its audio plays' : ''}.</p>
       {#if now.file && chosen && !sfw.hides(now.file)}<p class="file" title={now.file}>{now.file.startsWith(path + '/') ? inside(now.file) : now.file}</p>{/if}
     </div>
-    {#if chosen}<button class="btn" disabled={busy} onclick={() => apply({ source: '' }, onChanged)}>Use the normal cover</button>{/if}
+    {#if chosen}<button class="btn" disabled={busy} onclick={() => apply({ source: '' }, onChanged)}>{t('Use the normal cover')}</button>{/if}
   </div>
 
-  <div class="seg" role="group" aria-label="Choose from">
+  <div class="seg" role="group" aria-label={t('Choose from')}>
     {#each sources as s (s.v)}<button aria-pressed={from === s.v} disabled={busy} onclick={() => { if (from !== s.v) go(s.v) }}>{s.label}</button>{/each}
   </div>
   {#if err}<p class="err" role="alert">{err}</p>{/if}
@@ -200,31 +201,31 @@
     {#if now.files.length}
       <ul class="grid">
         {#each now.files as f (f.entry.path)}
-          {@render option(f.entry.path, { source: 'file', file: f.entry.path }, f.entry.thumb ? sized(f.entry.thumb, 256) : '', sfw.name(f.entry.path, f.entry.name), f.entry.kind, '', f.entry.kind === 'video' && !f.loops ? 'browsers can’t loop this format' : '')}
+          {@render option(f.entry.path, { source: 'file', file: f.entry.path }, f.entry.thumb ? sized(f.entry.thumb, 256) : '', sfw.name(f.entry.path, f.entry.name), f.entry.kind, '', f.entry.kind === 'video' && !f.loops ? t('browsers can’t loop this format') : '')}
         {/each}
       </ul>
     {:else}
-      <p class="none">No pictures or videos in this folder. Look on all drives{canUpload ? ', or upload one' : ''}.</p>
+      <p class="none">{canUpload ? t('No pictures or videos in this folder. Look on all drives, or upload one.') : t('No pictures or videos in this folder. Look on all drives.')}</p>
     {/if}
   {:else if from === 'dlsite'}
     {#if asking}
-      <p class="none" role="status">Asking DLsite. This can take a few seconds.</p>
+      <p class="none" role="status">{t('Asking DLsite. This can take a few seconds.')}</p>
     {:else if now.pictures?.length}
       <ul class="grid">
         {#each now.pictures as p, i (p.picture)}
-          {@render option(p.picture, { source: 'dlsite', picture: p.picture }, p.url, i ? `Picture ${i + 1}` : 'Cover', 'image', '')}
+          {@render option(p.picture, { source: 'dlsite', picture: p.picture }, p.url, i ? t('Picture {n}', { n: i + 1 }) : t('Cover'), 'image', '')}
         {/each}
       </ul>
     {:else if now.pictures}
-      <p class="none">DLsite has no pictures of this work any more.</p>
+      <p class="none">{t('DLsite has no pictures of this work any more.')}</p>
     {:else}
-      <p class="none"><button class="btn" onclick={ask}>Try again</button></p>
+      <p class="none"><button class="btn" onclick={ask}>{t('Try again')}</button></p>
     {/if}
   {:else if from === 'drives'}
-    <input class="field find" type="search" placeholder="Search pictures and videos by name" aria-label="Search pictures and videos by name" bind:value={words} oninput={() => search()} spellcheck="false" autocomplete="off" />
+    <input class="field find" type="search" placeholder={t('Search pictures and videos by name')} aria-label={t('Search pictures and videos by name')} bind:value={words} oninput={() => search()} spellcheck="false" autocomplete="off" />
     {#if !words.trim()}
-      <nav class="crumbs" aria-label="Folder">
-        <button onclick={() => browse('')} disabled={!at}>All drives</button>
+      <nav class="crumbs" aria-label={t('Folder')}>
+        <button onclick={() => browse('')} disabled={!at}>{t('All drives')}</button>
         {#each crumbs as c (c.path)}<Icon name="chevron" size={12} /><button onclick={() => browse(c.path)} disabled={c.path === at}>{sfw.name(c.path, c.name)}</button>{/each}
       </nav>
     {/if}
@@ -232,18 +233,18 @@
       {#if dirs.length}
         <ul class="dirs">
           {#each dirs as d (d.path)}
-            <li><button disabled={d.offline} onclick={() => browse(d.path)}><KindIcon kind="dir" size={20} /><span>{sfw.name(d.path, d.name)}</span>{#if d.offline}<small>Offline</small>{/if}<Icon name="chevron" size={12} /></button></li>
+            <li><button disabled={d.offline} onclick={() => browse(d.path)}><KindIcon kind="dir" size={20} /><span>{sfw.name(d.path, d.name)}</span>{#if d.offline}<small>{t('Offline')}</small>{/if}<Icon name="chevron" size={12} /></button></li>
           {/each}
         </ul>
       {/if}
       {#if files.length}
         <ul class="grid">
           {#each files as f (f.path)}
-            {@render option(f.path, { source: 'file', file: f.path }, f.thumb ? sized(f.thumb, 256) : '', sfw.name(f.path, f.name), f.kind, words.trim() ? sfw.beside(f.path, f.path.slice(0, -f.name.length - 1)) : '', f.offline ? 'its drive is offline' : f.kind === 'video' && !canLoop(f.name) ? 'browsers can’t loop this format' : '')}
+            {@render option(f.path, { source: 'file', file: f.path }, f.thumb ? sized(f.thumb, 256) : '', sfw.name(f.path, f.name), f.kind, words.trim() ? sfw.beside(f.path, f.path.slice(0, -f.name.length - 1)) : '', f.offline ? t('its drive is offline') : f.kind === 'video' && !canLoop(f.name) ? t('browsers can’t loop this format') : '')}
           {/each}
         </ul>
       {:else if list && !dirs.length && !loading && !err}
-        <p class="none">{words.trim() ? 'Nothing matches.' : 'No pictures or videos here.'}</p>
+        <p class="none">{words.trim() ? t('Nothing matches.') : t('No pictures or videos here.')}</p>
       {/if}
     </div>
   {:else}
@@ -255,12 +256,12 @@
           {#if local.clip}<video src={local.url} muted loop autoplay playsinline></video>{:else}<img src={local.url} alt="" />{/if}
         </div>
         <p class="n">{local.name}</p>
-        <button class="btn" disabled={busy} onclick={() => input?.click()}>Choose another</button>
+        <button class="btn" disabled={busy} onclick={() => input?.click()}>{t('Choose another')}</button>
       {:else}
         <Icon name="upload" size={28} />
-        <p>Drop a picture or video here</p>
-        <button class="btn" onclick={() => input?.click()}>Choose a file</button>
-        <p class="hint">JPG, PNG, WebP or GIF up to 32 MB, MP4 or WebM up to 512 MB. It is saved in the folder, and never replaces a file.</p>
+        <p>{t('Drop a picture or video here')}</p>
+        <button class="btn" onclick={() => input?.click()}>{t('Choose a file')}</button>
+        <p class="hint">{t('JPG, PNG, WebP or GIF up to 32 MB, MP4 or WebM up to 512 MB. It is saved in the folder, and never replaces a file.')}</p>
       {/if}
     </div>
     <input class="hid" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" tabindex="-1" aria-hidden="true" bind:this={input}
@@ -269,16 +270,16 @@
 </div>
 
 <div class="foot">
-  {#if busy && pick?.file}<div class="bar" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(part * 100)}><span style:transform="scaleX({part})"></span></div>{/if}
+  {#if busy && pick?.file}<div class="bar" role="progressbar" aria-label={t('Upload')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(part * 100)}><span style:transform="scaleX({part})"></span></div>{/if}
   <div class="opts">
     {#if now.folders && (pick || chosen)}
-      <label><input type="checkbox" checked={below} disabled={busy} onchange={(e) => toggleBelow(e.currentTarget.checked)} />{now.folders === 1 ? 'Also for the folder inside' : `Also for the ${now.folders} folders inside`}</label>
+      <label><input type="checkbox" checked={below} disabled={busy} onchange={(e) => toggleBelow(e.currentTarget.checked)} />{now.folders === 1 ? t('Also for the folder inside') : t('Also for the {n} folders inside', { n: now.folders })}</label>
     {/if}
     {#if from === 'dlsite' && now.canSave && now.pictures?.length}
-      <label><input type="checkbox" bind:checked={save} disabled={busy} />Save as folder.jpg in the folder</label>
+      <label><input type="checkbox" bind:checked={save} disabled={busy} />{t('Save as folder.jpg in the folder')}</label>
     {/if}
   </div>
-  <button class="btn primary" disabled={!pick || busy} onclick={use}>{busy ? (pick?.file ? `Uploading ${Math.round(part * 100)}%` : 'Saving…') : 'Use as cover'}</button>
+  <button class="btn primary" disabled={!pick || busy} onclick={use}>{busy ? (pick?.file ? t('Uploading {n}%', { n: Math.round(part * 100) }) : t('Saving…')) : t('Use as cover')}</button>
 </div>
 
 <style>

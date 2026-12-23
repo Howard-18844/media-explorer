@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { tick, untrack } from 'svelte'
   import type { Entry } from '../lib/api'
   import { player } from '../lib/player.svelte'
@@ -40,7 +41,7 @@
 
   const playing = (e: Entry) => player.current?.path === e.path
   const hidden = (n: TreeNode): boolean => hideWatched && (n.entry.kind === 'dir' ? n.children.every(hidden) : !!n.entry.watched && !playing(n.entry))
-  const count = (n: TreeNode) => `${n.files} ${n.files === 1 ? 'track' : 'tracks'}`
+  const count = (n: TreeNode) => t(n.files === 1 ? '{n} track' : '{n} tracks', { n: n.files })
 
   // What can be done to a file or folder here: the same as in a list of files.
   let menu = $state<{ x: number; y: number; entry: Entry; from: HTMLElement } | null>(null)
@@ -59,7 +60,7 @@
 </script>
 
 {#snippet ends(e: Entry)}
-  <span class="ends"><MarkButtons entry={e} {onMark} compact />{#if files.allowed}<button class="more" aria-label="More for {nameOf(e)}" title="More" aria-haspopup="menu" onclick={(ev) => more(ev, e)}><Icon name="dots" size={16} /></button>{/if}</span>
+  <span class="ends"><MarkButtons entry={e} {onMark} compact />{#if files.allowed}<button class="more" aria-label={t('More for {name}', { name: nameOf(e) })} title={t('More')} aria-haspopup="menu" onclick={(ev) => more(ev, e)}><Icon name="dots" size={16} /></button>{/if}</span>
 {/snippet}
 
 {#snippet level(all: TreeNode[], label: string)}
@@ -92,7 +93,7 @@
           <div class="line" oncontextmenu={(ev) => more(ev, e)} class:hl={highlight === e.path} class:now data-hl={highlight === e.path ? '' : undefined}>
             <button class="row" disabled={!!e.offline} aria-current={now ? 'true' : undefined} onclick={() => onPlay(e)}>
               <span class="lead">
-                {#if now && !player.paused}<span class="eq" role="img" aria-label="Playing"><i></i><i></i><i></i></span>
+                {#if now && !player.paused}<span class="eq" role="img" aria-label={t('Playing')}><i></i><i></i><i></i></span>
                 {:else if now}<Icon name="play" size={14} fill />
                 {:else}{i + 1}{/if}
               </span>
@@ -100,7 +101,7 @@
               <span class="words">
                 <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side">
-                  {#if resumeAt(p) > 0}<span class="prog" title="Stopped at {fmtTime(p!.positionMs)}"><span style="width:{fraction(p) * 100}%"></span></span>{/if}
+                  {#if resumeAt(p) > 0}<span class="prog" title={t('Stopped at {time}', { time: fmtTime(p!.positionMs) })}><span style="width:{fraction(p) * 100}%"></span></span>{/if}
                   <span class="time">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>
                 </span>
               </span>
@@ -113,7 +114,7 @@
   </ol>
 {/snippet}
 
-<div class="tracks" bind:this={root}>{@render level(nodes, 'Tracks')}</div>
+<div class="tracks" bind:this={root}>{@render level(nodes, t('Tracks'))}</div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={files.items([menu.entry], false)} onClose={() => { const f = menu?.from; menu = null; (f?.matches('button') ? f : f?.querySelector<HTMLElement>('.row'))?.focus({ preventScroll: true }) }} />
 {/if}

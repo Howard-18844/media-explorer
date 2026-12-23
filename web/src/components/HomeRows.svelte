@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import type { Entry, Library } from '../lib/api'
   import { keptLists } from '../lib/kept'
@@ -35,10 +36,10 @@
     <HomeRow row={r} {onOpen} onAll={r.kind === 'trending' ? () => onGo(TRENDING) : undefined} />
   {/each}
   {#if !rows.length}
-    <p class="none">No suggestions yet. They appear once at least four works are found, in the folders chosen under Folders.</p>
+    <p class="none">{t('No suggestions yet. They appear once at least four works are found, in the folders chosen under Folders.')}</p>
   {/if}
 {:else if failed}
-  <p class="none">Suggestions did not load. <button class="btn" onclick={load}>Try again</button></p>
+  <p class="none">{t('Suggestions did not load.')} <button class="btn" onclick={load}>{t('Try again')}</button></p>
 {:else}
   <div class="wait" aria-hidden="true"></div>
 {/if}

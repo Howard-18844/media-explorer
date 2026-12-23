@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   // Previous and next among the files of the same sort.
   import Icon from './Icon.svelte'
 
@@ -7,9 +8,9 @@
 
 {#if place.count > 1}
   <span>
-    <button class="iconbtn" aria-label="Previous file" title="Previous file" disabled={place.index === 0} onclick={() => onStep(-1)}><Icon name="left" /></button>
+    <button class="iconbtn" aria-label={t('Previous file')} title={t('Previous file')} disabled={place.index === 0} onclick={() => onStep(-1)}><Icon name="left" /></button>
     <span class="num">{place.index + 1} / {place.count}</span>
-    <button class="iconbtn" aria-label="Next file" title="Next file" disabled={place.index === place.count - 1} onclick={() => onStep(1)}><Icon name="chevron" /></button>
+    <button class="iconbtn" aria-label={t('Next file')} title={t('Next file')} disabled={place.index === place.count - 1} onclick={() => onStep(1)}><Icon name="chevron" /></button>
   </span>
 {/if}
 

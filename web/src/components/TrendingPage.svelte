@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { keptLists } from '../lib/kept'
   import { homeApi, type Period, type Place } from '../lib/home'
@@ -9,7 +10,7 @@
   // DLsite's ranking: what is owned can be opened, the rest is a link to DLsite.
   let { onOpen }: { onOpen: (e: Entry) => void } = $props()
 
-  const PERIODS: { v: Period; label: string }[] = [{ v: 'day', label: 'Day' }, { v: 'week', label: 'Week' }, { v: 'month', label: 'Month' }, { v: 'year', label: 'Year' }]
+  const PERIODS: { v: Period; label: string }[] = [{ v: 'day', label: msg('Day') }, { v: 'week', label: msg('Week') }, { v: 'month', label: msg('Month') }, { v: 'year', label: msg('Year') }]
   let period = $state<Period>('week')
   let only = $state(false)
   let list = $state.raw<Place[] | null>(null)
@@ -34,10 +35,10 @@
 </script>
 
 <div class="rank" data-scroll>
-  <h1>DLsite ranking</h1>
+  <h1>{t('DLsite ranking')}</h1>
   <div class="bar">
-    <Segmented options={PERIODS} value={period} label="Period" onPick={(v) => (period = v)} />
-    <button class="toggle" aria-pressed={only} onclick={() => (only = !only)}>Owned only</button>
+    <Segmented options={PERIODS} value={period} label={t('Period')} onPick={(v) => (period = v)} />
+    <button class="toggle" aria-pressed={only} onclick={() => (only = !only)}>{t('Owned only')}</button>
   </div>
   {#if shown?.length}
     <ul>
@@ -51,18 +52,18 @@
             <a class="away" href={page(p.code)} target="_blank" rel="noreferrer noopener">
               <span class="t">{sfw.on ? p.code : p.title || p.code}</span>
               {#if p.circle && !sfw.on}<span class="c">{p.circle}</span>{/if}
-              <span class="c">{p.owned ? 'Owned' : 'Open on DLsite'}</span>
+              <span class="c">{p.owned ? t('Owned') : t('Open on DLsite')}</span>
             </a>
           {/if}
         </li>
       {/each}
     </ul>
   {:else if list}
-    <p>{list.length ? 'You own none of these. Turn off Owned only to see the list.' : 'No list yet. The server reads it from DLsite once a day, when looking up details is on.'}</p>
+    <p>{list.length ? t('You own none of these. Turn off Owned only to see the list.') : t('No list yet. The server reads it from DLsite once a day, when looking up details is on.')}</p>
   {:else if failed}
-    <p>The ranking did not load. <button class="btn" onclick={() => again++}>Try again</button></p>
+    <p>{t('The ranking did not load.')} <button class="btn" onclick={() => again++}>{t('Try again')}</button></p>
   {:else}
-    <p>Loading…</p>
+    <p>{t('Loading…')}</p>
   {/if}
 </div>
 

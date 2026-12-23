@@ -1,3 +1,4 @@
+import { t as tx } from './i18n.svelte'
 import type { SubTrack } from './subtitles'
 import type { Pv } from './covers'
 export type Entry = {
@@ -168,7 +169,7 @@ export async function call<T>(method: string, url: string, body?: unknown, signa
   }
   if (!res.ok) {
     if (res.status === 401) unauthorizedSubs.forEach((f) => f())
-    throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status, data?.field, data?.msg, data?.volume)
+    throw new ApiError(data?.error ?? res.statusText ?? tx('request failed'), res.status, data?.field, data?.msg, data?.volume)
   }
   return data as T
 }
@@ -177,7 +178,7 @@ export async function call<T>(method: string, url: string, body?: unknown, signa
 export async function send<T>(url: string, form: FormData): Promise<T> {
   const res = await fetch(url, { method: 'POST', headers: { 'X-CSRF-Token': csrf }, credentials: 'same-origin', body: form })
   const data: any = await res.json().catch(() => null)
-  if (!res.ok) throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status)
+  if (!res.ok) throw new ApiError(data?.error ?? res.statusText ?? tx('request failed'), res.status)
   return data as T
 }
 
@@ -271,7 +272,7 @@ export const api = {
   async subtitleText(url: string, signal?: AbortSignal): Promise<string> {
     const r = await fetch(url, { credentials: 'same-origin', signal })
     if (!r.ok) {
-      let msg = 'Could not load the subtitles.'
+      let msg = tx('Could not load the subtitles.')
       try { msg = ((await r.json()) as { error?: string }).error || msg } catch { /* not JSON */ }
       throw new Error(msg)
     }
