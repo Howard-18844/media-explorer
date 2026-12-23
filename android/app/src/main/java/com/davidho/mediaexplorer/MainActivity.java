@@ -523,6 +523,19 @@ public class MainActivity extends Activity {
             return out.toString();
         }
 
+        /** The kept paths (a JSON list) to show as hidden. */
+        @JavascriptInterface public void hideKept(String json) {
+            runOnUiThread(() -> {
+                try {
+                    JSONArray list = new JSONArray(json);
+                    java.util.Set<String> paths = new java.util.HashSet<>();
+                    for (int i = 0; i < list.length(); i++) paths.add(list.getString(i));
+                    Offline.hide(MainActivity.this, paths);
+                    if (OfflineAudio.live != null) OfflineAudio.live.tell();
+                } catch (JSONException ignored) { }
+            });
+        }
+
         @JavascriptInterface public void openOffline() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, OfflineActivity.class)));
         }

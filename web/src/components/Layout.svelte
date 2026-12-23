@@ -35,6 +35,7 @@
   import type { Mark } from './MarkButtons.svelte'
   import { player } from '../lib/player.svelte'
   import { native } from '../lib/native'
+  import { tellHidden } from '../lib/offline'
   import { watchActivity } from '../lib/active'
   import { playable, workQueue } from '../lib/playlist'
   import { firstTrack } from '../lib/covers'
@@ -579,6 +580,7 @@
   }
   $effect(() => { document.documentElement.classList.toggle('private', player.privacy) })
   $effect(() => { void sfw.hides(player.current?.path); untrack(() => player.retell()) })
+  $effect(() => { void sfw.on; tellHidden(player.privacy) })
   onMount(() => void blockedTags.load())
   // Another list of blocked tags: what is remembered was marked by the old one.
   $effect(() => {

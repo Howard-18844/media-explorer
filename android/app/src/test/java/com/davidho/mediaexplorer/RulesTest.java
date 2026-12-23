@@ -91,6 +91,13 @@ public class RulesTest {
         assertFalse(Rules.placeGone(409, "{\"error\":\"offline\"}"));
     }
 
+    @Test public void coversAreReadAtCardSize() {
+        assertEquals(1, Rules.sample(300, 300, 216));
+        assertEquals(2, Rules.sample(512, 700, 216));
+        assertEquals(4, Rules.sample(1000, 1200, 216));
+        assertEquals(1, Rules.sample(-1, -1, 216));
+    }
+
     @Test public void downloadRules() {
         assertEquals(1, Rules.blocked(false, false, false, false));
         assertEquals(2, Rules.blocked(true, false, false, true));

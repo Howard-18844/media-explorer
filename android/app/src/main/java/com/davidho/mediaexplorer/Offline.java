@@ -123,6 +123,22 @@ final class Offline {
         dir.delete();
     }
 
+    static boolean hidden(Context c, String path) {
+        JSONObject w = read(dir(c, path));
+        return w != null && w.optBoolean("hidden");
+    }
+
+    /** The page's SFW and privacy switches: the works at these paths keep their title and cover to themselves. */
+    static synchronized void hide(Context c, java.util.Set<String> paths) {
+        for (JSONObject w : all(c)) {
+            boolean on = paths.contains(w.optString("path"));
+            if (on == w.optBoolean("hidden")) continue;
+            try {
+                write(dir(c, w.optString("path")), w.put("hidden", on));
+            } catch (IOException | JSONException ignored) { }
+        }
+    }
+
     // ---- places ----
 
     static long place(Context c, String path) {

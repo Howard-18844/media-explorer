@@ -97,7 +97,12 @@ final class OfflineAudio {
     }
 
     String title() {
-        return items.get(player.getCurrentMediaItemIndex()).optString("title");
+        JSONObject o = items.get(player.getCurrentMediaItemIndex());
+        return hidden(o) ? Overlay.words(app).getString(R.string.hidden_title) : o.optString("title");
+    }
+
+    private boolean hidden(JSONObject item) {
+        return Offline.hidden(app, item.optString("kept"));
     }
 
     boolean playing() {
@@ -120,11 +125,12 @@ final class OfflineAudio {
         }
     }
 
-    private void tell() {
+    void tell() {
         if (live != this) return;
         PlaybackService.Now n = new PlaybackService.Now();
         n.title = title();
-        n.artist = items.get(player.getCurrentMediaItemIndex()).optString("work");
+        JSONObject o = items.get(player.getCurrentMediaItemIndex());
+        n.artist = hidden(o) ? "" : o.optString("work");
         n.playing = player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
         n.positionMs = player.getCurrentPosition();
         n.durationMs = player.getDuration() == C.TIME_UNSET ? 0 : player.getDuration();

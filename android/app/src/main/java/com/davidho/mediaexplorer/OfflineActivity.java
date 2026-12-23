@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -15,14 +17,19 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.CookieManager;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -32,6 +39,11 @@ public class OfflineActivity extends Activity {
     private Context ui;
     private LinearLayout list, bar;
     private TextView barTitle, barPlay;
+    // What changes while a work downloads, by its path; the rest of a card stays as drawn.
+    private final Map<String, TextView> amounts = new HashMap<>();
+    private final Map<String, ProgressBar> bars = new HashMap<>();
+    private final Map<String, Bitmap> covers = new HashMap<>(); // decoded once, at card size
+    private final ExecutorService pictures = Executors.newSingleThreadExecutor();
     private final Runnable again = new Runnable() {
         @Override public void run() {
             fill();
@@ -75,6 +87,11 @@ public class OfflineActivity extends Activity {
         bar.addView(h);
         page.addView(bar);
         setContentView(page);
+    }
+
+    @Override protected void onDestroy() {
+        pictures.shutdownNow();
+        super.onDestroy();
     }
 
     private static void audio(String action) {
@@ -133,12 +150,31 @@ public class OfflineActivity extends Activity {
 
     private String shown = "";
 
+    /** All there is playable, also when asking for a newer version failed. */
+    private static boolean done(JSONObject w, long here) {
+        String state = w.optString("state");
+        return Offline.DONE.equals(state) || (w.optLong("size") > 0 && !Offline.QUEUED.equals(state) && here >= w.optLong("size"));
+    }
+
+    private String title(JSONObject w) {
+        return w.optBoolean("hidden") ? ui.getString(R.string.hidden_title) : w.optString("title");
+    }
+
     private void fill() {
         List<JSONObject> works = Offline.all(this);
         StringBuilder now = new StringBuilder("" + DownloadService.wifiOnly(this));
-        for (JSONObject w : works) now.append('|').append(w.optString("path")).append(w.optString("state")).append(w.optString("error")).append(Offline.here(this, w));
-        if (now.toString().equals(shown)) return; // nothing to draw anew
+        for (JSONObject w : works) {
+            File cover = new File(Offline.dir(this, w.optString("path")), "cover");
+            now.append('|').append(w.optString("path")).append(w.optString("state")).append(w.optString("error")).append(title(w))
+                .append(w.optLong("size")).append(done(w, Offline.here(this, w))).append(cover.lastModified());
+        }
+        if (now.toString().equals(shown)) { // only the progress moves
+            for (JSONObject w : works) progress(w);
+            return;
+        }
         shown = now.toString();
+        amounts.clear();
+        bars.clear();
         list.removeAllViews();
         TextView head = text(ui.getString(R.string.on_phone), 22, R.color.text);
         head.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -159,33 +195,72 @@ public class OfflineActivity extends Activity {
         for (JSONObject w : works) card(w);
     }
 
+    private void progress(JSONObject w) {
+        TextView amount = amounts.get(w.optString("path"));
+        if (amount == null) return;
+        String state = w.optString("state");
+        long here = Offline.here(this, w), size = w.optLong("size");
+        boolean done = done(w, here);
+        String words = done ? Formatter.formatShortFileSize(this, here)
+            : ui.getString(Offline.QUEUED.equals(state) ? R.string.dl_queued : Offline.FAILED.equals(state) ? R.string.dl_failed : R.string.dl_paused)
+                + " · " + Formatter.formatShortFileSize(this, here) + " / " + (size > 0 ? Formatter.formatShortFileSize(this, size) : "…");
+        if (!words.contentEquals(amount.getText())) amount.setText(words);
+        ProgressBar bar = bars.get(w.optString("path"));
+        if (bar != null) bar.setProgress(size > 0 ? (int) (here * 1000 / size) : 0);
+    }
+
+    private void cover(ImageView into, File picture) {
+        if (!picture.exists()) return;
+        String key = picture.getPath() + picture.lastModified();
+        into.setTag(key);
+        Bitmap had = covers.get(key);
+        if (had != null) {
+            into.setImageBitmap(had);
+            return;
+        }
+        int want = dp(72);
+        pictures.execute(() -> {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(picture.getPath(), o);
+            o.inSampleSize = Rules.sample(o.outWidth, o.outHeight, want);
+            o.inJustDecodeBounds = false;
+            Bitmap got = BitmapFactory.decodeFile(picture.getPath(), o);
+            if (got == null) return;
+            Api.MAIN.post(() -> {
+                covers.put(key, got);
+                if (key.equals(into.getTag())) into.setImageBitmap(got);
+            });
+        });
+    }
+
     private void card(JSONObject w) {
         String path = w.optString("path"), state = w.optString("state");
-        // All there is playable, also when asking for a newer version failed.
-        boolean done = Offline.DONE.equals(state) || (w.optLong("size") > 0 && !Offline.QUEUED.equals(state) && Offline.here(this, w) >= w.optLong("size"));
+        boolean done = done(w, Offline.here(this, w));
         LinearLayout card = new LinearLayout(ui);
         card.setPadding(0, dp(16), 0, 0);
         ImageView cover = new ImageView(ui);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         cover.setBackgroundColor(getColor(R.color.raised));
-        File picture = new File(Offline.dir(this, path), "cover");
-        if (picture.exists()) {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inSampleSize = 2;
-            cover.setImageBitmap(BitmapFactory.decodeFile(picture.getPath(), o));
-        }
+        if (!w.optBoolean("hidden")) cover(cover, new File(Offline.dir(this, path), "cover"));
         card.addView(cover, new LinearLayout.LayoutParams(dp(72), dp(72)));
         LinearLayout side = new LinearLayout(ui);
         side.setOrientation(LinearLayout.VERTICAL);
         side.setPadding(dp(12), 0, 0, 0);
-        TextView title = text(w.optString("title"), 15, R.color.text);
+        TextView title = text(title(w), 15, R.color.text);
         title.setMaxLines(2);
         side.addView(title);
-        long here = Offline.here(this, w), size = w.optLong("size");
-        String words = done ? Formatter.formatShortFileSize(this, here)
-            : ui.getString(Offline.QUEUED.equals(state) ? R.string.dl_queued : Offline.FAILED.equals(state) ? R.string.dl_failed : R.string.dl_paused)
-                + " · " + Formatter.formatShortFileSize(this, here) + " / " + (size > 0 ? Formatter.formatShortFileSize(this, size) : "…");
-        side.addView(text(words, 13, R.color.muted));
+        TextView amount = text("", 13, R.color.muted);
+        side.addView(amount);
+        amounts.put(path, amount);
+        if (!done) {
+            ProgressBar bar = new ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(1000);
+            bar.setProgressTintList(ColorStateList.valueOf(getColor(R.color.accent)));
+            side.addView(bar, new LinearLayout.LayoutParams(-1, dp(6)));
+            bars.put(path, bar);
+        }
+        progress(w);
         if (!w.optString("error").isEmpty()) side.addView(text(w.optString("error"), 13, R.color.muted));
         LinearLayout buttons = new LinearLayout(ui);
         if (done) chip(buttons, ui.getString(R.string.play), true, () -> choose(w));
@@ -198,7 +273,7 @@ public class OfflineActivity extends Activity {
             fill();
         });
         chip(buttons, ui.getString(R.string.delete), false, () -> new AlertDialog.Builder(this)
-            .setMessage(ui.getString(R.string.delete_ask, w.optString("title")))
+            .setMessage(ui.getString(R.string.delete_ask, title(w)))
             .setPositiveButton(ui.getString(R.string.delete), (d, i) -> {
                 if (OfflineAudio.live != null) OfflineAudio.stop();
                 DownloadService.delete(this, path);
@@ -218,8 +293,9 @@ public class OfflineActivity extends Activity {
             return;
         }
         String[] names = new String[files.length()];
-        for (int i = 0; i < names.length; i++) names[i] = files.optJSONObject(i).optString("name");
-        new AlertDialog.Builder(this).setTitle(w.optString("title")).setItems(names, (d, i) -> play(w, i)).show();
+        boolean hidden = w.optBoolean("hidden"); // file names tell as much as the title
+        for (int i = 0; i < names.length; i++) names[i] = hidden ? String.valueOf(i + 1) : files.optJSONObject(i).optString("name");
+        new AlertDialog.Builder(this).setTitle(title(w)).setItems(names, (d, i) -> play(w, i)).show();
     }
 
     /** Files of the same kind play on from the chosen one. */
@@ -242,7 +318,9 @@ public class OfflineActivity extends Activity {
                     File t = new File(dir, s.getString("local"));
                     if (t.exists()) tracks.put(new JSONObject(s.toString()).put("url", t.getPath()));
                 }
-                items.add(new JSONObject().put("path", f.optString("path")).put("title", f.optString("name")).put("work", w.optString("title"))
+                boolean hidden = w.optBoolean("hidden");
+                items.add(new JSONObject().put("path", f.optString("path")).put("kept", w.optString("path"))
+                    .put("title", hidden && video ? title(w) : f.optString("name")).put("work", hidden && video ? "" : w.optString("title"))
                     .put("durationMs", f.optLong("durationMs")).put("positionMs", Offline.place(this, f.optString("path")))
                     .put("file", file.getPath()).put("url", Uri.fromFile(file).toString()).put("key", file.getName()).put("tracks", tracks));
             }

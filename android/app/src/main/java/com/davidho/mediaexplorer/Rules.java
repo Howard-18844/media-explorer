@@ -4,6 +4,13 @@ package com.davidho.mediaexplorer;
 final class Rules {
     private Rules() {}
 
+    /** How much to shrink a picture while reading it, so both sides stay at least "want" pixels. */
+    static int sample(int width, int height, int want) {
+        int n = 1;
+        while (want > 0 && Math.min(width, height) / (n * 2) >= want) n *= 2;
+        return n;
+    }
+
     /** Why nothing may be downloaded: 0 it may, 1 no network, 2 Wi-Fi is wanted. Unmetered counts as Wi-Fi. */
     static int blocked(boolean network, boolean wifi, boolean unmetered, boolean wifiOnly) {
         if (!network) return 1;

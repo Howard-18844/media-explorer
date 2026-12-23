@@ -21,6 +21,7 @@ type Bridge = {
   keepOffline?(path: string): void // keeps a work or a file on the phone (from app 1.3.0)
   offlineState?(): string // JSON list of {path, state, done, total}
   openOffline?(): void // the app's own "On this phone" screen
+  hideKept?(json: string): void // the kept paths whose title and cover the app must not show
   picksFiles?(): boolean // file fields work (from app 1.3.0)
   openMx(json: string): void
   openVideo?(json: string): boolean // the app's own player (from app 1.1.0)
