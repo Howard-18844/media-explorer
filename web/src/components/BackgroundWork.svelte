@@ -20,6 +20,7 @@
   async function save(patch: Partial<Schedule>) {
     if (!s) return
     const { chosen, days, from, to, letSleep } = { ...s, ...patch }
+    s = { ...s, ...patch } // the next click starts from this one
     error = ''
     try {
       s = await scheduleApi.put({ chosen, days, from, to, letSleep })

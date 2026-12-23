@@ -36,6 +36,9 @@ type Service struct {
 	// Resting reports a folder on a resting drive, whose picture is not read
 	// now; nil: none does.
 	Resting             func(root, rel string) bool
+	// Reading marks our own read of a folder's picture, so it does not count
+	// as use of the drive; call what it returns when done. nil: no mark.
+	Reading             func(root, rel string) (done func())
 	Idle                *idle.Gate // lookups wait until nobody uses the app; nil: they never wait
 	// Readers read what a folder's picture says, in turn; Pages finds pages
 	// showing it (nil: none). Both are asked only when the name found nothing.

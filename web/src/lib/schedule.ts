@@ -3,7 +3,7 @@ import { call } from './api'
 // When background work runs (internal/idle, internal/api/schedule.go).
 
 export type Schedule = { chosen: boolean; days: boolean[]; from: number; to: number; letSleep: boolean }
-export type ScheduleState = Schedule & { zone: string; now: 'closed' | 'busy' | 'working' | 'done'; until?: string; left: number }
+export type ScheduleState = Schedule & { zone: string; now: 'closed' | 'busy' | 'working' | 'done'; until?: string; left: number; held: number }
 
 export const scheduleApi = {
   get: () => call<ScheduleState>('GET', '/api/schedule'),
@@ -29,5 +29,6 @@ export function statusLine(s: ScheduleState): string {
   if (s.now === 'closed') return s.until ? `Waiting until ${s.until}` : 'Waiting for a day to be chosen'
   if (s.now === 'busy') return 'Paused while you use the app'
   if (s.now === 'working') return `Working: ${s.left} left`
+  if (s.held) return `Waiting for a drive to wake: ${s.held}`
   return 'Nothing waiting'
 }

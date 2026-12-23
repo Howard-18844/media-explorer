@@ -1,6 +1,7 @@
 package index
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,5 +27,27 @@ func TestScanLeavesRestingDriveAlone(t *testing.T) {
 	e.scan(t)
 	if e.count(t, `SELECT count(*) FROM files WHERE rel='usb/a.mp3'`) != 0 {
 		t.Fatal("awake again: the file is gone")
+	}
+}
+
+// The mark of our own reading is not held while a scan waits between folders.
+func TestScanReadMarkEndsBeforePause(t *testing.T) {
+	e := setup(t)
+	e.write(t, "a/b/c.mp3", "c")
+	held, pauses := 0, 0
+	e.sc.reading = func(config.Root, string) func() {
+		held++
+		return func() { held-- }
+	}
+	e.sc.pause = func(context.Context) error {
+		pauses++
+		if held != 0 {
+			t.Errorf("%d reads still marked while waiting", held)
+		}
+		return nil
+	}
+	e.scan(t)
+	if pauses == 0 || held != 0 {
+		t.Fatalf("pauses %d, held %d", pauses, held)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -252,8 +253,12 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	if s.resting != nil && s.resting(root, rel) {
 		return nil
 	}
+	// Our own reading of this folder is over before its subfolders are gone
+	// into: pause may wait there for days, and use of the drive must count.
+	read := func() {}
 	if s.reading != nil {
-		defer s.reading(root, rel)()
+		read = sync.OnceFunc(s.reading(root, rel))
+		defer read()
 	}
 	log := slog.Default()
 	guard := s.guarded(root)
@@ -448,6 +453,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		s.Bus.Publish(events.Event{Type: "dir", Data: eventData(root, rel)})
 	}
 
+	read()
 	if recursive {
 		for _, sub := range subdirs {
 			if s.pause != nil {

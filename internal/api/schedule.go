@@ -23,6 +23,7 @@ type scheduleAnswer struct {
 	Now   string `json:"now"`
 	Until string `json:"until,omitempty"` // "01:00", "Mon 01:00"
 	Left  int    `json:"left"`
+	Held  int    `json:"held"` // jobs waiting for their drive to wake
 }
 
 func zoneName(t time.Time) string { return t.Format("MST (UTC-07:00)") }
@@ -38,40 +39,43 @@ func untilText(now, next time.Time) string {
 	return next.Format("Mon 15:04")
 }
 
-// waiting is how much background work there is.
-func (s *server) waiting() (int, error) {
-	q, args := `SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND priority<=?`, []any{jobs.PrioBackground}
-	// What waits for its drive to wake is not being worked on.
-	if cond, a := s.Power.Filter(s.Roots.List()); cond != "" {
-		q += " AND (state='running' OR target_id NOT IN (SELECT id FROM files WHERE " + cond + "))"
-		args = append(args, a...)
-	}
+// waiting is how much background work there is, and how many jobs are held
+// until their drive wakes.
+func (s *server) waiting() (left, held int, err error) {
+	const count = `SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND priority<=?`
 	var n int
-	if err := s.Store.DB.QueryRow(q, args...).Scan(&n); err != nil {
-		return 0, err
+	if err := s.Store.DB.QueryRow(count, jobs.PrioBackground).Scan(&n); err != nil {
+		return 0, 0, err
+	}
+	if cond, args := s.Power.Filter(s.Roots.List()); cond != "" {
+		args = append([]any{jobs.PrioBackground}, args...)
+		if err := s.Store.DB.QueryRow(count+" AND state='queued' AND target_id IN (SELECT id FROM files WHERE "+cond+")", args...).Scan(&held); err != nil {
+			return 0, 0, err
+		}
+		n -= held
 	}
 	if s.Meta != nil {
 		st, err := s.Meta.Status()
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		n += st.Waiting
 	}
-	return n, nil
+	return n, held, nil
 }
 
 func (s *server) getSchedule(w http.ResponseWriter, r *http.Request) {
 	sch, err := idle.Load(s.Store.DB)
-	var left int
+	var left, held int
 	if err == nil {
-		left, err = s.waiting()
+		left, held, err = s.waiting()
 	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	now := time.Now()
-	a := scheduleAnswer{Schedule: sch, Zone: zoneName(now), Now: "done", Left: left}
+	a := scheduleAnswer{Schedule: sch, Zone: zoneName(now), Now: "done", Left: left, Held: held}
 	switch open, next := sch.Next(now); {
 	case !open:
 		a.Now, a.Until = "closed", untilText(now, next)

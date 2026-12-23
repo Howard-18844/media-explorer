@@ -197,6 +197,12 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		svc.OnChange(func() { meta.C.SetProxy(svc.Proxy()) })
 		art.C, meta.Then = meta.C, art.Pass
 		meta.Resting = resting
+		meta.Reading = func(name, rel string) func() {
+			if root, _, err := roots.Split(name); err == nil {
+				return drives.Own(drives.DiskOf(root, rel))
+			}
+			return func() {}
+		}
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.Run(ctx) }()
 		wg.Add(1)
@@ -208,6 +214,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		defer wg.Done()
 		drives.Run(ctx, func() {
 			q.Wake()
+			watcher.Woke()
 			if meta != nil {
 				meta.Wake()
 			}
