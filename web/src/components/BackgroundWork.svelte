@@ -73,7 +73,7 @@
     <div class="item">
       <div class="txt">
         <span class="name">Let drives sleep</span>
-        <span class="hint">Background work leaves a resting drive alone until you use it, and scans it once a week. Needs Linux and a local disk.</span>
+        <span class="hint">{s.chosen ? 'Drives rest outside the chosen times. Within them, background work may wake them.' : 'Background work leaves a resting drive alone until you use it, and scans it once a week.'} Needs Linux and a local disk.</span>
       </div>
       <Switch label="Let drives sleep" on={s.letSleep} disabled={!admin} onchange={(letSleep) => save({ letSleep })} />
     </div>

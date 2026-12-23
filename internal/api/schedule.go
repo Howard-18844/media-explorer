@@ -101,7 +101,7 @@ func (s *server) putSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Idle.SetSchedule(sch)
-	s.Power.SetEnabled(sch.LetSleep)
+	s.Power.SetEnabled(sch.Rest())
 	s.Q.Wake()
 	s.getSchedule(w, r)
 }

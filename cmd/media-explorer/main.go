@@ -110,7 +110,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		slog.Warn("background work runs at any time", "err", err)
 	} else {
 		gate.SetSchedule(schedule)
-		drives.SetEnabled(schedule.LetSleep)
+		drives.SetEnabled(schedule.Rest())
 	}
 	q.Hold = gate.Left
 	// Resting drives: their background jobs stay queued, and the reads of the

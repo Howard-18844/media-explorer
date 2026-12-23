@@ -23,6 +23,11 @@ type Schedule struct {
 	LetSleep bool `json:"letSleep"`
 }
 
+// Rest reports whether background work must leave resting drives alone. Hours
+// somebody chose for it are hours it may wake them in: a drive nobody uses at
+// night would otherwise never be worked on.
+func (s Schedule) Rest() bool { return s.LetSleep && !s.Chosen }
+
 // Valid says what is wrong with s, or nil.
 func (s Schedule) Valid() error {
 	if s.From < 0 || s.From >= 24*60 || s.To < 0 || s.To >= 24*60 {
