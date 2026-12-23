@@ -1,20 +1,20 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte'
   import { setOverlay } from '../lib/overlay'
+  import Icon from './Icon.svelte'
 
-  // A dialog that is a sheet at the bottom of a phone. The body scrolls; the buttons stay.
-  let { title, hint = '', width = 460, onClose, children, footer }: {
+  // A small window for a few choices: in the middle of the screen, on a phone a sheet at its bottom.
+  let { title, hint = '', width = 480, tall = false, onClose, children, foot }: {
     title: string
     hint?: string
     width?: number
+    tall?: boolean // holds a long list, so it keeps one height
     onClose: () => void
     children: Snippet
-    footer?: Snippet<[close: () => void]>
+    foot?: Snippet<[() => void]>
   } = $props()
-
   let dlg: HTMLDialogElement
   const opener = document.activeElement as HTMLElement | null
-  const close = () => dlg.close()
   let gone = false // taken off the page: its late close event is nobody's business
   onMount(() => {
     setOverlay(true)
@@ -22,36 +22,38 @@
     dlg.querySelector<HTMLElement>('[data-first]')?.focus()
     return () => { gone = true; setOverlay(false); if (opener?.isConnected) opener.focus({ preventScroll: true }); if (dlg.open) dlg.close() }
   })
+  const close = () => dlg.close()
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dlg} style="--w:{width}px" aria-labelledby="sheet-title" onclose={() => { if (!gone) onClose() }}
-  onclick={(e) => { if (e.target === dlg) close() }}>
-  <div class="sheet">
-    <header><h2 id="sheet-title">{title}</h2>{#if hint}<p>{hint}</p>{/if}</header>
+<dialog bind:this={dlg} class:tall aria-label={title} style:--w="{width}px" onclose={() => { if (!gone) { opener?.focus?.({ preventScroll: true }); onClose() } }} onclick={(e) => { if (e.target === dlg) close() }}>
+  <div class="win">
+    <header><h2>{title}</h2><button class="iconbtn" aria-label="Close" onclick={close}><Icon name="close" /></button></header>
+    {#if hint}<p class="hint">{hint}</p>{/if}
     <div class="body">{@render children()}</div>
-    {#if footer}<footer>{@render footer(close)}</footer>{/if}
+    {#if foot}<footer>{@render foot(close)}</footer>{/if}
   </div>
 </dialog>
 
 <style>
   dialog {
-    width: min(var(--w), calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg);
-    background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
+    width: min(var(--w), calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 48px)); padding: 0; overflow: hidden;
+    border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
   }
-  dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(2px); }
-  .sheet { display: flex; flex-direction: column; max-height: calc(100dvh - 50px); }
-  header { padding: 22px 24px 14px; }
-  h2 { margin: 0; font: 600 18px/1.3 var(--font-display); }
-  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
-  .body { flex: 1; min-height: 0; overflow: auto; padding: 2px 24px 20px; }
-  footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border); }
-  @media (max-width: 639px) {
-    dialog { width: 100vw; max-width: none; max-height: 92dvh; margin: auto 0 0; border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-    .sheet { max-height: 92dvh; }
-    header { padding: 20px 18px 12px; }
-    .body { padding: 2px 18px 18px; }
-    footer { padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); }
+  .tall { height: min(640px, calc(100dvh - 48px)); }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+  .win { display: flex; flex-direction: column; max-height: inherit; height: 100%; }
+  header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 8px 22px; }
+  h2 { margin: 0; font: 600 18px/1.25 var(--font-display); letter-spacing: -0.012em; }
+  header .iconbtn { width: 40px; height: 40px; }
+  .hint { margin: 0; padding: 0 22px 12px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; padding: 0 22px 18px; }
+  footer { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--border); }
+  @media (max-width: 767px) {
+    dialog { width: 100vw; max-width: none; margin: auto 0 0; max-height: 86dvh; border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    .tall { height: 86dvh; }
+    dialog[open] { animation: up 0.28s var(--ease-out); }
     footer :global(.btn) { flex: 1; justify-content: center; height: 44px; }
   }
+  @keyframes up { from { transform: translateY(100%); } }
 </style>

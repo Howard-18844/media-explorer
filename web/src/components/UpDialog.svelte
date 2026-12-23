@@ -64,7 +64,7 @@
     </div>
   {/if}
   {#if refused.length && can(plan)}<p class="note">{refused.length === 1 ? `“${shown(refused[0].path, refused[0].name)}” stays: ${refused[0].error}` : `${refused.length} stay where they are. ${refused[0].error}`}</p>{/if}
-  {#snippet footer(close)}
+  {#snippet foot(close)}
     <button class="btn" onclick={close}>Cancel</button>
     <button class="btn primary" data-first disabled={!can(plan)} onclick={go}>Move up</button>
   {/snippet}

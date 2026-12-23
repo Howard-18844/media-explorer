@@ -127,7 +127,7 @@
           <small title={shown(a.keep, a.keep, a.path)}>{shown(a.keep, a.keep, a.path)}</small></li>
       {/each}
     </ul>
-    {#snippet footer(close)}
+    {#snippet foot(close)}
       <button class="btn" data-first onclick={close}>Keep {ask.length === 1 ? 'it' : 'them'}</button>
       <button class="btn primary" onclick={() => accept(close)}>Move to Delete anyway</button>
     {/snippet}

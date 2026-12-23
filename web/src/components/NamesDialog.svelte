@@ -104,7 +104,7 @@
       {#each entries.slice(0, 6) as e (e.path)}<li class="off"><label><input class="tick" type="checkbox" disabled aria-hidden="true" /><span class="w"><span class="new">{shown(e.path, e.name)}</span><span class="was">&nbsp;</span></span></label></li>{/each}
     {/if}
   </ul>
-  {#snippet footer(close)}
+  {#snippet foot(close)}
     <span class="sum">{counts}</span>
     <button class="btn" onclick={close}>Cancel</button>
     <button class="btn primary" disabled={!chosen.length || !!error} onclick={go}>{chosen.length > 1 ? `Rename ${chosen.length.toLocaleString()}` : 'Rename'}</button>

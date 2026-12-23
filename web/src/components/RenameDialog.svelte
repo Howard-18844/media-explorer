@@ -52,7 +52,7 @@
       <label class="line"><span class="l"><span>Rename its subtitles too</span><small class="o" title={beside.join('\n')}>{beside.length === 1 ? beside[0] : `${beside.length} files`}</small></span><input class="tick" type="checkbox" bind:checked={withThem} /></label>
     {/if}
   </form>
-  {#snippet footer(close)}
+  {#snippet foot(close)}
     {#if entry.work}<button class="btn quiet" onclick={() => { const e = entry; onClose(); files.start('names', [e]) }}>Name from details…</button><span class="gap"></span>{/if}
     <button class="btn" onclick={close}>Cancel</button>
     <button class="btn primary" form="rename" disabled={!ready}>Rename</button>

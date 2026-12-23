@@ -27,6 +27,7 @@ import (
 	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/subs"
 	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
@@ -72,11 +73,15 @@ type Deps struct {
 	Services *services.Store
 	// Translator translates names; nil: none.
 	Translator Translator
+	// Subs translates subtitles; nil: none.
+	Subs *subs.Translator
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
 	// Files renames, moves and deletes; Dupes finds copies. nil: turned off.
 	Files *fileops.Service
 	Dupes *dupes.Service
+	// DataDir is where verdicts on picks are written; "": they are not.
+	DataDir string
 }
 
 type server struct {
@@ -85,6 +90,8 @@ type server struct {
 	links tickets       // files opened to outside players
 	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
 
+	pickMu       sync.Mutex                                          // one line written to the picks log at a time
+	home         homeCache                                           // the rows of Home, by user
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
 	transfers    transferCache                                       // HDR transfer function per file version
@@ -104,7 +111,11 @@ func newServer(d Deps) *server {
 	if d.TranscodeLimit > 0 {
 		tsem = make(chan struct{}, d.TranscodeLimit)
 	}
-	return &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	s := &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	if d.Subs != nil {
+		d.Subs.Read = s.readTrack
+	}
+	return s
 }
 
 func (s *server) handler() http.Handler {
@@ -141,7 +152,10 @@ func (s *server) handler() http.Handler {
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	s.registerFiles(in)
+	s.registerSubs(in)
 	s.registerSound(in)
+	s.registerHome(in)
+	s.registerPick(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

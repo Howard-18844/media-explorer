@@ -25,12 +25,12 @@
   <button class="x" aria-label="Clear the selection" title="Clear the selection" onclick={onClose}><Icon name="close" size={15} /></button>
   <span class="n" aria-live="polite">{none ? 'Tap what you want' : `${entries.length.toLocaleString()} selected`}{#if size}<small>{humanSize(size)}</small>{/if}</span>
   <span class="gap"></span>
-  {#if !all && (picking || entries.length > 1)}<button class="a" onclick={onAll}><Icon name="list" size={17} /><span>All</span></button>{/if}
+  {#if !all && (picking || entries.length > 1)}<button class="a" onclick={onAll}><Icon name="rows" size={17} /><span>All</span></button>{/if}
   {#if !picking}<button class="a touch" onclick={onPick}><Icon name="check" size={17} /><span>Several</span></button>{/if}
   {#if queue.length}<button class="a playlist" onclick={() => (actions.addTo = queue)}><Icon name="plus" size={17} /><span>Playlist</span></button>{/if}
   {#if files.allowed}
     <button class="a" disabled={none || away} title={away ? 'The drive is not connected' : 'Rename (F2)'} onclick={() => files.start('rename', entries)}><Icon name="edit" size={17} /><span>Rename</span></button>
-    <button class="a" disabled={none || away} title={away ? 'The drive is not connected' : 'Move up one level'} onclick={() => files.start('up', entries)}><Icon name="up" size={17} /><span>Move up</span></button>
+    <button class="a" disabled={none || away} title={away ? 'The drive is not connected' : 'Move up one level'} onclick={() => files.start('up', entries)}><Icon name="moveUp" size={17} /><span>Move up</span></button>
     <button class="a" disabled={none || away} title={away ? 'The drive is not connected' : 'Move to the Delete folder (Del)'} onclick={() => files.start('delete', entries)}><Icon name="trash" size={17} /><span>Delete</span></button>
   {/if}
 </div>

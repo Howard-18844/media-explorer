@@ -20,7 +20,7 @@
     {/each}
   </ul>
   {#if entries.length > SHOWN}<p>and {(entries.length - SHOWN).toLocaleString()} more</p>{/if}
-  {#snippet footer(close)}
+  {#snippet foot(close)}
     <button class="btn" onclick={close}>Cancel</button>
     <button class="btn primary" data-first onclick={() => { const l = entries; onClose(); void files.delete(l) }}>Delete</button>
   {/snippet}

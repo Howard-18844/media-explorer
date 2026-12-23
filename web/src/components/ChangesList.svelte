@@ -10,7 +10,7 @@
     try { list = (await filesApi.changes()).changes; error = '' } catch (e) { error = (e as Error).message || 'The server could not be reached.' }
   }
   $effect(() => { void files.changes; void load() })
-  const ICONS: Record<Recent['kind'], IconName> = { rename: 'edit', move: 'up', delete: 'trash', restore: 'undo' }
+  const ICONS: Record<Recent['kind'], IconName> = { rename: 'edit', move: 'moveUp', delete: 'trash', restore: 'undo' }
   const AT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const more = (c: Recent) => (c.count > 1 ? ` and ${c.count - 1} more` : '')
   const title = (c: Recent) => ({ rename: 'Renamed', move: 'Moved', delete: 'Deleted', restore: 'Put back' })[c.kind] + ` “${shown(c.from, nameOf(c.from), c.to)}”` + more(c)

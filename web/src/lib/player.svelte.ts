@@ -9,6 +9,7 @@ import { native, onNative } from './native'
 import { phoneLang, phoneQueue, phoneSubs, type PhoneRequest } from './phone'
 import { clampSeek, displayTime, withStart } from './remux'
 import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
+import { cueURL, subsApi, type Lang, type Show } from './subsApi'
 import { playerText } from './playerText.svelte'
 import { HIDDEN, sfw } from './sfw.svelte'
 import { chainFor, matchFor, neutral, type Compare } from './soundMath'
@@ -58,17 +59,25 @@ class Player {
   subId = $state<string | null>(null)
   cues = $state.raw<Cue[]>([])
   subError = $state('')
+  // What the text is turned into, remembered; another encoding holds for this file only.
+  subShow = $state<Show>((readPref('me.subShow') as Show | null) ?? 'original')
+  subLang = $state<Lang>((readPref('me.trLang') as Lang | null) ?? 'zh-hant')
+  subCharset = $state('')
+  get subTrack(): SubTrack | null {
+    return this.subs.find((t) => t.id === this.subId) ?? null
+  }
   // A song's choice is remembered apart from a video's (lyrics show unless turned off).
   get isLyrics() {
     return this.current?.kind === 'audio'
   }
   // The chosen track is a lyrics file: the stage lists its lines instead of captioning.
   get lyricsMode(): boolean {
-    return this.isLyrics && this.subs.find((t) => t.id === this.subId)?.format === 'lrc'
+    const t = this.subTrack
+    return this.isLyrics && !!t && (t.format === 'lrc' || !!t.untimed)
   }
   // The subtitle lines showing now.
   get subLines(): string[] {
-    return this.subId ? activeCues(this.cues, this.time - this.subDelay).map((c) => c.text) : []
+    return this.subId && !this.subTrack?.untimed ? activeCues(this.cues, this.time - this.subDelay).map((c) => c.text) : []
   }
   // Progress saved during this page session, by path (overrides what listings say).
   progress = $state<Record<string, Progress | null>>({})
@@ -456,7 +465,6 @@ class Player {
   }
   private async loadSubs(e: Entry) {
     this.subsFor = e.id
-    this.subDelay = subDelays()[e.path] ?? 0
     const seq = ++this.subSeq
     this.subAbort?.abort()
     this.subs = []
@@ -476,15 +484,18 @@ class Player {
     const t = pickTrack(tracks, readPref(lyrics ? 'me.lyrics' : 'me.subLang'), lyrics)
     if (t) this.fetchCues(t, seq)
   }
-  private async fetchCues(t: SubTrack, seq: number) {
+  // keep: the same track anew (a translation grew), so its lines stay until the new ones are here.
+  private async fetchCues(t: SubTrack, seq: number, keep = false) {
     this.subAbort?.abort()
     const ac = new AbortController()
     this.subAbort = ac
+    if (t.id !== this.subId) this.subCharset = ''
     this.subId = t.id
-    this.cues = []
+    if (!keep) this.cues = []
     this.subError = ''
+    this.subDelay = t.offset ? t.offset / 1000 : (subDelays()[this.current?.path ?? ''] ?? 0)
     try {
-      const text = await api.subtitleText(t.url, ac.signal)
+      const text = await api.subtitleText(cueURL(t.url, this.subShow, this.subLang, this.subCharset), ac.signal)
       if (seq !== this.subSeq || this.subId !== t.id) return
       this.cues = parseVTT(text)
     } catch (err) {
@@ -504,6 +515,46 @@ class Player {
       return
     }
     if (t.id !== this.subId) this.fetchCues(t, this.subSeq)
+  }
+
+  refreshCues() {
+    const t = this.subTrack
+    if (t) void this.fetchCues(t, this.subSeq, true)
+  }
+  setSubShow(show: Show, lang: Lang = this.subLang) {
+    this.subShow = show
+    this.subLang = lang
+    writePref('me.subShow', show)
+    writePref('me.trLang', lang)
+    this.refreshCues()
+  }
+  setSubCharset(c: string) {
+    this.subCharset = c
+    this.refreshCues()
+  }
+  // reloadSubs: the list again after a file was added, linked or removed. pick: the one to
+  // show; added: show the one that was not there before. What the user chose for later files
+  // is not touched.
+  async reloadSubs(pick?: string, added = false) {
+    const e = this.current
+    if (!e) return
+    const seq = this.subSeq
+    const had = new Set(this.subs.map((t) => t.id))
+    const tracks = await api.subtitles(e.id)
+    if (seq !== this.subSeq) return
+    this.subsFor = e.id
+    this.subs = tracks
+    const was = this.subId
+    let want = tracks.find((t) => t.id === pick) ?? (added ? tracks.find((t) => !had.has(t.id)) : undefined) ?? tracks.find((t) => t.id === was)
+    // The one showing is gone: another, as when the file starts.
+    if (!want && was) want = pickTrack(tracks, readPref(this.isLyrics ? 'me.lyrics' : 'me.subLang'), this.isLyrics) ?? undefined
+    if (want) void this.fetchCues(want, seq, want.id === was)
+    else {
+      this.subAbort?.abort()
+      this.subId = null
+      this.cues = []
+      this.subError = ''
+    }
   }
 
   // setQuality: remember the choice and, for a playing video, reload it at the same spot.
@@ -723,14 +774,22 @@ class Player {
 
   // ---- subtitle timing ----
   subDelay = $state(0) // seconds the subtitles or lyrics come later (negative: sooner); kept per file
+  private offsetTimers = new Map<string, ReturnType<typeof setTimeout>>()
   setSubDelay(s: number) {
-    this.subDelay = Math.max(-60, Math.min(60, Math.round(s * 10) / 10))
+    this.subDelay = Math.max(-600, Math.min(600, Math.round(s * 10) / 10))
     const e = this.current
     if (!e) return
     const all = subDelays()
+    // The server keeps it per track; what this browser kept before goes once it is moved.
     delete all[e.path]
-    if (this.subDelay) all[e.path] = this.subDelay
-    writePref('me.subDelays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-300))))
+    writePref('me.subDelays', JSON.stringify(all))
+    const id = this.subId
+    if (!id) return
+    const ms = Math.round(this.subDelay * 1000)
+    this.subs = this.subs.map((t) => (t.id === id ? { ...t, offset: ms } : t))
+    const key = e.path + '|' + id
+    clearTimeout(this.offsetTimers.get(key))
+    this.offsetTimers.set(key, setTimeout(() => void subsApi.offset(e.path, id, ms).catch(() => {}), 600))
   }
 
   // ---- sound ----

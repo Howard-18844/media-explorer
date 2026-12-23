@@ -171,6 +171,14 @@ export async function call<T>(method: string, url: string, body?: unknown, signa
   return data as T
 }
 
+// send posts a form (a file): the browser writes its own Content-Type.
+export async function send<T>(url: string, form: FormData): Promise<T> {
+  const res = await fetch(url, { method: 'POST', headers: { 'X-CSRF-Token': csrf }, credentials: 'same-origin', body: form })
+  const data: any = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status)
+  return data as T
+}
+
 const q = encodeURIComponent
 
 export async function needsSetup(): Promise<boolean> {

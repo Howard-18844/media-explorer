@@ -186,6 +186,14 @@
             <div class="txt"><span class="name">Version</span><span class="hint">media-explorer{health ? ' ' + health.version : ''}{native ? ', Android app ' + native.version() : ''}</span></div>
           </div>
         </div>
+        {#if services}
+          <div class="group">
+            <div class="item">
+              <div class="txt"><span class="name">Verdicts on picks</span><span class="hint">What everyone said about "What should I play?", users as numbers.</span></div>
+              <a class="btn" href="/api/pick/export" download>Download feedback</a>
+            </div>
+          </div>
+        {/if}
         <button class="btn danger" onclick={() => { dlg.close(); onLogout() }}>Sign out</button>
       {/if}
     </div>

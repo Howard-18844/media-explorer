@@ -87,7 +87,7 @@ func (e *env) mark(p string) {
 	root, rel, _ := strings.Cut(p, "/")
 	for _, q := range []string{
 		`INSERT INTO watched VALUES(1,?1,?2,1)`, `INSERT INTO favorites VALUES(1,?1,?2,1)`, `INSERT INTO ratings VALUES(2,?1,?2,4)`,
-		`INSERT INTO watch_progress VALUES(1,?1,?2,5,6,7)`, `INSERT INTO play_history VALUES(1,?1,?2,8)`,
+		`INSERT INTO watch_progress VALUES(1,?1,?2,5,6,7)`, `INSERT INTO play_history VALUES(1,?1,?2,8,1)`,
 		`INSERT INTO file_tags VALUES(?1,?2,1)`, `INSERT INTO playlist_items VALUES(1,?1,?2,1)`, `INSERT INTO library_folders VALUES(1,?1,?2)`,
 		`INSERT INTO works(root, rel, state, code, title, checked_at) VALUES(?1,?2,'ok','RJ1','T',1)`,
 		`INSERT INTO work_terms(root, rel, kind, name) VALUES(?1,?2,'maker','C')`, `INSERT INTO work_guesses VALUES(?1,?2,'[]',1)`,

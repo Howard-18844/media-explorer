@@ -162,7 +162,8 @@ func (s *server) putProgress(w http.ResponseWriter, r *http.Request) {
 	// Opened and left again right away is not played.
 	if err == nil && in.PositionMs >= progressMinMs {
 		_, err = s.Store.DB.Exec(`INSERT INTO play_history(user_id, root, rel, played_at) VALUES(?,?,?,?)
-			ON CONFLICT(user_id, root, rel) DO UPDATE SET played_at=excluded.played_at`, uid, root.Name, row.Rel, when)
+			ON CONFLICT(user_id, root, rel) DO UPDATE SET played_at=excluded.played_at,
+				plays=plays+(excluded.played_at-played_at>?)`, uid, root.Name, row.Rel, when, replayGap.Milliseconds())
 	}
 	if err == nil && progressFinished(in.PositionMs, dur) {
 		_, err = s.Store.DB.Exec(`INSERT OR IGNORE INTO watched(user_id, root, rel, watched_at) VALUES(?,?,?,?)`,

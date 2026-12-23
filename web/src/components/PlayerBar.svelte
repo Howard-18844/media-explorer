@@ -1,13 +1,14 @@
 <script lang="ts">
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { player } from '../lib/player.svelte'
-  import { say, sayTrack } from '../lib/playerText.svelte'
+  import { say } from '../lib/playerText.svelte'
   import { fmtTime } from '../lib/time'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import BarMenu from './BarMenu.svelte'
   import PlayerMore from './PlayerMore.svelte'
   import SoundPanel from './SoundPanel.svelte'
+  import SubsPanel from './SubsPanel.svelte'
   import { fill } from '../lib/soundWords'
   import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
 
@@ -28,12 +29,8 @@
   const pct = $derived(player.duration > 0 ? Math.min(100, (shownT / player.duration) * 100) : 0)
   const quals = $derived(offeredQualities(player.info))
   const mode = $derived(badge(player.info))
-  // A song's .lrc is "lyrics"; anything else (a video's, or a song's .srt) is "subtitles".
-  const subWord = $derived(player.subs.length && player.subs.every((t) => t.format === 'lrc') ? 'Lyrics' : 'Subtitles')
-  const subOff = $derived(subWord === 'Lyrics' ? say('Lyrics off') : say('Subtitles off'))
   // "Transcoding 720p": only the words are turned.
   const modeText = $derived(mode.replace(/^[A-Za-z ]+?(?= \d|$)/, (m) => say(m)))
-  const subOptions = $derived([{ value: '', label: subOff }, ...player.subs.map((t) => ({ value: t.id, label: sayTrack(t.label) }))])
   const skipText = (dir: 'Back' | 'Forward', n: number) => fill(say(dir === 'Back' ? 'Back {n} seconds' : 'Forward {n} seconds'), { n })
   // Where A and B lie on the line, whose knob keeps inside its ends.
   const spot = (t: number) => (player.duration > 0 ? `calc(7px + (100% - 14px) * ${Math.min(1, t / player.duration)})` : '0')
@@ -55,7 +52,9 @@
         aria-label={say(player.viewOpen ? 'Hide player' : 'Show player')} title={say(player.viewOpen ? 'Hide player' : 'Show player')}>
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
       </button>
-      <span class="txt">
+      <!-- The cover beside it is the button for the keyboard. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <span class="txt open" onclick={() => { if (!player.viewOpen) player.openView() }}>
         <span class="name" title={tipOf(cur!)}>{nameOf(cur!)}</span>
         <span class="sub" title={sfw.beside(cur!.path, player.source.folder)}>{sfw.beside(cur!.path, player.source.title)}</span>
       </span>
@@ -104,10 +103,7 @@
         value={shownQuality(player.quality, quals)} options={quals.map((q) => ({ value: q, label: say(qualityLabel(q)) }))}
         onpick={(v) => { if (isQuality(v)) player.setQuality(v) }} />
     {/if}
-    {#if player.subs.length}
-      <BarMenu class="subs" on={!!player.subId} label={say(subWord)} title={say(player.subError || subWord)}
-        value={player.subId ?? ''} options={subOptions} onpick={(v) => player.setSub(v || null)} />
-    {/if}
+    <SubsPanel />
     <BarMenu class="speed" label={say('Playback speed')} disabled={idle}
       value={player.rate} options={RATES.map((r) => ({ value: r, label: r + '×' }))} onpick={(v) => player.setRate(v)} />
     <button class="iconbtn mute" aria-label={say(player.muted || player.volume === 0 ? 'Unmute' : 'Mute')} title="{say('Mute')} (M)" onclick={() => player.toggleMute()}>
@@ -155,6 +151,7 @@
   .th :global(img) { object-fit: cover; }
   button.th:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
   .txt { display: grid; min-width: 0; }
+  .open { flex: 1; cursor: pointer; }
   .name { font-weight: 600; letter-spacing: -0.005em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name.muted { color: var(--muted); }
   .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -191,7 +188,6 @@
   }
   .badge.busy { color: var(--accent); }
   .bgplay.on { color: var(--accent); }
-  .right :global(.subs) { max-width: 120px; }
   .bar { transition: opacity 0.25s var(--ease); }
   .seek input::-webkit-slider-thumb { opacity: 0; transition: opacity 0.12s; }
   .seek input:hover::-webkit-slider-thumb, .seek input:focus-visible::-webkit-slider-thumb { opacity: 1; }
@@ -215,7 +211,6 @@
     .right .mute, .right .bgplay { display: none; }
     .buttons .iconbtn { width: 44px; height: 40px; }
     .buttons { gap: 10px; }
-    .right :global(.subs) { max-width: 92px; }
     .right .stopbtn { display: inline-grid; }
   }
 </style>
