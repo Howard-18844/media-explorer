@@ -60,6 +60,8 @@ final class SoundProcessor extends BaseAudioProcessor {
         boolean floats = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT;
         int size = floats ? 4 : 2;
         int frames = in.remaining() / (size * channels);
+        // Nothing in: the empty buffer of both sides is one and the same, which can't be copied to itself.
+        if (frames == 0) return;
         ByteBuffer out = replaceOutputBuffer(frames * size * 2);
         if (channels == 2 && filters.idle()) {
             out.put(in);

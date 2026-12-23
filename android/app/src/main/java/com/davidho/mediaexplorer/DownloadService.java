@@ -132,7 +132,7 @@ public class DownloadService extends Service {
         ConnectivityManager net = getSystemService(ConnectivityManager.class);
         NetworkCapabilities n = net.getNetworkCapabilities(net.getActiveNetwork());
         if (n == null) throw new Stopped(getString(R.string.dl_offline));
-        if (wifiOnly(this) && !n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !n.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        if (wifiOnly(this) && !n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
             throw new Stopped(getString(R.string.dl_wifi));
     }
 
