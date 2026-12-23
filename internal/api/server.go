@@ -145,6 +145,7 @@ func (s *server) handler() http.Handler {
 	s.registerDocs(in)
 	in.HandleFunc("POST /api/zip", s.postZip)
 	in.HandleFunc("GET /api/zip", s.getZip)
+	in.HandleFunc("GET /api/offline/manifest", s.manifest) // offline.go
 	s.registerWatch(in)
 	s.registerMarks(in)
 	s.registerLists(in)

@@ -401,7 +401,7 @@ func (s *server) subtitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if lang == "" {
-		writeVTT(w, out)
+		writeVTT(w, r, out)
 		return
 	}
 	if out, err = s.translated(r.Context(), out, lang, show == "both"); err != nil {
@@ -409,7 +409,7 @@ func (s *server) subtitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// It fills while the translation goes on, so no copy is kept.
-	writeVTTHeader(w, out, "no-store")
+	writeVTTHeader(w, r, out, "no-store")
 }
 
 // fileVTT is a subtitle file as WebVTT.
@@ -549,13 +549,15 @@ func cacheWrite(p string, b []byte) {
 	}
 }
 
-func writeVTT(w http.ResponseWriter, b []byte) { writeVTTHeader(w, b, "private, max-age=300") }
+func writeVTT(w http.ResponseWriter, r *http.Request, b []byte) {
+	writeVTTHeader(w, r, b, "private, max-age=300")
+}
 
-func writeVTTHeader(w http.ResponseWriter, b []byte, cache string) {
+func writeVTTHeader(w http.ResponseWriter, r *http.Request, b []byte, cache string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/vtt; charset=utf-8")
 	h.Set("Cache-Control", cache)
 	h.Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-	w.Write(b)
+	// ServeContent answers Range requests, for a download that goes on.
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 }
