@@ -33,6 +33,7 @@
   {#if look}
     <SubsLook />
   {:else if cur}
+    {#if player.info && player.info.mode !== 'unsupported'}<p class="how">{say(player.info.mode === 'direct' ? 'Playing: original file' : 'Playing: converted')}</p>{/if}
     <section><h3>{say('Your rating')}</h3><Stars entry={cur} {say} /></section>
     <section>
       <h3>{say('Queue')}</h3>
@@ -74,8 +75,9 @@
 
 <style>
   .on { color: var(--accent); }
+  .how { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
   h3 { margin: 14px 0 7px; font-size: 13px; font-weight: 500; color: var(--muted); }
-  section:first-child h3 { margin-top: 2px; }
+  section:first-of-type h3 { margin-top: 2px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; }
   .pills button { min-height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: inherit; font-size: 13px; transition: background-color 0.15s, color 0.15s, scale 0.25s var(--ease-out); }
   .pills button:active { scale: 0.95; transition-duration: 0.06s; }

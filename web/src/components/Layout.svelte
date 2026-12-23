@@ -24,6 +24,7 @@
   import CoverDialog from './CoverDialog.svelte'
   import PlayerStage from './PlayerStage.svelte'
   import PlayerBar from './PlayerBar.svelte'
+  import Empty from './Empty.svelte'
   import Playlist from './Playlist.svelte'
   import SearchBar from './SearchBar.svelte'
   import TagDialog from './TagDialog.svelte'
@@ -60,6 +61,8 @@
   let canBack = $state(false)
   let canForward = $state(false)
   let entries = $state.raw<Entry[]>([]) // always replaced, never changed in place
+  let entriesFor = $state('') // the location they were last loaded for
+  let favSeries = $state(-1) // series cards above the favourites
   let folderSeries = $state('') // 'on': the folder is shown as a series; 'off': someone chose folders
   let pathError = $state('')
   let previewOpen = $state(false)
@@ -245,7 +248,7 @@
   }
   // Once per page session, if sound is on but the page was never clicked, say how to enable it.
   $effect(() => {
-    if (sound.needsHint(settings)) {
+    if (sound.needsHint(settings) && matchMedia('(hover: hover)').matches) { // nothing to hover with on touch
       sound.markHintShown()
       toast = 'Click anywhere once to allow hover sound'
     }
@@ -422,6 +425,9 @@
   let searchErr = $state('')
   let searchNonce = $state(0)
   const searching = $derived(filtersOpen || searchActive(searchQ, filters))
+  const showsSeries = $derived(seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current))))
+  // Files shown as a grid or a list: what the view controls of the top bar are about.
+  const showsFiles = $derived(searching || current === DRIVES || (isBrowseLoc(current) && !showsSeries))
   const activeTab = $derived<Tab>(searching ? 'search' : tab)
   const atStart = $derived(searching || Object.values(TAB_ROOT).includes(current) || (isListPage(current) && playlistId(current) === null))
   // A search replaces the folder view, so save it just before that happens.
@@ -758,6 +764,7 @@
     const kept = fresh ? undefined : pages.get(path)
     if (kept) {
       apply(kept)
+      entriesFor = path
       pathError = goneAt = ''
       fromMemory = true
       recheck(path)
@@ -769,6 +776,7 @@
       coming.delete(path)
       if (seq !== loadSeq) return 'stale'
       apply(l)
+      entriesFor = path
       pathError = goneAt = ''
       fromMemory = false
       if (early) recheck(path)
@@ -1101,8 +1109,8 @@
 <div class="app" class:inapp={!!native && !player.fullscreen} class:fs={player.fullscreen} class:hidectl={player.controlsHidden}
   onpointerdowncapture={pressed}
   onpointermove={(e) => { if (player.fullscreen && e.pointerType === 'mouse') player.poke() }}>
-  <Toolbar bind:this={toolbar} path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} canBack={canBack || (narrow && !atStart)} {canForward} start={atStart} listing={searching || isBrowseLoc(current) || current === DRIVES} canUp={parentOf(current) !== null}
-    onBack={back} onForward={forward} onUp={up} onGo={(p) => go(p)} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
+  <Toolbar bind:this={toolbar} path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} canBack={canBack || (narrow && !atStart)} {canForward} start={atStart} listing={showsFiles} canUp={parentOf(current) !== null}
+    onBack={back} onForward={forward} onUp={up} onGo={(p) => go(p)} {view} {tileSize} onView={setView} onSize={setSize}
     hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
     search={searchQ} onSearch={(q) => { searchQ = q; searchEdits++ }} onSearchClear={() => (filtersOpen ? (searchQ = '') : clearSearch())}
     filtersOpen={searching} onFilters={() => { if (searching) clearSearch(true); else openSearch() }}
@@ -1141,7 +1149,7 @@
           {#if playlistId(current) === null}<ListTabs loc={current} onGo={go} />{/if}
           <div class="grow"><ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} /></div>
         </div>
-      {:else if seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current)))}
+      {:else if showsSeries}
         {#key current}
         <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
           onFolders={(p) => showAs(p, false)} onDeleted={() => go(FAVORITES)} />
@@ -1155,13 +1163,17 @@
       {:else}
         <div class="col">
         {#if isFavorites(current)}<ListTabs loc={current} onGo={go} />{/if}
-        {#if isFavorites(current)}<SeriesCards parent={null} onGo={go} />{:else if !isLibrary(current)}<SeriesCards parent={current} onGo={go} />{/if}
+        {#if isFavorites(current)}<SeriesCards parent={null} onGo={go} bind:count={favSeries} />{:else if !isLibrary(current)}<SeriesCards parent={current} onGo={go} />{/if}
         <div class="grow">
+        {#if isFavorites(current) && entriesFor === current && !entries.length && favSeries === 0}
+          <Empty icon="heart"><p>No favourites yet. Use the heart on a file or folder to add it.</p></Empty>
+        {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
           onMark={mark} toggles={folderSeries === 'off' ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => showAs(current, true) }] : toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
+        {/if}
         </div>
         </div>
       {/if}
@@ -1174,6 +1186,7 @@
         <PreviewPane entry={shown} selection={selected} onPlay={previewPlay} onTagsChanged={tagsChanged} onMark={mark} onTerm={showTerm} onWork={workChanged} />
       {/if}
     </aside>
+    {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   </div>
   <PlayerBar />
   {#if narrow && !player.viewOpen && !player.fullscreen}<Tabs bottom tab={activeTab} onPick={pickTab} />{/if}
@@ -1198,7 +1211,6 @@
   {#if actions.cover}
     {#key actions.cover}<CoverDialog {...actions.cover} onChanged={coversChanged} onToast={(m) => (toast = m)} onClose={() => (actions.cover = null)} />{/key}
   {/if}
-  {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   {#if previewOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (previewOpen = false)}></div>

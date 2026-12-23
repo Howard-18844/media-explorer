@@ -83,9 +83,9 @@
               <span class="sign"><Icon name="drive" size={view === 'grid' ? 26 : 20} /></span>
               <span class="txt">
                 <span class="name">{nameOf(d)}</span>
-                <small>{!d.online ? 'Offline' : d.total ? `${formatBytes(d.free ?? 0) || '0 B'} free of ${formatBytes(d.total)}` : 'Connected'}</small>
+                {#if !d.online}<small>Offline</small>{:else if d.total}<small>{formatBytes(d.free ?? 0) || '0 B'} free of {formatBytes(d.total)}</small>{/if}
               </span>
-              {#if view === 'grid'}<span class="room" aria-hidden="true"><span style="transform:scaleX({d.online ? used(d) : 0})"></span></span>{:else}<Icon name="chevron" />{/if}
+              {#if view === 'grid'}{#if d.total}<span class="room" aria-hidden="true"><span style="transform:scaleX({d.online ? used(d) : 0})"></span></span>{/if}{:else}<Icon name="chevron" />{/if}
             </button>
           </li>
         {/each}

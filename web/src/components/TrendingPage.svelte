@@ -4,11 +4,12 @@
   import { homeApi, type Period, type Place } from '../lib/home'
   import { sfw } from '../lib/sfw.svelte'
   import WorkCard from './WorkCard.svelte'
+  import Segmented from './Segmented.svelte'
 
   // DLsite's ranking: what is owned can be opened, the rest is a link to DLsite.
   let { onOpen }: { onOpen: (e: Entry) => void } = $props()
 
-  const PERIODS: [Period, string][] = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']]
+  const PERIODS: { v: Period; label: string }[] = [{ v: 'day', label: 'Day' }, { v: 'week', label: 'Week' }, { v: 'month', label: 'Month' }, { v: 'year', label: 'Year' }]
   let period = $state<Period>('week')
   let only = $state(false)
   let list = $state.raw<Place[] | null>(null)
@@ -35,10 +36,8 @@
 <div class="rank" data-scroll>
   <h1>DLsite ranking</h1>
   <div class="bar">
-    <div class="periods" role="group" aria-label="Period">
-      {#each PERIODS as [v, name] (v)}<button class="btn" class:on={period === v} aria-pressed={period === v} onclick={() => (period = v)}>{name}</button>{/each}
-    </div>
-    <label><input type="checkbox" bind:checked={only} />Owned only</label>
+    <Segmented options={PERIODS} value={period} label="Period" onPick={(v) => (period = v)} />
+    <button class="toggle" aria-pressed={only} onclick={() => (only = !only)}>Owned only</button>
   </div>
   {#if shown?.length}
     <ul>
@@ -71,11 +70,15 @@
   .rank { height: 100%; overflow: hidden auto; padding: 24px clamp(18px, 4vw, 48px) 48px; }
   h1 { margin: 0 0 14px; font: 600 26px/1.2 var(--font-display); letter-spacing: -0.02em; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 20px; }
-  .periods { display: flex; gap: 6px; }
-  .periods .btn { height: 40px; }
-  .on { background: var(--selected); color: var(--accent-strong); }
-  label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-  label input { width: 18px; height: 18px; }
+  /* The same pill as "Hide watched" above a listing. */
+  .toggle { height: 36px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .toggle:hover { background: var(--hover); }
+  .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
+  @media (max-width: 767px) {
+    .rank { padding-top: 12px; }
+    h1 { display: none; } /* the top bar names the page */
+    .toggle { height: 40px; }
+  }
   ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; list-style: none; margin: 0; padding: 0; }
   li { min-width: 0; }
   .pos { display: block; margin-bottom: 4px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }

@@ -13,6 +13,7 @@
   import BackgroundWork from './BackgroundWork.svelte'
   import Accounts from './Accounts.svelte'
   import ChangePassword from './ChangePassword.svelte'
+  import { fadeEdges } from '../lib/fadeEdges'
 
   let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
@@ -23,13 +24,14 @@
     onLogout: () => void
   } = $props()
 
-  type Tab = 'browse' | 'sound' | 'phone' | 'details' | 'services' | 'accounts' | 'password' | 'about'
+  type Tab = 'browse' | 'sound' | 'phone' | 'details' | 'services' | 'account' | 'about'
   let dlg: HTMLDialogElement
   let tab = $state<Tab>('browse')
   let meta = $state<MetadataStatus | null>(null)
   let services = $state<ServiceSettings | null>(null) // null: not an admin, or not loaded yet
   let health = $state<Health | null>(null)
   let healthErr = $state(false)
+  const canHover = matchMedia('(hover: hover)').matches // no pointer, no hover previews
   const opener = document.activeElement as HTMLElement | null
 
   const tabs = $derived(
@@ -39,9 +41,8 @@
       native && { v: 'phone', label: 'This phone', hint: 'Playing in MX Player and the server this app uses.' },
       { v: 'details', label: 'Titles and tags', hint: 'What has been looked up on DLsite and r18.dev.' },
       services && { v: 'services', label: 'Proxy and keys', hint: 'Used to find works by their picture and to translate names. Admins only.' },
-      services && { v: 'accounts', label: 'Accounts', hint: 'Who can sign in. Every account sees all libraries.' },
-      { v: 'password', label: 'Change password', hint: 'For the account you are signed in with.' },
-      { v: 'about', label: 'About', hint: 'How this server is doing, and signing out.' },
+      { v: 'account', label: 'Account', hint: 'For the account you are signed in with.' },
+      { v: 'about', label: 'About', hint: 'How this server is doing.' },
     ] as const).filter(Boolean) as { v: Tab; label: string; hint: string }[],
   )
   const current = $derived(tabs.find((t) => t.v === tab) ?? tabs[0])
@@ -95,7 +96,7 @@
   <div class="win">
     <nav class="side">
       <h2 id="settings-title">Settings</h2>
-      <div class="tabs" role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={tabKey}>
+      <div class="tabs" use:fadeEdges role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={tabKey}>
         {#each tabs as t (t.v)}
           <button role="tab" id="tab-{t.v}" aria-controls="pane" aria-selected={t.v === current.v} tabindex={t.v === current.v ? 0 : -1}
             onclick={() => (tab = t.v)}>{t.label}</button>
@@ -111,6 +112,7 @@
       </header>
 
       {#if current.v === 'browse'}
+        {#if canHover}
         <div class="group">
           <h4>Hover previews</h4>
           {@render toggle('s-sound', settings.hoverSound, 'Sound', 'Play a preview with sound when the pointer rests on a video or song.', (v) => onChange({ hoverSound: v }))}
@@ -129,6 +131,7 @@
             </div>
           </div>
         </div>
+        {/if}
         <div class="group">
           <h4>Privacy and lists</h4>
           {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
@@ -168,11 +171,14 @@
       {:else if current.v === 'services' && services}
         <ServicesSettings initial={services} onSaved={(s) => (services = s)} />
 
-      {:else if current.v === 'accounts'}
-        <Accounts />
-
-      {:else if current.v === 'password'}
+      {:else if current.v === 'account'}
         <ChangePassword />
+        <button class="btn danger out" onclick={() => { dlg.close(); onLogout() }}>Sign out</button>
+        {#if services}
+          <h4 class="sec">Accounts</h4>
+          <p class="hint">Who can sign in. Every account sees all libraries.</p>
+          <Accounts />
+        {/if}
 
       {:else if current.v === 'about'}
         <BackgroundWork admin={!!services} />
@@ -197,7 +203,6 @@
             </div>
           </div>
         {/if}
-        <button class="btn danger" onclick={() => { dlg.close(); onLogout() }}>Sign out</button>
       {/if}
     </div>
   </div>
@@ -251,6 +256,9 @@
   .btn { flex: none; padding: 6px 14px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: 999px; font-weight: 500; }
   .btn:hover { background: var(--hover); }
   .btn.danger { color: var(--danger); }
+  .btn.out { margin-top: 18px; min-height: 40px; }
+  h4.sec { padding: 0; margin: 26px 0 2px; }
+  h4.sec + .hint { margin-bottom: 10px; }
 
   @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
   @media (max-width: 639px) {
@@ -262,8 +270,13 @@
     .close { display: inline-grid; place-items: center; position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--muted); }
     .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
     .pane { padding: 18px 16px 28px; }
-    .item { flex-wrap: wrap; }
+    /* Only sliders go under their text; switches and buttons stay at its right. */
+    .item:has(.ctl) { flex-wrap: wrap; }
+    .txt { flex: 1; }
     .ctl { width: 100%; }
+    .tabs:global(.more-right) { mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); }
+    .tabs:global(.more-left) { mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent); }
+    .tabs:global(.more-left.more-right) { mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
     .ctl input[type='range'] { flex: 1; width: auto; }
   }
 </style>
