@@ -79,4 +79,40 @@ public class RulesTest {
         assertEquals("1:02:03", Gestures.time(3_723_000));
         assertEquals("0:09", Gestures.time(9_900));
     }
+
+    @Test public void placesAreOnlyDroppedOnTheServersOwnWord() {
+        assertTrue(Rules.placeGone(404, "{\"error\":\"not found\"}"));
+        assertTrue(Rules.placeGone(400, "{\"error\":\"not an audio or video file\"}"));
+        assertTrue(Rules.placeGone(410, "{\"error\":\"gone\"}"));
+        assertFalse(Rules.placeGone(404, "<html>Not here</html>"));
+        assertFalse(Rules.placeGone(404, ""));
+        assertFalse(Rules.placeGone(404, "{\"message\":\"proxy\"}"));
+        assertFalse(Rules.placeGone(302, "{\"error\":\"moved\"}"));
+        assertFalse(Rules.placeGone(409, "{\"error\":\"offline\"}"));
+    }
+
+    @Test public void coversAreReadAtCardSize() {
+        assertEquals(1, Rules.sample(300, 300, 216));
+        assertEquals(2, Rules.sample(512, 700, 216));
+        assertEquals(4, Rules.sample(1000, 1200, 216));
+        assertEquals(1, Rules.sample(-1, -1, 216));
+    }
+
+    @Test public void downloadRules() {
+        assertEquals(1, Rules.blocked(false, false, false, false));
+        assertEquals(2, Rules.blocked(true, false, false, true));
+        assertEquals(0, Rules.blocked(true, false, true, true));
+        assertEquals(0, Rules.blocked(true, true, false, true));
+        assertEquals(0, Rules.blocked(true, false, false, false));
+        assertEquals("\"a\"", Rules.validator("\"a\"", "Mon"));
+        assertEquals("Mon", Rules.validator("W/\"a\"", "Mon"));
+        assertEquals("", Rules.validator(null, null));
+        assertEquals(100, Rules.whole(200, 100, null));
+        assertEquals(100, Rules.whole(206, 60, "bytes 40-99/100"));
+        assertEquals(-1, Rules.whole(206, 60, "bytes 40-99/*"));
+        assertEquals(0, Rules.writeAt(200, null, 40));
+        assertEquals(40, Rules.writeAt(206, "bytes 40-99/100", 40));
+        assertEquals(-1, Rules.writeAt(206, "bytes 0-99/100", 40));
+        assertEquals(-1, Rules.writeAt(416, null, 40));
+    }
 }

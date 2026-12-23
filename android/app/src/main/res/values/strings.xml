@@ -106,8 +106,9 @@
     <string name="dl_signin">Sign in on the web page, then try again. (%1$d)</string>
     <string name="dl_server">The server answered %1$d. Try again.</string>
     <string name="dl_broken">The download broke off. Tap Resume.</string>
-    <string name="dl_offline">No network. Tap Resume when you are connected.</string>
-    <string name="dl_wifi">Waiting for Wi-Fi. Tap Resume when you are on it.</string>
+    <string name="dl_offline">Waiting for a network</string>
+    <string name="dl_wifi">Waiting for Wi-Fi</string>
+    <string name="hidden_title">Hidden title</string>
     <string name="dl_space">Not enough space: %1$d MB more are needed.</string>
     <string name="cannot_play">This phone cannot play this file without the server.</string>
 </resources>

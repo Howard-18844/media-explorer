@@ -29,10 +29,16 @@ final class Api {
 
     static final class Failed extends IOException {
         final int status;
+        final String body; // of the refusal, as far as it was read; "" when there is none
 
         Failed(int status) {
+            this(status, "");
+        }
+
+        Failed(int status, String body) {
             super("status " + status);
             this.status = status;
+            this.body = body;
         }
     }
 
@@ -62,23 +68,35 @@ final class Api {
             }
             int status = c.getResponseCode();
             if (status == 403) token = ""; // signed in anew meanwhile: the next try asks again
-            if (status < 200 || status > 299) throw new Failed(status);
+            if (status < 200 || status > 299) throw new Failed(status, refusal(c));
             try (InputStream in = c.getInputStream()) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                return out.toString("UTF-8");
+                return text(in, Integer.MAX_VALUE);
             }
         } finally {
             c.disconnect();
         }
     }
 
+    private static String text(InputStream in, int most) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; out.size() < most && (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        return out.toString("UTF-8");
+    }
+
+    private static String refusal(HttpURLConnection c) {
+        try (InputStream in = c.getErrorStream()) {
+            return in == null ? "" : text(in, 4096);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     private String token() throws IOException {
         try {
             return new JSONObject(call("GET", "/api/me", null)).optString("csrf");
-        } catch (JSONException e) {
-            throw new IOException(e);
+        } catch (Failed | JSONException e) {
+            throw new IOException(e); // not the answer of the call that wanted the token
         }
     }
 

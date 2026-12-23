@@ -50,6 +50,20 @@ final class Offline {
         Files.move(tmp.toPath(), new File(dir, "work.json").toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
+    /** For what the downloader finds out: a pause made meanwhile stays. */
+    static synchronized void stateIfQueued(Context c, String path, String state, String error) {
+        JSONObject w = read(dir(c, path));
+        if (w != null && QUEUED.equals(w.optString("state"))) state(c, path, state, error);
+    }
+
+    /** The list of files made anew, keeping what was set on the work meanwhile. False when it was deleted. */
+    static synchronized boolean replace(File dir, JSONObject made) throws IOException, JSONException {
+        JSONObject old = read(dir);
+        if (old == null) return false;
+        write(dir, made.put("state", old.optString("state")).put("hidden", old.optBoolean("hidden")));
+        return true;
+    }
+
     /** Changes the state of a work, if it is still there. */
     static synchronized void state(Context c, String path, String state, String error) {
         File dir = dir(c, path);
@@ -109,6 +123,22 @@ final class Offline {
         dir.delete();
     }
 
+    static boolean hidden(Context c, String path) {
+        JSONObject w = read(dir(c, path));
+        return w != null && w.optBoolean("hidden");
+    }
+
+    /** The page's SFW and privacy switches: the works at these paths keep their title and cover to themselves. */
+    static synchronized void hide(Context c, java.util.Set<String> paths) {
+        for (JSONObject w : all(c)) {
+            boolean on = paths.contains(w.optString("path"));
+            if (on == w.optBoolean("hidden")) continue;
+            try {
+                write(dir(c, w.optString("path")), w.put("hidden", on));
+            } catch (IOException | JSONException ignored) { }
+        }
+    }
+
     // ---- places ----
 
     static long place(Context c, String path) {
@@ -147,8 +177,12 @@ final class Offline {
                     api.call("PUT", "/api/progress", new JSONObject().put("path", path).put("positionMs", p.optLong("positionMs"))
                         .put("durationMs", p.optLong("durationMs")).put("at", p.optLong("at")).toString());
                 } catch (Api.Failed e) {
-                    // Signed out or a fault: another time. Anything else would never be taken: let it go.
-                    if (e.status == 401 || e.status == 403 || e.status >= 500) return;
+                    // Only the server itself saying this place will never be taken lets it go. A redirect,
+                    // a sign-in page or a proxy's answer says nothing about the place: it is kept.
+                    if (!Rules.placeGone(e.status, e.body)) {
+                        if (e.status < 400 || e.status == 401 || e.status == 403 || e.status >= 500) return;
+                        continue; // this one waits (its drive is away); the others may go
+                    }
                 } catch (IOException | JSONException e) {
                     return; // no server
                 }

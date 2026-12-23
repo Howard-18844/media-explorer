@@ -79,6 +79,8 @@ public class MainActivity extends Activity {
     private boolean askedNotify;
     private ValueCallback<Uri[]> chooser; // a file field of the page that waits for its file
 
+    private PlaybackService.Buttons buttons; // the page's own, for the notification
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("app", MODE_PRIVATE);
@@ -96,7 +98,7 @@ public class MainActivity extends Activity {
             }
             return in;
         });
-        PlaybackService.Buttons buttons = (action, pos) -> {
+        buttons = (action, pos) -> {
             try {
                 JSONObject e = new JSONObject().put("type", "media").put("action", action);
                 if (pos >= 0) e.put("positionMs", pos);
@@ -523,6 +525,19 @@ public class MainActivity extends Activity {
             return out.toString();
         }
 
+        /** The kept paths (a JSON list) to show as hidden. */
+        @JavascriptInterface public void hideKept(String json) {
+            runOnUiThread(() -> {
+                try {
+                    JSONArray list = new JSONArray(json);
+                    java.util.Set<String> paths = new java.util.HashSet<>();
+                    for (int i = 0; i < list.length(); i++) paths.add(list.getString(i));
+                    Offline.hide(MainActivity.this, paths);
+                    if (OfflineAudio.live != null) OfflineAudio.live.tell();
+                } catch (JSONException ignored) { }
+            });
+        }
+
         @JavascriptInterface public void openOffline() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, OfflineActivity.class)));
         }
@@ -705,6 +720,11 @@ public class MainActivity extends Activity {
         });
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        DownloadService.goOn(this); // what was still waiting when the app was last closed
+    }
+
     @Override protected void onPause() {
         super.onPause();
         // The page is left running, so sound goes on with the screen off.
@@ -713,10 +733,15 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         Events.listener = null;
-        if (PlayerActivity.live == null) {
-            PlaybackService.buttons = null;
+        // Audio kept on the phone plays on without this page: its buttons and notification stay.
+        // A newer window of the app may have set its own already: only this one's are taken back.
+        if (OfflineAudio.live != null) {
+            if (OfflineAudio.live.pageButtons == buttons) OfflineAudio.live.pageButtons = null;
+        } else if (PlayerActivity.live == null) {
+            if (PlaybackService.buttons == buttons) PlaybackService.buttons = null;
             PlaybackService.update(this, null);
         }
+        if (PlayerActivity.live == null) Overlay.hide(); // nobody feeds the lyrics window any more
         io.shutdownNow();
         if (web != null) web.destroy();
         super.onDestroy();

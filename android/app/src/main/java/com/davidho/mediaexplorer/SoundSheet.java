@@ -16,7 +16,6 @@ final class SoundSheet {
     private final PlayerSound sound;
     private final java.util.function.LongSupplier position;
     final Sheet view;
-    private Double a; // of a loop that has no end yet
 
     SoundSheet(Context ui, PlayerSound sound, java.util.function.LongSupplier position, Runnable closed) {
         this.ui = ui;
@@ -57,6 +56,7 @@ final class SoundSheet {
         view.toggle(ui.getString(R.string.match), s.matchOn, () -> save("match", "on", !s.matchOn));
 
         JSONObject loop = sound.loopOf();
+        Double a = sound.loopStart;
         boolean looping = loop != null && loop.optBoolean("on", true);
         String from = a != null ? Gestures.time((long) (a * 1000)) : loop != null ? Gestures.time((long) (loop.optDouble("a") * 1000)) : null;
         String to = a == null && loop != null ? Gestures.time((long) (loop.optDouble("b") * 1000)) : null;
@@ -71,16 +71,17 @@ final class SoundSheet {
 
     private void loop(int which) {
         double now = position.getAsLong() / 1000.0;
-        if (which == 0) a = Math.round(now * 10) / 10.0;
+        Double a = sound.loopStart;
+        if (which == 0) sound.loopStart = Math.round(now * 10) / 10.0;
         else if (which == 1) {
             JSONObject old = sound.loopOf();
             double from = a != null ? a : old != null ? old.optDouble("a") : 0;
             if (now > from + 0.5) {
-                a = null;
+                sound.loopStart = null;
                 sound.setLoop(from, Math.round(now * 10) / 10.0, true);
             }
         } else {
-            a = null;
+            sound.loopStart = null;
             sound.setLoop(null, null, false);
         }
         fill();
