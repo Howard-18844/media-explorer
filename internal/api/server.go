@@ -80,6 +80,7 @@ type server struct {
 	links tickets       // files opened to outside players
 	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
 
+	home         homeCache                                           // the rows of Home, by user
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
 	transfers    transferCache                                       // HDR transfer function per file version
@@ -136,6 +137,7 @@ func (s *server) handler() http.Handler {
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	s.registerSound(in)
+	s.registerHome(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
