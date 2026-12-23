@@ -69,4 +69,25 @@
     <string name="skip_back">Skip back</string>
     <string name="skip_forward">Skip forward</string>
     <string name="sound_web">Your own curve and the hearing test are on the web page.</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="no_subs">This video has no subtitles.</string>
+    <string name="picture_subs">Pictures in the video</string>
+    <string name="timing">Timing %1$s s</string>
+    <string name="earlier">Earlier</string>
+    <string name="later">Later</string>
+    <string name="reset">Reset</string>
+    <string name="original">Original</string>
+    <string name="translation">Translation</string>
+    <string name="both">Both</string>
+    <string name="translate">Translate</string>
+    <string name="translating">Translating %1$d of %2$d</string>
+    <string name="text_size">Text size</string>
+    <string name="color">Colour</string>
+    <string name="white">White</string>
+    <string name="yellow">Yellow</string>
+    <string name="blue">Blue</string>
+    <string name="green">Green</string>
+    <string name="backdrop">Background</string>
+    <string name="height">Height from the bottom</string>
+    <string name="float_lyrics">Floating lyrics</string>
 </resources>

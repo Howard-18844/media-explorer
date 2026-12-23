@@ -63,4 +63,25 @@
     <string name="skip_back">後退秒數</string>
     <string name="skip_forward">快轉秒數</string>
     <string name="sound_web">自訂曲線和聽力測試請在網頁上設定。</string>
+    <string name="subtitles">字幕</string>
+    <string name="no_subs">這部影片沒有字幕。</string>
+    <string name="picture_subs">影片內的圖像字幕</string>
+    <string name="timing">時間差 %1$s 秒</string>
+    <string name="earlier">提早</string>
+    <string name="later">延後</string>
+    <string name="reset">重設</string>
+    <string name="original">原文</string>
+    <string name="translation">翻譯</string>
+    <string name="both">雙語</string>
+    <string name="translate">翻譯字幕</string>
+    <string name="translating">翻譯中 %1$d / %2$d</string>
+    <string name="text_size">字體大小</string>
+    <string name="color">顏色</string>
+    <string name="white">白</string>
+    <string name="yellow">黃</string>
+    <string name="blue">藍</string>
+    <string name="green">綠</string>
+    <string name="backdrop">背景深度</string>
+    <string name="height">離底部高度</string>
+    <string name="float_lyrics">浮動歌詞</string>
 </resources>

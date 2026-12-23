@@ -58,6 +58,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -88,6 +89,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private final List<JSONObject> items = new ArrayList<>();
     private ExoPlayer player;
     private PlayerView view;
+    private SubtitleView subsView; // the server's tracks, drawn by the app
     private Context ui; // this screen with its words in the chosen language, whatever the phone's is
     private Gestures gestures;
     private LinearLayout top, head, pills; // head: back and the title
@@ -97,6 +99,17 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private PlayerSound sound;
     private Sheet sheet; // the panel that is open, or null
     private String skips = ""; // the lengths the buttons show
+    private Subtitles subs;
+    private Runnable subsChanged; // draws the open Subtitles panel again
+    private boolean pictureSubs; // the player's own drawing of subtitles that are pictures
+    private String subPref = "";
+    private final Runnable subsTick = new Runnable() {
+        @Override public void run() {
+            if (closed) return;
+            subs.tick(player.getCurrentPosition());
+            handler.postDelayed(this, 100);
+        }
+    };
     PlaybackService.Buttons pageButtons; // who gets the notification's buttons afterwards
     private boolean background, quiet, closed, locked, vertical, chinese, scrubbing, resumeAfterScrub;
     private float brightness = -1, rate = 1;
@@ -195,6 +208,11 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         view.setPlayer(sound.buttons(player));
         sound.use(player, this::soundChanged);
         sound.track(items.get(index).optString("path"));
+        subPref = lang;
+        subs = new Subtitles(this, new Api(server, cookie), sound.store, this::subsListed);
+        subs.draw(subsView);
+        subs.file(items.get(index), lang);
+        handler.post(subsTick);
         boost(r.optInt("boost", 100));
         long left = r.optLong("sleepMs");
         if (left > 0) sleepIn(left);
@@ -258,6 +276,9 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             gestures.resetZoom();
             named();
             sound.track(items.get(to.mediaItemIndex).optString("path"));
+            pictureSubs = false;
+            nativeSubs(true); // until the server's list is there
+            subs.file(items.get(to.mediaItemIndex), subPref);
             // The next one goes on where it was left, like in the page.
             long at = ended ? items.get(to.mediaItemIndex).optLong("positionMs") : 0;
             startAt = at;
@@ -446,10 +467,13 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         view.setControllerShowTimeoutMs(3000); // stays while paused
         view.setControllerAutoShow(true);
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        view.setShowSubtitleButton(true);
+        view.setShowSubtitleButton(subs == null || !subs.listed());
         view.setTimeBarScrubbingEnabled(true);
         view.setKeepContentOnPlayerReset(true);
         root.addView(view, full());
+        subsView = new SubtitleView(ui);
+        root.addView(subsView, full());
+        Subtitles.style(view.getSubtitleView(), sound == null ? new SoundSettings() : sound.store.now);
         DefaultTimeBar line = view.findViewById(androidx.media3.ui.R.id.exo_progress);
         if (line != null) {
             line.setPlayedColor(getColor(R.color.accent));
@@ -485,6 +509,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.addView(pills);
         addPill(button(R.string.sound, this::soundSheet));
+        addPill(button(R.string.subtitles, this::subsSheet));
         addPill(button(R.string.fit, this::nextFit));
         addPill(button(R.string.rotate, () -> turn(!vertical)));
         addPill(button(R.string.lock, () -> lock(true)));
@@ -611,6 +636,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         gestures.destroy();
         view.setPlayer(null);
         build();
+        subs.draw(subsView);
+        if (subs.listed() && !pictureSubs) nativeSubs(false);
         view.setResizeMode(FITS[fit]);
         view.setPlayer(sound.buttons(player));
         named();
@@ -676,12 +703,66 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     /** Skip lengths and the cap may be new. */
     private void soundChanged() {
         if (closed || view == null) return;
+        if (subs != null) subs.style();
+        Subtitles.style(view.getSubtitleView(), sound.store.now);
         if (sound.store.now.volumeCap < 1 && boost > 100) boost(100);
         String lengths = sound.skipMs(false) + "/" + sound.skipMs(true);
         if (lengths.equals(skips)) return;
         skips = lengths;
         view.setPlayer(null);
         view.setPlayer(sound.buttons(player));
+    }
+
+    // ---- subtitles ----
+
+    /** The player's own subtitles, or the app's drawing of the server's tracks. */
+    private void nativeSubs(boolean on) {
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on || (!pictureSubs && "off".equals(subPref))).build());
+        view.setShowSubtitleButton(on && !subs.listed());
+        view.getSubtitleView().setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    private void subsListed() {
+        if (closed) return;
+        if (subs.listed() && !pictureSubs) nativeSubs(false);
+        if (subsChanged != null) subsChanged.run();
+    }
+
+    private boolean hasPictureSubs() {
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+            String m = g.getTrackFormat(0).sampleMimeType, was = g.getTrackFormat(0).codecs;
+            for (String s : new String[]{m, was}) if (MimeTypes.APPLICATION_PGS.equals(s) || MimeTypes.APPLICATION_VOBSUB.equals(s) || MimeTypes.APPLICATION_DVBSUBS.equals(s)) return true;
+        }
+        return false;
+    }
+
+    private void subsSheet() {
+        Runnable picture = !hasPictureSubs() ? null : () -> {
+            pictureSubs = true;
+            subs.choose(null);
+            nativeSubs(true);
+        };
+        SubsSheet s = new SubsSheet(ui, subs, sound.store, pictureSubs, picture, floatingToggle(), () -> {
+            sheet = null;
+            subsChanged = null;
+            if (subs.track != null) {
+                pictureSubs = false;
+                subPref = subs.track.optString("lang", "on");
+                nativeSubs(false);
+            } else if (!pictureSubs) {
+                subPref = "off";
+                nativeSubs(false);
+            }
+            hideBars();
+        });
+        open(s.view);
+        subsChanged = s::fill;
+    }
+
+    private Runnable floatingToggle() {
+        return null;
     }
 
     @Override public long skipMs(boolean forward) {
