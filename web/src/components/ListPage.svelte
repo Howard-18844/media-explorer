@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { api, type Entry, type PlaylistInfo } from '../lib/api'
   import { HISTORY, PLAYLISTS, playlistId, playlistLoc } from '../lib/nav'
   import { player } from '../lib/player.svelte'
@@ -175,8 +175,8 @@
           <button class="row" aria-current={player.current?.path === e.path ? 'true' : undefined} onclick={() => open(e)}>
             <span class="th">{#if e.thumb}<ThumbImg url={e.thumb + '&v=256'} kind={e.kind} iconSize={20} />{:else}<KindIcon kind={e.kind} size={20} />{/if}</span>
             <span class="txt">
-              <span class="name" title={e.name}>{tr(e.label ?? e.name)}</span>
-              <span class="sub" title={e.location}>{e.location?.split('/').pop()}{e.offline ? ' · offline' : ''}</span>
+              <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
+              <span class="sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location?.split('/').pop())}{e.offline ? ' · offline' : ''}</span>
             </span>
             <span class="dur">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>
           </button>

@@ -3,6 +3,7 @@
   import type { Entry } from '../lib/api'
   import { sound } from '../lib/sound'
   import ThumbImg from './ThumbImg.svelte'
+  import { sfw } from '../lib/sfw.svelte'
 
   // Overlay shown over a tile's frame while hovering: cover video, cover image, or sprite scrub.
   let { entry, frac, hoverSound, hoverVolume }: {
@@ -12,8 +13,8 @@
     hoverVolume: number
   } = $props()
 
-  const hover = $derived(entry.item?.hover)
-  const spriteUrl = $derived(!entry.item && entry.thumb ? entry.thumb.replace('/api/thumb/', '/api/sprite/') : '')
+  const hover = $derived(sfw.hidesPic(entry.item?.hover?.url) ? undefined : entry.item?.hover)
+  const spriteUrl = $derived(!entry.item && entry.thumb && !sfw.hidesPic(entry.thumb) ? entry.thumb.replace('/api/thumb/', '/api/sprite/') : '')
   const frame = $derived(Math.max(0, Math.min(9, Math.floor(frac * 10))))
 
   let host: HTMLDivElement | undefined = $state()
@@ -22,7 +23,7 @@
 
   onMount(() => {
     const h = entry.item?.hover
-    if (h?.kind !== 'video' || !host) return
+    if (h?.kind !== 'video' || !host || sfw.hidesPic(h.url)) return
     const v = document.createElement('video')
     v.loop = true
     v.playsInline = true

@@ -20,7 +20,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import type { Entry } from '../lib/api'
   import type { Sel } from '../lib/selection'
   import type { SortBy } from '../lib/sort'
@@ -72,7 +72,7 @@
   const words = (e: Entry) =>
     [
       type(e), e.durationMs ? duration(e.durationMs) : '', e.kind === 'dir' ? '' : humanSize(e.size), e.mtime ? DAY.format(e.mtime) : '',
-      list === 'below' ? e.location : list === 'library' ? e.location : '',
+      list === 'below' || list === 'library' ? sfw.beside(e.path, e.location) : '',
     ].filter(Boolean).join(' · ')
   // The button opens the menu a mouse gets with its other button.
   function more(e: MouseEvent) {
@@ -82,7 +82,7 @@
 
 {#snippet name(e: Entry)}
   <span class="words">
-    <span class="t main" title={e.label ? `${e.label} (${e.name})` : e.name}>{tr(e.label ?? e.name)}</span>
+    <span class="t main" title={tipOf(e)}>{nameOf(e)}</span>
     {#if e.favorite}<span class="fav" role="img" aria-label="Favourite"><Icon name="heart" size={13} fill /></span>{/if}
     {#if e.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}
   </span>
@@ -95,13 +95,13 @@
         <div class="row slim" class:offline={e.offline}>
           <RowThumb entry={e} />
           <span class="two">{@render name(e)}<span class="t sub">{words(e)}{e.offline ? ' · offline' : ''}</span></span>
-          <button class="more" aria-label="More for {e.name}" tabindex="-1" onpointerdown={(ev) => ev.stopPropagation()}
+          <button class="more" aria-label="More for {nameOf(e)}" tabindex="-1" onpointerdown={(ev) => ev.stopPropagation()}
             ondblclick={(ev) => ev.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
         </div>
       {:else}
         <div class="row" class:offline={e.offline} style="grid-template-columns:{template}; column-gap:{COL_GAP}px; padding:0 {ROW_PAD}px">
           {#each cols as c (c.id)}
-            {#if c.id === 'name'}<span class="name"><RowThumb entry={e} />{#if list === 'below'}<span class="two">{@render name(e)}{#if e.location}<span class="t sub" title={e.location}>{e.location}</span>{/if}</span>{:else}{@render name(e)}{/if}</span>
+            {#if c.id === 'name'}<span class="name"><RowThumb entry={e} />{#if list === 'below'}<span class="two">{@render name(e)}{#if e.location}<span class="t sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location)}</span>{/if}</span>{:else}{@render name(e)}{/if}</span>
             {:else if c.id === 'kind'}<span class="t dim">{type(e)}</span>
             {:else if c.id === 'duration'}<span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
             {:else if c.id === 'size'}<span class="t right dim">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>
@@ -109,7 +109,7 @@
               {@const at = c.id === 'mtime' ? e.mtime : e.added}
               <span class="t dim" title={at ? FULL.format(at) : ''}>{at ? DAY.format(at) : ''}{#if at}<small>{TIME.format(at)}</small>{/if}</span>
             {:else if c.id === 'resolution'}<span class="t dim">{e.width && e.height ? `${e.width}×${e.height}` : ''}</span>
-            {:else}<span class="t dim">{e.location ?? ''}{e.offline ? ' · offline' : ''}</span>{/if}
+            {:else}<span class="t dim">{sfw.beside(e.path, e.location)}{e.offline ? ' · offline' : ''}</span>{/if}
           {/each}
         </div>
       {/if}

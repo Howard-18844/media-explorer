@@ -10,6 +10,7 @@ import { phoneLang, phoneQueue, phoneSubs, type PhoneRequest } from './phone'
 import { clampSeek, displayTime, withStart } from './remux'
 import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
 import { playerText } from './playerText.svelte'
+import { HIDDEN, sfw } from './sfw.svelte'
 import { chainFor, matchFor, neutral, type Compare } from './soundMath'
 import { elVolume, SoundOut } from './soundOut'
 import { withLoop, type Loop } from './soundSettings'
@@ -290,10 +291,11 @@ class Player {
   }
   private setMetadata(e: Entry) {
     if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
-    const art = this.privacy ? '' : this.source.poster || (e.thumb ? e.thumb + '&v=512' : '')
+    const secret = this.secret(e)
+    const art = secret ? '' : this.source.poster || (e.thumb ? e.thumb + '&v=512' : '')
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: this.privacy ? 'Media Explorer' : e.label ?? e.name, artist: this.privacy ? '' : this.source.title,
+        title: secret ? 'Media Explorer' : e.label ?? e.name, artist: secret ? '' : this.source.title,
         artwork: art ? [{ src: new URL(art, location.href).href, sizes: '512x512' }] : [],
       })
     } catch { /* unsupported */ }
@@ -823,6 +825,12 @@ class Player {
   setPrivacy(on: boolean) {
     this.privacy = on
     writePref('me.privacy', on ? '1' : '0')
+    this.retell()
+  }
+  // secret: the notification does not say what plays, for "Blur covers" or SFW mode.
+  private secret(e: Entry | null) { return this.privacy || sfw.hides(e?.path) }
+  // retell says anew what plays, after something changed about how.
+  retell() {
     if (this.current) this.setMetadata(this.current)
     this.tellNative()
   }
@@ -1013,13 +1021,16 @@ class Player {
     const pref = readPref('me.subLang')
     this.mxNote = 'Playing in the phone\u2019s player.'
     // Subtitles must not hold the video up: without an answer soon it starts with those inside it.
+    await sfw.know(this.queue)
     const tracks = await Promise.race([api.subtitles(e.id).catch(() => []), new Promise<SubTrack[]>((r) => setTimeout(() => r([]), 2500))])
     if (seq !== this.loadSeq) return
     const { whole, ...q } = phoneQueue(this.queue, this.index, this.order, place)
     q.items[q.index].subs = phoneSubs(tracks, null, pref)
+    const hidden = q.items.filter((i) => sfw.hides(i.path))
+    for (const i of hidden) i.title = HIDDEN
     const req: PhoneRequest = {
-      ...q, positionMs: Math.round(startMs ?? place(e)), subLang: phoneLang(tracks, null, pref), from: this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
-      background: this.background, privacy: this.privacy, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx, lang: playerText.lang,
+      ...q, positionMs: Math.round(startMs ?? place(e)), subLang: phoneLang(tracks, null, pref), from: hidden.length ? '' : this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
+      background: this.background, privacy: this.privacy || hidden.length > 0, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx, lang: playerText.lang,
     }
     if (!native.openVideo(JSON.stringify(req))) {
       this.mxNote = ''
@@ -1091,7 +1102,7 @@ class Player {
       const wanted = this.subId ?? pickTrack(tracks, readPref('me.subLang'), false)?.id
       this.mxNote = 'Playing in MX Player. Your place is saved here when you leave it.'
       native.openMx(JSON.stringify({
-        path: e.path, url: video.url, title: e.label ?? e.name, positionMs: Math.round(pos), durationMs: Math.round(this.duration * 1000), kind: e.kind,
+        path: e.path, url: video.url, title: sfw.name(e.path, e.label ?? e.name), positionMs: Math.round(pos), durationMs: Math.round(this.duration * 1000), kind: e.kind,
         subs: files.map((t, i) => ({ url: subs[i].url, name: t.label, on: t.id === wanted })),
       }))
     } catch (err) {
@@ -1145,10 +1156,11 @@ class Player {
   private tellNative() {
     if (!native) return
     const e = this.current
-    const art = this.privacy ? '' : this.source.poster || e?.thumb || ''
+    const secret = this.secret(e)
+    const art = secret ? '' : this.source.poster || e?.thumb || ''
     // null ends the app's playback service, so it is only sent when nothing is open any more.
     native.nowPlaying(JSON.stringify(e ? {
-      title: this.privacy ? 'Media Explorer' : e.label ?? e.name, artist: this.privacy ? '' : this.source.title, art: art && !/[?&]v=/.test(art) ? art + '&v=512' : art, playing: !this.paused,
+      title: secret ? 'Media Explorer' : e.label ?? e.name, artist: secret ? '' : this.source.title, art: art && !/[?&]v=/.test(art) ? art + '&v=512' : art, playing: !this.paused,
       positionMs: Math.round(this.time * 1000), durationMs: Math.round(this.duration * 1000), rate: this.rate, video: this.isVideo,
     } : null))
   }

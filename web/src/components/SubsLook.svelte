@@ -1,5 +1,6 @@
 <script lang="ts">
   import { player } from '../lib/player.svelte'
+  import { sfw } from '../lib/sfw.svelte'
   import { say } from '../lib/playerText.svelte'
   import { soundStore } from '../lib/soundStore.svelte'
   import { defaults, type SoundSettings } from '../lib/soundSettings'
@@ -10,7 +11,7 @@
   const set = (p: Partial<SoundSettings['subs']>) => soundStore.set('subs', { ...look, ...p })
   const COLORS = [['#ffffff', 'White'], ['#ffe27a', 'Yellow'], ['#9fe3b4', 'Green'], ['#a9d4ff', 'Blue'], ['#c9c9c9', 'Grey']] as const
   const changed = $derived(JSON.stringify(look) !== JSON.stringify(defaults().subs))
-  const picture = $derived(player.isVideo && player.current?.thumb && !player.privacy ? player.current.thumb + '&v=512' : '')
+  const picture = $derived(player.isVideo && player.current?.thumb && !player.privacy ? sfw.pic(player.current.thumb + '&v=512') : '')
 </script>
 
 <div class="view" style={subsVars(look)} aria-hidden="true">

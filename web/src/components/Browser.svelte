@@ -17,7 +17,13 @@
   import { clear, click, remap, selectAll, type Sel } from '../lib/selection'
   import { isBelow, isLibrary } from '../lib/nav'
   import { actions, canQueue } from '../lib/actions.svelte'
-  import { SORT_LABELS, sortEntries, type SortBy } from '../lib/sort'
+  import { SORT_LABELS, firstOrder, keepSort, newSeed, readSeed, readSort, sortEntries, type SortBy } from '../lib/sort'
+  import type { SearchSort } from '../lib/search'
+  import { nameOf } from '../lib/sfw.svelte'
+  import { blockedTags } from '../lib/blocked.svelte'
+  import { lengths } from '../lib/lengths.svelte'
+  import BlockedNote from './BlockedNote.svelte'
+  import Icon from './Icon.svelte'
   import { cards } from '../lib/cards.svelte'
   import { hasCard } from '../lib/works'
   import Grid from './Grid.svelte'
@@ -31,16 +37,18 @@
   import { keysBlocked } from '../lib/overlay'
 
   let {
-    path, entries, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = 'This folder is empty',
+    path, entries: given, left = 0, onSort = null, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = 'This folder is empty',
     onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags,
     onMark, toggles = [], onTracks = null,
   }: {
     path: string
     entries: Entry[]
+    left?: number // how many the server already left out for a blocked tag
+    onSort?: ((s: SearchSort) => void) | null // set where the server sorts: the entries come in their order
     view: 'grid' | 'details'
     tileSize: number
     settings: UserSettings
-    // Applied whenever the location changes (a library's default sort); null keeps the current sort.
+    // The sort of a library nobody chose one for yet.
     initialSort?: { sort: SortBy; order: 'asc' | 'desc' } | null
     // A request to select the entry with this path once it is listed (seq makes repeats distinct).
     // scrollTop restores a remembered scroll position instead of just revealing the entry;
@@ -65,32 +73,29 @@
 
   const inLibrary = $derived(isLibrary(path) || flat)
 
-  // Sort is session-only component state.
+  // Works with a tag the user never wants to see stay out until asked for.
+  const entries = $derived(blockedTags.seen(given))
+  const leftOut = $derived(left + (given.length - entries.length || given.filter((e) => e.blocked).length))
+
+  // The sort is remembered: one for all folders, one per library, one for search.
   let sortBy = $state<SortBy>('name')
   let order = $state<'asc' | 'desc'>('asc')
-  // A location with its own default sort (a library) applies it on entry; the folder sort in use
-  // before is restored when leaving for a folder.
+  let seed = $state(readSeed())
+  const place = $derived(flat || isLibrary(path) ? path : 'folders')
   let sortedFor: string | null = null
-  let folderSort: { sortBy: SortBy; order: 'asc' | 'desc' } | null = null
   $effect.pre(() => {
     const p = path
     untrack(() => {
       if (p === sortedFor) return
       sortedFor = p
-      if (initialSort) {
-        folderSort ??= { sortBy, order }
-        sortBy = initialSort.sort
-        order = initialSort.order
-      } else if (folderSort) {
-        ;({ sortBy, order } = folderSort)
-        folderSort = null
-      }
+      const s = readSort(place)
+      sortBy = s?.by ?? initialSort?.sort ?? 'name'
+      order = s?.order ?? initialSort?.order ?? 'asc'
     })
   })
   // The search has kinds of its own.
   const hidden = $derived(path === 'search' ? [] : hiddenKinds)
-  const sorted = $derived(sortEntries(ofKinds(entries, hidden), sortBy, order, !inLibrary))
-  const kindCounts = $derived.by(() => {
+    const kindCounts = $derived.by(() => {
     const n: Record<KindGroup, number> = { dir: 0, video: 0, audio: 0, image: 0, text: 0, other: 0 }
     for (const e of entries) n[kindGroup(e)]++
     return n
@@ -99,6 +104,18 @@
     hiddenKinds = h
     saveHidden(h)
   }
+  function setSort(by: SortBy, o: 'asc' | 'desc') {
+    sortBy = by
+    order = o
+    keepSort(place, by, o)
+    onSort?.({ by, order: o, seed })
+  }
+  function shuffle() {
+    seed = newSeed()
+    onSort?.({ by: sortBy, order, seed })
+  }
+  $effect(() => { if (sortBy === 'duration' && !onSort) void lengths.want(entries) })
+  const sorted = $derived(onSort ? entries : sortEntries(ofKinds(entries, hidden), sortBy, order, !inLibrary, { seed, folderMs: sortBy === 'duration' ? lengths.ms : undefined }))
 
   // Full cards say more under the title.
   const full = $derived(!cards.compact && sorted.some(hasCard))
@@ -202,8 +219,8 @@
   }
 
   function sort(by: SortBy) {
-    if (sortBy === by) order = order === 'asc' ? 'desc' : 'asc'
-    else { sortBy = by; order = 'asc' }
+    if (sortBy === by) setSort(by, order === 'asc' ? 'desc' : 'asc')
+    else setSort(by, firstOrder(by))
   }
 
   function open(e: Entry, forceFolder: boolean) {
@@ -267,6 +284,7 @@
           },
           { label: 'Add to playlist…', hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
           { label: 'Select several', touch: true, action: () => { picking = true } },
+          { label: 'Cover and PV…', hidden: menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
           { label: 'Tags…', disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
           { label: 'Properties', action: () => onPreview(menu!.entry) },
           ...files.items(marked()),
@@ -291,23 +309,25 @@
       <button class="toggle" aria-pressed={t.on} title={t.title} onclick={t.onToggle}>{t.label}</button>
     {/each}
     {#if path !== 'search'}<KindFilter {hidden} counts={kindCounts} toggles={toggles.filter((t) => !t.pill)} onChange={setHidden} />{/if}
+    <BlockedNote count={leftOut} />
     <span class="count"></span>
     <div class="sorts"><label class="sortby">
       <span>Sort by</span>
-      <select class="field" aria-label="Sort by" value={sortBy} onchange={(e) => { sortBy = e.currentTarget.value as SortBy }}>
+      <select class="field" aria-label="Sort by" value={sortBy} onchange={(e) => { const by = e.currentTarget.value as SortBy; setSort(by, firstOrder(by)) }}>
         {#each SORT_LABELS as o (o.by)}<option value={o.by}>{o.label}</option>{/each}
       </select>
     </label>
-    <button class="iconbtn" aria-label={order === 'asc' ? 'Ascending' : 'Descending'} title={order === 'asc' ? 'Ascending' : 'Descending'}
-      onclick={() => (order = order === 'asc' ? 'desc' : 'asc')}>
+    {#if sortBy === 'random'}<button class="iconbtn" aria-label="Shuffle again" title="Shuffle again" onclick={shuffle}><Icon name="shuffle" size={17} /></button>
+    {:else}<button class="iconbtn" aria-label={order === 'asc' ? 'Ascending' : 'Descending'} title={order === 'asc' ? 'Ascending' : 'Descending'}
+      onclick={() => setSort(sortBy, order === 'asc' ? 'desc' : 'asc')}>
       {#if order === 'asc'}
         <svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
       {:else}
         <svg viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4" /></svg>
       {/if}
-    </button></div>
+    </button>{/if}</div>
   </div>
-  {#if entries.length === 0}<p class="empty">{emptyText}</p>
+  {#if entries.length === 0}<p class="empty">{leftOut && emptyText ? 'Everything here has a tag you never want to see.' : emptyText}</p>
   {:else if sorted.length === 0}
     <div class="empty act"><p>None of the {entries.length.toLocaleString()} items here are of the kinds you chose to see.</p><button class="btn" onclick={() => setHidden([])}>Show all kinds</button></div>
   {/if}
@@ -339,7 +359,7 @@
   .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 12px 14px 16px; }
-  .sortbar { flex-wrap: wrap; }
+  .sortbar { flex-wrap: wrap; container-type: inline-size; }
   .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .toggle:hover { background: var(--hover); }
   .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
@@ -347,7 +367,7 @@
   .sorts { display: flex; align-items: center; gap: 8px; flex: none; }
   .sortby { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
   .sortby select { height: 30px; font-size: 13px; font-weight: 500; }
-  @media (max-width: 479px) { .sortby span { display: none; } }
+  @container (max-width: 760px) { .sortby span { display: none; } }
   .empty { position: absolute; top: 120px; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; }
   .empty.act { z-index: 1; display: grid; justify-items: center; gap: 14px; padding: 0 24px; pointer-events: auto; }
   .empty.act p { margin: 0; text-wrap: balance; }

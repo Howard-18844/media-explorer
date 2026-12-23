@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Entry, WorkEdition } from '../lib/api'
+  import { sfw } from '../lib/sfw.svelte'
   import Icon from './Icon.svelte'
   import { langName, workLink } from '../lib/works'
 
@@ -10,6 +11,7 @@
     site?: string
     onOpen: (e: Entry) => void
   } = $props()
+  const secret = $derived(sfw.hides(path))
   const here = $derived(editions.filter((e) => e.current || e.copies?.length))
   const missing = $derived(editions.filter((e) => !e.current && !e.copies?.length))
   const inside = (e: Entry) => path === e.path || path.startsWith(e.path + '/') || e.path.startsWith(path + '/')
@@ -17,16 +19,16 @@
 
 <div class="eds">
   {#each here as e (e.code)}
-    {#if e.current}<span class="ed now" aria-current="true" title={e.code}>{langName(e)}</span>{/if}
+    {#if e.current}<span class="ed now" aria-current="true" title={secret ? undefined : e.code}>{langName(e)}</span>{/if}
     {#each (e.copies ?? []).filter((c) => !(e.current && inside(c))) as c (c.path)}
-      <button class="ed" class:off={c.offline} title="{e.code}: {c.path}" onclick={() => onOpen(c)}>
-        <span>{e.current ? 'Another copy' : langName(e)}</span><span class="at">{c.offline ? 'Offline, ' : ''}{c.location}</span>
+      <button class="ed" class:off={c.offline} title={sfw.hides(c.path) ? undefined : `${e.code}: ${c.path}`} onclick={() => onOpen(c)}>
+        <span>{e.current ? 'Another copy' : langName(e)}</span><span class="at">{c.offline ? 'Offline, ' : ''}{sfw.beside(c.path, c.location)}</span>
       </button>
     {/each}
   {/each}
   {#if missing.length}
     <span class="not">Not here:
-      {#each missing as e, i (e.code)}<a href={workLink({ source: 'dlsite', code: e.code, site })} title="{e.code} on DLsite" target="_blank" rel="noopener noreferrer">{langName(e)}<Icon name="out" size={11} /><span class="say"> on DLsite, opens in a new tab</span></a>{i < missing.length - 1 ? ', ' : ''}{/each}
+      {#each missing as e, i (e.code)}{#if secret}{langName(e)}{:else}<a href={workLink({ source: 'dlsite', code: e.code, site })} title="{e.code} on DLsite" target="_blank" rel="noopener noreferrer">{langName(e)}<Icon name="out" size={11} /><span class="say"> on DLsite, opens in a new tab</span></a>{/if}{i < missing.length - 1 ? ', ' : ''}{/each}
     </span>
   {/if}
 </div>

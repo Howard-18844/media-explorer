@@ -4,7 +4,7 @@
   import { player } from '../lib/player.svelte'
   import { fraction, resumeAt } from '../lib/progress'
   import { fmtTime } from '../lib/time'
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, tipOf } from '../lib/sfw.svelte'
   import { foldersAbove, keepOpen, openAtFirst, openIn, treeOf, type TreeNode } from '../lib/tree'
   import Icon from './Icon.svelte'
   import MarkButtons, { type OnMark } from './MarkButtons.svelte'
@@ -59,7 +59,7 @@
 </script>
 
 {#snippet ends(e: Entry)}
-  <span class="ends"><MarkButtons entry={e} {onMark} compact />{#if files.allowed}<button class="more" aria-label="More for {e.label ?? e.name}" title="More" aria-haspopup="menu" onclick={(ev) => more(ev, e)}><Icon name="dots" size={16} /></button>{/if}</span>
+  <span class="ends"><MarkButtons entry={e} {onMark} compact />{#if files.allowed}<button class="more" aria-label="More for {nameOf(e)}" title="More" aria-haspopup="menu" onclick={(ev) => more(ev, e)}><Icon name="dots" size={16} /></button>{/if}</span>
 {/snippet}
 
 {#snippet level(all: TreeNode[], label: string)}
@@ -76,13 +76,13 @@
               <span class="lead" class:on><Icon name="chevron" size={14} /></span>
               <RowThumb entry={e} track />
               <span class="words">
-                <span class="name" title={e.name}>{tr(e.label ?? e.name)}</span>
+                <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side"><span>{count(n)}</span>{#if n.ms}<span class="time">{fmtTime(n.ms)}</span>{/if}</span>
               </span>
             </button>
             {@render ends(e)}
           </div>
-          {#if on}<div class="in">{@render level(n.children, e.label ?? e.name)}</div>{/if}
+          {#if on}<div class="in">{@render level(n.children, nameOf(e))}</div>{/if}
         </li>
       {:else}
         {@const p = player.progressFor(e)}
@@ -98,7 +98,7 @@
               </span>
               <RowThumb entry={e} {poster} track />
               <span class="words">
-                <span class="name" title={e.name}>{tr(e.label ?? e.name)}</span>
+                <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side">
                   {#if resumeAt(p) > 0}<span class="prog" title="Stopped at {fmtTime(p!.positionMs)}"><span style="width:{fraction(p) * 100}%"></span></span>{/if}
                   <span class="time">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>

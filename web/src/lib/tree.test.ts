@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Entry, FolderData } from './api'
-import { foldersAbove, keepOpen, openAtFirst, openIn, tracksOf, treeOf } from './tree'
+import { foldersAbove, keepOpen, openAtFirst, openIn, shownTracks, tracksOf, treeOf } from './tree'
 
 const e = (path: string, kind: Entry['kind'] = 'audio', durationMs = 10): Entry => ({ id: 1, name: path, path, kind, size: 0, mtime: 0, durationMs })
 const list = [e('W/0.mp4', 'video'), e('W/mp3', 'dir'), e('W/mp3/1.mp3'), e('W/mp3/x', 'dir'), e('W/mp3/x/2.mp3'), e('W/mp3 b', 'dir'), e('W/mp3 b/3.mp3')]
@@ -48,4 +48,10 @@ describe('what is open', () => {
     keepOpen('W', ['a'])
     expect(openIn('W')).toEqual(['a'])
   })
+})
+
+it('leaves out what has a blocked tag, folder and all', () => {
+  const b = (path: string, kind = 'audio') => ({ path, kind, blocked: true }) as Entry
+  const d = { tracks: [], tree: [e('W/1'), b('W/x', 'dir'), b('W/x/2')] } as unknown as FolderData
+  expect(shownTracks(d).map((t) => t.path)).toEqual(['W/1'])
 })

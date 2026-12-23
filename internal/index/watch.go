@@ -200,6 +200,13 @@ func (w *Watcher) Rescan(ctx context.Context, root config.Root, rel string) erro
 	return scan(ctx, root, rel, true)
 }
 
+// RescanDir scans only what is directly in rel, under the same lock.
+func (w *Watcher) RescanDir(ctx context.Context, root config.Root, rel string) error {
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
+	return w.S.ScanDir(ctx, root, rel, false)
+}
+
 // WatchTree watches path and its subdirectories, e.g. a drive mounted after
 // Run started. It is safe to call while Run is active and does nothing when
 // Run is not.

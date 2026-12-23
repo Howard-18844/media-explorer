@@ -160,7 +160,7 @@ func newSite(t *testing.T) *site {
 				g = `{"name":"Married Woman","id":219}`
 			}
 			w.Write([]byte(`[{"workno":"RJ01394299","work_name":"【贖罪×凌辱】刺青極妻、淫罪奉仕","maker_name":"ゆずゆず製作所","regist_date":"2025-05-23 00:00:00",
-				"rate_average_star":"45","genres":[` + g + `],"creaters":{"voice_by":[{"name":"佐々木サキ"}],"created_by":[{"name":"甘海老"}],"scenario_by":[{"name":"甘海老"},{"name":"龍生"}],"illust_by":[{"name":"oekakizuki"}],"music_by":[{"name":"音の人"}]}}]`))
+				"rate_average_star":"45","age_category":3,"options":"SND#JPN#TRI","genres":[` + g + `],"creaters":{"voice_by":[{"name":"佐々木サキ"}],"created_by":[{"name":"甘海老"}],"scenario_by":[{"name":"甘海老"},{"name":"龍生"}],"illust_by":[{"name":"oekakizuki"}],"music_by":[{"name":"音の人"}]}}]`))
 		case strings.Contains(p, "/fsr/ajax/") && strings.Contains(r.RequestURI, "%20"): // as the real one does
 			w.WriteHeader(403)
 		case strings.Contains(p, "/fsr/ajax/"):
@@ -460,6 +460,11 @@ func TestPass_WorksFoundBeforeGetTheirCredits(t *testing.T) {
 	var n, manual int
 	s.DB.QueryRow(`SELECT COUNT(*) FROM work_terms WHERE kind='illust' AND name='oekakizuki'`).Scan(&n)
 	s.DB.QueryRow(`SELECT COUNT(*) FROM works WHERE manual=1 AND rel='ASMR/mine' AND title<>'old'`).Scan(&manual)
+	var age, langs string
+	s.DB.QueryRow(`SELECT age, langs FROM work_facts WHERE code='RJ01394299'`).Scan(&age, &langs)
+	if age != AgeAdult || langs != ",ja," {
+		t.Errorf("facts: %q %q", age, langs)
+	}
 	if n != 2 || manual != 1 {
 		t.Errorf("credits on %d works, typed-in one kept: %d", n, manual)
 	}

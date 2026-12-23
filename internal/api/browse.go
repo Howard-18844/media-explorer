@@ -234,6 +234,9 @@ func (s *server) ls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entries, err := buildEntries(s.Deps, userID(r), rows, sortSpec{Key: sortKey, Desc: order == "desc", DirsFirst: true})
+	if err == nil {
+		err = s.unblockInside(userID(r), root.Name, rel, entries)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

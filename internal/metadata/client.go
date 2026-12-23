@@ -225,6 +225,10 @@ type dlProduct struct {
 	} `json:"genres"`
 	TypeName string          `json:"work_type_string"`
 	Thumb    json.RawMessage `json:"image_thumb"`
+	Main     json.RawMessage `json:"image_main"` // these four as they may be: see media
+	Samples  json.RawMessage `json:"image_samples"`
+	Movies   json.RawMessage `json:"movies"`
+	Trials   json.RawMessage `json:"trials"`
 	Creators json.RawMessage `json:"creaters"` // an object, or [] when there are none
 	Editions []struct {
 		Workno string `json:"workno"`
@@ -238,6 +242,7 @@ type dlProduct struct {
 	AgeCategory json.RawMessage `json:"age_category"`      // 1 all ages, 2 R-15, 3 adults only
 	Votes       json.RawMessage `json:"rate_count_detail"` // {"5": 768, …}
 	Site        string          `json:"site_id"`
+	Options     json.RawMessage `json:"options"` // "SND#JPN#DLP#REV", its languages among them
 }
 
 func (c *Client) dlProduct(ctx context.Context, code, locale string) (dlProduct, error) {
