@@ -5,3 +5,12 @@ testdata/fixtures/
 .git
 .superpowers
 android
+web/dist
+backup/
+.env
+.dev
+.claude
+*.tar.gz
+docs
+e2e
+testdata/demo/

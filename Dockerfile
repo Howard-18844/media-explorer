@@ -1,16 +1,24 @@
 FROM node:22-bookworm-slim AS web
 WORKDIR /web
-COPY web/ /web/
-RUN if [ -f package.json ]; then npm ci && npm run build; else mkdir -p dist; fi
+# The packages first: they are installed again only when the list of them changes.
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
 
 FROM golang:1.26-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
-COPY --from=web /web/dist/ /src/web/dist/
+# Only what the program is made of, so that other files do not cause a build.
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY web/embed.go web/
+COPY --from=web /web/dist/ web/dist/
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/media-explorer ./cmd/media-explorer
+# What was compiled before is kept, so only changed packages are compiled.
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/media-explorer ./cmd/media-explorer
 
 FROM golang:1.26-trixie AS test
 RUN sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources \
