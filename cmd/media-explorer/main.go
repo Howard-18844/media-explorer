@@ -26,9 +26,11 @@ import (
 	"github.com/davidho/media-explorer/internal/db"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/jumps"
 	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/metadata"
@@ -105,6 +107,12 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	gate := idle.New(cfg.IdleWait)
 	q.Hold = gate.Left
 	registerJobs(q, store, roots, runner, gen, bus)
+	// Read jump points and make helper copies ahead of time, while nobody uses the app.
+	points := &jumps.Reader{Store: store, Roots: roots, Live: monitor, R: runner, Q: q}
+	copies := &helpers.Maker{Store: store, Roots: roots, Live: monitor, R: runner, Q: q, Dir: filepath.Join(dataDir, "helpers"), Free: helpers.DiskFree}
+	copies.Start()
+	q.Handle(jumps.Job, points.Handler())
+	q.Handle(helpers.Job, copies.Handler())
 	q.Start(ctx)
 
 	// Drive state must be known before the first scan so an unplugged drive
@@ -171,6 +179,23 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		go func() { defer wg.Done(); meta.Run(ctx) }()
 	}
 
+	// And again now and then: scans find new videos. The queue takes no file twice.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(10 * time.Minute)
+		defer tick.Stop()
+		for {
+			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx)); err != nil && ctx.Err() == nil {
+				slog.Warn("could not queue background work", "err", err)
+			}
+			select {
+			case <-tick.C:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	ui, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return fmt.Errorf("ui fs: %w", err)
@@ -186,7 +211,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
-		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Pieces: streamer,
+		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Pieces: streamer, Helpers: copies,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
 				"volumes": volumeCounts(monitor.List())}

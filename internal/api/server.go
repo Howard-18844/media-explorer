@@ -17,6 +17,7 @@ import (
 
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
@@ -65,6 +66,8 @@ type Deps struct {
 	Checker Checker
 	// Pieces streams converted media in short pieces; nil: only in one go.
 	Pieces *pieces.Streamer
+	// Helpers keeps copies of videos that play directly; nil: none are used.
+	Helpers *helpers.Maker
 }
 
 type server struct {
@@ -129,6 +132,7 @@ func (s *server) handler() http.Handler {
 	s.registerSubtitles(in)
 	s.registerSound(in)
 	s.registerPieces(in)
+	s.registerHelpers(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

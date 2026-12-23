@@ -381,6 +381,11 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		out.URL = u
 		out.VideoCopy = &vcopy
 	}
+	// Asked for the file as it is: a copy that plays directly is better than converting.
+	// force: it was tried and did not show, so the original is converted.
+	if u := s.helperURL(r, row, v, q.Get("hevc") == "1"); u != "" && mode != "direct" && height == 0 && q.Get("force") != "1" {
+		mode, out.URL, out.VideoCopy = "direct", u, nil
+	}
 	out.Mode = mode
 	if (mode == "remux" || mode == "transcode") && s.Pieces != nil && row.DurationMs > 0 {
 		out.Pieces = "/api/pieces/" + id + "?mode=remux"
