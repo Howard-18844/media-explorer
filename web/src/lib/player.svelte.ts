@@ -6,6 +6,7 @@ import { api, type Entry, type PlayInfo } from './api'
 import { nextIndex, prevIndex, shuffled, type Repeat } from './playlist'
 import { countsAsWatched, resumeAt, shouldSave, type Progress } from './progress'
 import { native, onNative } from './native'
+import { canPieces, canPlaylist, leavePieces, leavePrimed, PieceStream, playlistUrl, prime } from './pieces'
 import { phoneLang, phoneQueue, phoneSubs, type PhoneRequest } from './phone'
 import { clampSeek, displayTime, withStart } from './remux'
 import { activeCues, parseVTT, pickTrack, prefFor, type Cue, type SubTrack } from './subtitles'
@@ -73,6 +74,18 @@ class Player {
   progress = $state<Record<string, Progress | null>>({})
 
   private el: HTMLVideoElement | null = null
+  private pieces: PieceStream | null = null // converted video that comes in pieces, see pieces.ts
+  private playlist = false // the browser fetches the pieces itself (older iPhones)
+  // piped: the stream comes in one go, so the element knows only the time since it began.
+  private get piped() {
+    return streamed(this.info) && !this.pieces && !this.playlist
+  }
+  private dropPieces() {
+    this.pieces?.close()
+    this.pieces = null
+    if (this.playlist) leavePieces()
+    this.playlist = false
+  }
   private offset = 0 // seconds where the current piped stream (remux/transcode) starts
   private forced = false // this load already asked the server to convert (force=1)
   private seekSeq = 0
@@ -136,7 +149,7 @@ class Player {
     const offs = [
       on('timeupdate', () => {
         if (!this.ready) return
-        this.time = streamed(this.info) ? displayTime(this.offset, el.currentTime) : el.currentTime
+        this.time = this.piped ? displayTime(this.offset, el.currentTime) : el.currentTime
         this.loopTick()
         if (!el.paused && shouldSave(Date.now(), this.lastSaved)) {
           this.save()
@@ -144,7 +157,7 @@ class Player {
         }
       }),
       on('durationchange', () => {
-        if (this.info?.durationMs) return
+        if (this.info?.durationMs) return // pieces are only offered when it is known
         const d = streamDuration(this.info, this.offset, el.duration)
         if (d > 0) this.duration = d
       }),
@@ -194,10 +207,13 @@ class Player {
       on('error', () => {
         if (!el.getAttribute('src')) return
         // The browser couldn't play what it was given: have the server convert it, once.
-        if (shouldRetry(this.info, this.forced, el.error?.code)) {
+        const inPieces = !!this.pieces || this.playlist
+        // A busy server never looks like a wrong format there.
+        if (shouldRetry(this.info, this.forced, inPieces ? 3 : el.error?.code)) {
           void this.load(this.index, this.time * 1000, { force: true, keepPaused: el.paused && !this.loading })
           return
         }
+        if (inPieces) return void this.reload(true)
         this.error = streamed(this.info)
           ? 'The video stopped. Another video may be converting on the server; try again in a moment, or seek to a new spot.'
           : 'This file could not be played.'
@@ -216,6 +232,7 @@ class Player {
       }),
       on('seeked', () => {
         this.syncPosition()
+        if (el.paused && this.pieces) this.loading = false
         if (this.info && this.info.mode !== 'unsupported' && el.getAttribute('src')) this.ready = true
       }),
       on('playing', () => {
@@ -311,6 +328,7 @@ class Player {
     if (this.el !== el) return
     this.detach?.()
     this.detach = null
+    this.dropPieces()
     this.out.leave(el)
     this.el = null
     this.clearActions()
@@ -334,7 +352,7 @@ class Player {
     await this.load(index, startMs)
   }
 
-  private async load(index: number, startMs?: number, opts: { force?: boolean; keepPaused?: boolean; here?: boolean } = {}) {
+  private async load(index: number, startMs?: number, opts: { force?: boolean; keepPaused?: boolean; here?: boolean; pipe?: boolean } = {}) {
     const seq = ++this.loadSeq
     this.forced = !!opts.force
     const e = this.queue[index]
@@ -348,6 +366,7 @@ class Player {
     // Stop the previous track first, so its events can't be saved as this one's position.
     this.ready = false
     this.clearMeta()
+    this.dropPieces()
     if (this.el) {
       this.pauseEl()
       this.el.removeAttribute('src')
@@ -416,7 +435,27 @@ class Player {
     if (opts.keepPaused === undefined) this.fillPhone() // not when the same video is loaded again: the user may have left full screen
     this.lastSaved = Date.now()
     this.time = start
-    if (streamed(info)) {
+    const atStart = () => {
+      this.syncPosition()
+      if (start > 0) el.currentTime = start
+      else this.ready = true
+    }
+    if (info.pieces && !opts.pipe && canPieces()) {
+      this.offset = 0
+      this.setMeta(el, seq, atStart)
+      const live = (f: () => void) => () => { if (seq === this.loadSeq) f() }
+      this.pieces = new PieceStream(el, info.pieces, start, this.duration, {
+        fail: live(() => void this.reload(true)),
+        changed: live(() => void this.reload(false)),
+        trouble: (msg) => { if (seq === this.loadSeq) { this.error = msg; if (msg) this.loading = false } },
+        complete: live(() => void this.primeNext(seq)),
+      })
+    } else if (info.pieces && !opts.pipe && canPlaylist(el)) {
+      this.offset = 0
+      this.playlist = true
+      this.setMeta(el, seq, atStart)
+      el.src = playlistUrl(info.pieces)
+    } else if (streamed(info)) {
       const k = snaps(info) ? await this.keyframeAt(e.id, start) : start
       if (seq !== this.loadSeq) return
       this.offset = k
@@ -427,16 +466,33 @@ class Player {
     } else {
       this.offset = 0
       // The resume seek happens once metadata is in; 'seeked' then marks the element ready.
-      this.setMeta(el, seq, () => {
-        this.syncPosition()
-        if (start > 0) el.currentTime = start
-        else this.ready = true
-      })
+      this.setMeta(el, seq, atStart)
       el.src = info.url
     }
     el.playbackRate = this.rate
     if (opts.keepPaused || this.sleptAt === seq) this.loading = false
     else el.play().catch(() => (this.loading = false))
+  }
+
+  // reload: the same file again at the same spot; pipe: in one go, as pieces don't work here.
+  private reload(pipe: boolean) {
+    const el = this.el
+    return this.load(this.index, this.time * 1000, { pipe, here: true, force: this.forced, keepPaused: !!el && el.paused && !this.loading })
+  }
+
+  // primeNext: all of this file has been fetched, so the server can begin with the next one.
+  private primed = -1
+  private async primeNext(seq: number) {
+    const e = this.queue[this.nextOne]
+    if (!e || this.primed === seq || this.repeat === 'one' || this.sleepTrack || (e.kind === 'video' && (this.canPhone || this.useMx))) return
+    this.primed = seq
+    try {
+      const info = await api.play(e.id, canHevc(), { q: this.quality })
+      if (seq !== this.loadSeq) return
+      const from = resumeAt(this.progressFor(e))
+      if (info.pieces && canPieces()) await prime(info.pieces, from / 1000)
+      else if (info.mode === 'direct') await api.warm(e.id, from)
+    } catch { /* it is only a head start */ }
   }
 
   // ---- subtitles ----
@@ -534,7 +590,7 @@ class Player {
     const el = this.el
     if (!el || !this.info || this.info.mode === 'unsupported') return
     // A piped stream that ended early would restart from its own start: reload at the kept spot.
-    if (el.ended && streamed(this.info)) {
+    if (el.ended && (this.piped || (this.pieces && endedEarly(this.info, 0, el.currentTime, this.duration)))) {
       this.error = ''
       this.seek(this.time, true)
       return
@@ -556,7 +612,7 @@ class Player {
     if (!el || !this.info || this.info.mode === 'unsupported') return false
     t = clampSeek(t, this.duration)
     this.time = t
-    if (streamed(this.info)) {
+    if (this.piped) {
       const info = this.info
       const id = this.current?.id
       const seq = ++this.seekSeq
@@ -573,7 +629,11 @@ class Player {
         el.playbackRate = this.rate
         if (resume) el.play().catch(() => {})
       })
-    } else el.currentTime = t
+    } else {
+      if (el.paused && this.pieces && !this.pieces.has(t)) this.loading = true
+      el.currentTime = t
+      if (play && el.paused) el.play().catch(() => {})
+    }
     return true
   }
   seekBy(d: number) {
@@ -972,6 +1032,7 @@ class Player {
     this.exitFullscreen()
     this.setSleep(0)
     this.save()
+    this.dropPieces()
     this.loadSeq++
     this.pauseEl()
     this.viewOpen = false
