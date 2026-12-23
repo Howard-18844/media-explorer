@@ -2,10 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"time"
+	"unicode/utf8"
 
 	"github.com/davidho/media-explorer/internal/recommend"
 	"github.com/davidho/media-explorer/internal/works"
@@ -15,7 +18,9 @@ import (
 
 const (
 	verdictWeight = 2.0
-	maxAnswers    = 12
+	maxAnswers    = 10
+	maxAnswerText = 200 // characters in one string of an answer
+	maxPickTerms  = 30  // tags in one answer, terms in one log line
 )
 
 func (s *server) registerPick(mux *http.ServeMux) {
@@ -23,6 +28,30 @@ func (s *server) registerPick(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pick/feedback", s.pickFeedback)
 	mux.Handle("GET /api/pick/export", s.Auth.RequireAdmin(http.HandlerFunc(s.pickExport)))
 }
+
+// picksRotateAt is how big the log gets before it becomes the one older file;
+// a variable so tests can shrink it.
+var picksRotateAt int64 = 20 << 20
+
+// badAnswers names what is too much in answers, which are kept in the log.
+func badAnswers(answers []recommend.Answer) string {
+	if len(answers) > maxAnswers {
+		return "too many answers"
+	}
+	for _, a := range answers {
+		if len(a.Tags) > maxPickTerms {
+			return "too many tags"
+		}
+		for _, v := range append([]string{a.Q, a.A}, a.Tags...) {
+			if utf8.RuneCountInString(v) > maxAnswerText {
+				return "an answer is too long"
+			}
+		}
+	}
+	return ""
+}
+
+func (s *server) olderPickLog() string { return filepath.Join(s.DataDir, "feedback", "picks.1.jsonl") }
 
 func (s *server) pickLog() string { return filepath.Join(s.DataDir, "feedback", "picks.jsonl") }
 
@@ -40,8 +69,8 @@ func (s *server) pick(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in, true) {
 		return
 	}
-	if len(in.Answers) > maxAnswers {
-		writeErr(w, http.StatusBadRequest, "too many answers")
+	if msg := badAnswers(in.Answers); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
 	out, err := s.choose(userID(r), in.Answers)
@@ -123,8 +152,8 @@ func (s *server) pickFeedback(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in, true) {
 		return
 	}
-	if len(in.Answers) > maxAnswers {
-		writeErr(w, http.StatusBadRequest, "too many answers")
+	if msg := badAnswers(in.Answers); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
 	root, row, code, msg := s.resolveEntry(in.Path)
@@ -157,7 +186,7 @@ func (s *server) pickFeedback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.logPick(map[string]any{"at": time.Now().UTC().Format(time.RFC3339), "user": uid,
-		"answers": in.Answers, "code": work.Code, "terms": terms, "good": in.Good}); err != nil {
+		"answers": in.Answers, "code": work.Code, "terms": terms[:min(len(terms), maxPickTerms)], "good": in.Good}); err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -177,6 +206,12 @@ func (s *server) logPick(v any) error {
 	if err := os.MkdirAll(filepath.Dir(s.pickLog()), 0o700); err != nil {
 		return err
 	}
+	if st, err := os.Stat(s.pickLog()); err == nil && st.Size() >= picksRotateAt {
+		// An export reading it can keep it from moving (Windows): try again next time.
+		if err := os.Rename(s.pickLog(), s.olderPickLog()); err != nil {
+			slog.Warn("rotating the picks log", "err", err)
+		}
+	}
 	f, err := os.OpenFile(s.pickLog(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -188,19 +223,35 @@ func (s *server) logPick(v any) error {
 	return err
 }
 
+// pickExport streams the older log and then the current one, as far as each
+// went when asked, without holding up new lines for a slow client.
 func (s *server) pickExport(w http.ResponseWriter, r *http.Request) {
-	var b []byte
+	var parts []io.Reader
 	if s.DataDir != "" {
 		s.pickMu.Lock()
 		var err error
-		b, err = os.ReadFile(s.pickLog())
+		for _, p := range []string{s.olderPickLog(), s.pickLog()} {
+			var f *os.File
+			var st os.FileInfo
+			if f, err = os.Open(p); os.IsNotExist(err) {
+				err = nil
+				continue
+			} else if err != nil {
+				break
+			}
+			defer f.Close()
+			if st, err = f.Stat(); err != nil {
+				break
+			}
+			parts = append(parts, io.LimitReader(f, st.Size()))
+		}
 		s.pickMu.Unlock()
-		if err != nil && !os.IsNotExist(err) {
+		if err != nil {
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
 	}
 	w.Header().Set("Content-Type", "application/jsonl")
 	w.Header().Set("Content-Disposition", `attachment; filename="picks.jsonl"`)
-	w.Write(b)
+	_, _ = io.Copy(w, io.MultiReader(parts...))
 }
