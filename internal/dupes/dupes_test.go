@@ -371,4 +371,16 @@ func TestDelete_WorkThatHoldsMore(t *testing.T) {
 	if r = del(want); len(r.Done) != 1 || !e.there("b/RJ1/1.mp3") {
 		t.Fatalf("%+v", r)
 	}
+
+	// As many files, only smaller, is asked about too.
+	e.write("a/RJ2/1.wav", "xxxx")
+	e.write("b/RJ2/1.mp3", "x")
+	e.scan.ScanAll(ctx)
+	for _, root := range []string{"A", "B"} {
+		e.db.Exec(`INSERT INTO works(root, rel, state, code, title, checked_at) VALUES(?,'RJ2','ok','RJ2','T',1)`, root)
+	}
+	less, err := e.s.Delete(ctx, []string{"A/RJ2"}, true, nil)
+	if err != nil || len(less.Done) != 0 || len(less.Ask) != 1 || !e.there("a/RJ2/1.wav") {
+		t.Fatalf("%+v %v", less, err)
+	}
 }

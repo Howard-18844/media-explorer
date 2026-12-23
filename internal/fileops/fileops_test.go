@@ -845,3 +845,36 @@ func TestBeside_NotOfALongerName(t *testing.T) {
 		t.Fatal(a.Beside)
 	}
 }
+
+// Covers and the PV chosen for a folder are kept by path: they follow it, also
+// when what they show lies inside, and go back with Undo.
+func TestRename_CoversFollow(t *testing.T) {
+	e := library(t)
+	for _, q := range []string{
+		`INSERT INTO folder_covers(root, rel, source, src_root, src_rel, at) VALUES('M','作品','file','M','作品/cover.jpg',1)`,
+		`INSERT INTO folder_pv(root, rel, choice, src_root, src_rel) VALUES('M','作品2','file','M','作品/音声/02.mp3')`,
+	} {
+		if _, err := e.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := `SELECT rel || ' ' || src_rel FROM folder_covers UNION ALL SELECT rel || ' ' || src_rel FROM folder_pv`
+	r := e.ok(e.s.Rename(ctx, []NewName{{"M/作品", "neu"}}, false))
+	e.same("followed", []string{"neu neu/cover.jpg", "作品2 neu/音声/02.mp3"}, e.strs(all))
+	e.ok(e.s.Undo(ctx, r.Batch))
+	e.same("back", []string{"作品 作品/cover.jpg", "作品2 作品/音声/02.mp3"}, e.strs(all))
+}
+
+// The move itself refuses a taken name, whatever was checked before it.
+func TestMove_NeverReplaces(t *testing.T) {
+	d := t.TempDir()
+	a, b := filepath.Join(d, "a"), filepath.Join(d, "b")
+	os.WriteFile(a, []byte("a"), 0o644)
+	os.WriteFile(b, []byte("b"), 0o644)
+	if err := testMove(a, b); !errors.Is(err, errTaken) {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(b); string(got) != "b" {
+		t.Fatal(string(got))
+	}
+}
