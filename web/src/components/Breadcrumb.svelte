@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { sfw } from '../lib/sfw.svelte'
-  import { folderOf, HISTORY, isFavorites, isHome, isLibrary, isListPage } from '../lib/nav'
+  import { ASK, DRIVES, folderOf, isFavorites, isHome, isLibrary, isListPage, TRENDING } from '../lib/nav'
   let { path, error = $bindable(''), libName = '', onGo }: {
     path: string; error?: string; libName?: string; onGo: (p: string) => void
   } = $props()
+  const page = $derived(isHome(path) ? 'Home' : isFavorites(path) || isListPage(path) ? 'My list' : { [DRIVES]: 'Drives', [TRENDING]: 'DLsite ranking', [ASK]: 'Help me choose' }[path])
   let editing = $state(false)
   let text = $state('')
   let input = $state<HTMLInputElement>()
@@ -52,12 +53,8 @@
 </script>
 
 <div class="wrap">
-  {#if isHome(path)}
-    <div class="crumbs lib"><span class="seg">Home</span></div>
-  {:else if isFavorites(path)}
-    <div class="crumbs lib"><span class="seg">Favourites</span></div>
-  {:else if isListPage(path)}
-    <div class="crumbs lib"><span class="seg">{path === HISTORY ? 'History' : 'Playlists'}</span></div>
+  {#if page}
+    <div class="crumbs lib"><span class="seg">{page}</span></div>
   {:else if isLibrary(path)}
     <div class="crumbs lib"><span class="seg">Libraries</span><span class="sep">›</span><span class="seg">{libName}</span></div>
   {:else if editing}
@@ -89,9 +86,7 @@
   .seg:hover { background: var(--hover); }
   .sep { color: var(--faint); }
   .crumbs.lib .seg:hover { background: transparent; }
-  /* On a phone the path has a row of its own under the buttons (the toolbar wraps). */
-  @media (max-width: 767px) {
-    .wrap { order: 10; flex: 1 0 calc(100% - 84px); } /* the SFW button stands beside it */
-  }
+  /* On a phone this is the title of the page. */
+  @media (max-width: 767px) { .crumbs, .edit { height: 44px; } .seg { font-size: 16px; } .crumbs.lib .seg:first-child:last-child { font-size: 19px; letter-spacing: -0.012em; } }
   .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
 </style>

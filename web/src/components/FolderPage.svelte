@@ -101,7 +101,7 @@
 
 {#snippet tools()}<PosterTools path={data.entry.path} name={name.title} pv={data.pv} onOpen={openPv} />{/snippet}
 
-<div class="page" class:has-bg={!!bg || !!bgVideo}>
+<div class="page" data-scroll class:has-bg={!!bg || !!bgVideo}>
   {#if bgVideo && !reduceMotion}
     <!-- cover.mp4 stands in for a missing backdrop image: muted, looping, behind the shade. -->
     <video class="bg video" src={bgVideo} style:object-position={positionOf(bgVideo) || null} autoplay muted loop playsinline
