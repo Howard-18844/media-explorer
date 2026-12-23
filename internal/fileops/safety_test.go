@@ -262,7 +262,7 @@ func TestMoveCarefully(t *testing.T) {
 			link: func() error { return os.Link(at(a), at(b)) }, mkdir: func() error { return os.Mkdir(at(b), 0o755) },
 			rename:  func() error { os.Remove(at(b)); return os.Rename(at(a), at(b)) },
 			dropOld: func() error { return os.Remove(at(a)) }, dropNew: func() error { return os.Remove(at(b)) },
-			seeOld:  func() (fs.FileInfo, error) { return os.Lstat(at(a)) }, seeNew: func() (fs.FileInfo, error) { return os.Lstat(at(b)) },
+			seeOld: func() (fs.FileInfo, error) { return os.Lstat(at(a)) }, seeNew: func() (fs.FileInfo, error) { return os.Lstat(at(b)) },
 		}
 	}
 	read := func(n string) string { b, _ := os.ReadFile(at(n)); return string(b) }
@@ -335,7 +335,7 @@ func TestMoveCarefully_LastCopy(t *testing.T) {
 			link: func() error { return os.Link(at(a), at(b)) }, mkdir: func() error { return os.Mkdir(at(b), 0o755) },
 			rename:  func() error { os.Remove(at(b)); return os.Rename(at(a), at(b)) },
 			dropOld: func() error { return os.Remove(at(a)) }, dropNew: func() error { return os.Remove(at(b)) },
-			seeOld:  func() (fs.FileInfo, error) { return os.Lstat(at(a)) }, seeNew: func() (fs.FileInfo, error) { return os.Lstat(at(b)) },
+			seeOld: func() (fs.FileInfo, error) { return os.Lstat(at(a)) }, seeNew: func() (fs.FileInfo, error) { return os.Lstat(at(b)) },
 		}
 	}
 	// Gone, but reported as failed.

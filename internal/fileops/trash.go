@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"slices"
@@ -29,7 +29,7 @@ type Deleted struct {
 	Files   int    `json:"files"`
 	At      int64  `json:"at,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
-	Stamp   string `json:"stamp,omitempty"` // which thing this is: another one can get the same path later
+	Stamp   string `json:"stamp,omitempty"`   // which thing this is: another one can get the same path later
 	Partial bool   `json:"partial,omitempty"` // removing it for good was cut off; the rest is there
 }
 
@@ -222,7 +222,11 @@ func (s *Service) restoreTurn(ctx context.Context, batch int64, t *trashRow, r *
 	if s.isStopping() {
 		return stopping
 	}
-	defer s.lock(volumes.Ref{Root: root, Rel: t.rel})()
+	unlock, err := s.hold(volumes.Ref{Root: root, Rel: t.rel})
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if !s.online(root, t.rel) {
 		return isOffline
 	}

@@ -184,7 +184,11 @@ func (s *Service) planPurge(it Doomed) (Purging, error) {
 	if err != nil {
 		return Purging{}, err
 	}
-	defer s.lock(volumes.Ref{Root: root, Rel: rel})()
+	unlock, err := s.hold(volumes.Ref{Root: root, Rel: rel})
+	if err != nil {
+		return Purging{}, err
+	}
+	defer unlock()
 	d, _, p, gone, err := s.doomed(root, rel)
 	if err != nil {
 		return p, err
@@ -222,7 +226,11 @@ func (s *Service) purge(it Doomed) error {
 	if err != nil {
 		return err
 	}
-	defer s.lock(volumes.Ref{Root: root, Rel: rel})()
+	unlock, err := s.hold(volumes.Ref{Root: root, Rel: rel})
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	d, f, p, gone, err := s.doomed(root, rel)
 	if err != nil {
 		return err

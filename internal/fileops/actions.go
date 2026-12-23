@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/index"
@@ -52,8 +53,13 @@ func (s *Service) turn(ctx context.Context, p place, r *Result, f func(p place) 
 		r.fail(p.path, stopping)
 		return
 	}
-	defer s.lock(p.ref())()
-	p, err := s.again(p)
+	unlock, err := s.hold(p.ref())
+	if err != nil {
+		r.fail(p.path, err)
+		return
+	}
+	defer unlock()
+	p, err = s.again(p)
 	if err == nil {
 		err = s.ready(p.root, p.row.Rel)
 	}
@@ -408,23 +414,62 @@ func (s *Service) DeleteIf(ctx context.Context, paths []string, beside func(p st
 				r.fail(p.path, stopping)
 				return
 			}
-			defer s.lock(append(beside(p.path), p.ref())...)()
-			p, err := s.again(p)
-			if err == nil {
-				err = s.ready(p.root, p.row.Rel)
-			}
-			if err == nil {
-				err = check(p.path, r)
-			}
-			if err == nil {
-				err = s.toTrash(p.root, batch, p.row.Rel, r)
-			}
-			if err != nil && !errors.Is(err, ErrAsk) {
+			if err := s.deleteChecked(p, batch, beside(p.path), check, r); err != nil && !errors.Is(err, ErrAsk) {
 				r.fail(p.path, err)
 			}
 		}()
 	}
 	return s.finish(r)
+}
+
+// deleteChecked deletes p if check, which may look at the drives of others,
+// finds nothing against it.
+func (s *Service) deleteChecked(p place, batch int64, others []volumes.Ref, check func(p string, r *Result) error, r *Result) error {
+	wait := s.wait
+	if wait == 0 {
+		wait = otherWait
+	}
+	if !s.Recovered(p.root.Name) {
+		return notRecovered
+	}
+	for _, o := range others {
+		if !s.Recovered(o.Root.Name) {
+			return otherSilent
+		}
+	}
+	unlock, unlockOthers, ok := s.locks.LockBeside(s.Roots.List(), wait, p.ref(), others...)
+	if !ok {
+		return otherSilent
+	}
+	defer unlock()
+	p, err := s.again(p)
+	if err == nil {
+		err = s.ready(p.root, p.row.Rel)
+	}
+	if err != nil {
+		unlockOthers()
+		return err
+	}
+	// The look at the other drives may never come back. It has a result of its
+	// own, so what it says late goes nowhere, and their locks are its to let
+	// go of.
+	asked := newResult()
+	done := make(chan error, 1)
+	go func() { done <- check(p.path, asked) }()
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case err = <-done:
+	case <-t.C:
+		go func() { <-done; unlockOthers() }()
+		return otherSilent
+	}
+	defer unlockOthers()
+	r.Ask = append(r.Ask, asked.Ask...)
+	if err != nil {
+		return err
+	}
+	return s.toTrash(p.root, batch, p.row.Rel, r)
 }
 
 // ErrAsk is what check answers when it has put a question in the result.
@@ -460,7 +505,12 @@ func (s *Service) undo(ctx context.Context, o op, next int64, r *Result) {
 		r.fail(client(o.root, o.to), stopping)
 		return
 	}
-	defer s.lock(volumes.Ref{Root: root, Rel: o.to})()
+	unlock, err := s.hold(volumes.Ref{Root: root, Rel: o.to})
+	if err != nil {
+		r.fail(client(o.root, o.to), err)
+		return
+	}
+	defer unlock()
 	// Undoing the later steps may have moved this one's paths.
 	now, err := s.ops(`id=? AND state='done'`, o.id)
 	if err != nil || len(now) == 0 {

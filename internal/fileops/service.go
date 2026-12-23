@@ -73,6 +73,7 @@ type Service struct {
 	Keep []string
 
 	locks volumes.Locks // one change at a time on each drive
+	wait  time.Duration // for another drive; 0: otherWait
 
 	mu      sync.Mutex // guards what follows
 	batch   int64      // the last number given out
@@ -80,9 +81,14 @@ type Service struct {
 	watches []string // folders to watch again
 	walking bool     // somebody sees to them
 	stopped bool
-	bg      sync.WaitGroup
-	quit    context.Context // of what runs on after an answer
-	cancel  context.CancelFunc
+	// pending are the roots not yet put right since the start (nil: the start
+	// did not leave that to the background); resolved are the kept folders and
+	// roots with their links followed.
+	pending  map[string]bool
+	resolved map[string]string
+	bg       sync.WaitGroup
+	quit     context.Context // of what runs on after an answer
+	cancel   context.CancelFunc
 
 	// Test hooks; nil means the default.
 	move   func(from, to string) error
@@ -97,7 +103,7 @@ type op struct {
 	from, to          string
 	isDir             bool
 	size, mtime       int64
-	in, out           bool // it goes to Delete, or comes from there
+	in, out           bool     // it goes to Delete, or comes from there
 	what              identity // of what goes to Delete
 }
 
@@ -121,30 +127,68 @@ func top(root config.Root, rel string) string { return volumes.VolumeOf(root, re
 func isTop(root config.Root, rel string) bool { return rel == "" || rel == top(root, rel) }
 
 // holdsKept reports whether abs is or holds another root or the app's data.
+// No other drive is asked for this: one that hangs must not hold up a change
+// here, so their links are followed once, when each is put right at the start.
 func (s *Service) holdsKept(abs string) bool {
+	a := plainPath(abs)
+	if e, err := filepath.EvalSymlinks(abs); err == nil {
+		a = plainPath(e)
+	}
+	holds := func(k string) bool {
+		for _, at := range []string{a, plainPath(abs)} {
+			if k == at || strings.HasPrefix(k, at+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
+	}
 	keep := append([]string{}, s.Keep...)
 	for _, r := range s.Roots.List() {
 		keep = append(keep, r.Path)
 	}
-	norm := func(p string) string {
-		if e, err := filepath.EvalSymlinks(p); err == nil {
-			p = e
-		}
-		if a, err := filepath.Abs(p); err == nil {
-			p = a
-		}
-		if runtime.GOOS == "windows" {
-			p = strings.ToLower(p)
-		}
-		return p
-	}
-	a := norm(abs)
 	for _, k := range keep {
-		if k = norm(k); k == a || strings.HasPrefix(k, a+string(filepath.Separator)) {
+		if holds(plainPath(k)) {
+			return true
+		}
+		s.mu.Lock()
+		real, known := s.resolved[k]
+		background := s.pending != nil
+		s.mu.Unlock()
+		if !known && !background {
+			if e, err := filepath.EvalSymlinks(k); err == nil {
+				real, known = plainPath(e), true
+			}
+		}
+		if known && holds(real) {
 			return true
 		}
 	}
 	return false
+}
+
+// plainPath spells p for comparing, without asking the disk.
+func plainPath(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		p = a
+	}
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+// resolve notes where p leads.
+func (s *Service) resolve(p string) {
+	e, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.resolved == nil {
+		s.resolved = map[string]string{}
+	}
+	s.resolved[p] = plainPath(e)
 }
 
 // relativeLink reports whether name in d is a link that would point elsewhere once
@@ -157,8 +201,32 @@ func relativeLink(d *dir, name string, fi fs.FileInfo) bool {
 	return err != nil || !filepath.IsAbs(to)
 }
 
+const (
+	notRecovered = Refusal("The app is still putting right what was cut off on this drive. Try again in a moment.")
+	otherSilent  = Refusal("The other drive does not answer, so nothing was changed.")
+	otherWait    = 10 * time.Second
+)
+
+// hold locks the drive of ref for a change, unless it is not yet put right:
+// that is asked first, since putting it right may hold the lock for long.
+func (s *Service) hold(ref volumes.Ref) (unlock func(), err error) {
+	if !s.Recovered(ref.Root.Name) {
+		return nil, notRecovered
+	}
+	return s.lock(ref), nil
+}
+
+// Recovered reports whether changes on root may be made.
+func (s *Service) Recovered(root string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.pending[root]
+}
+
 // lock keeps others away from the drives that hold refs.
-func (s *Service) lock(refs ...volumes.Ref) (unlock func()) { return s.locks.Lock(s.Roots.List(), refs...) }
+func (s *Service) lock(refs ...volumes.Ref) (unlock func()) {
+	return s.locks.Lock(s.Roots.List(), refs...)
+}
 
 // still keeps scans off a drive while something moves on it.
 func (s *Service) still(root config.Root, rel string) (unlock func()) {
@@ -357,29 +425,68 @@ func (s *Service) ops(where string, args ...any) ([]op, error) {
 // Recover puts right every change that was cut off, on the drives that are
 // connected, and forgets old ones. Call it before the drives are scanned.
 func (s *Service) Recover() {
+	s.forgetOld()
+	for _, r := range s.Roots.List() {
+		s.recoverRoot(r)
+	}
+}
+
+// RecoverInBackground is Recover without the wait: each root on its own, so a
+// drive that hangs holds up only itself. Changes on a root are refused until
+// it is through, which its channel tells. Don't scan it before that.
+func (s *Service) RecoverInBackground() map[string]<-chan struct{} {
+	s.forgetOld()
+	for _, k := range s.Keep {
+		s.resolve(k)
+	}
+	roots := s.Roots.List()
+	s.mu.Lock()
+	s.pending = map[string]bool{}
+	for _, r := range roots {
+		s.pending[r.Name] = true
+	}
+	s.mu.Unlock()
+	out := map[string]<-chan struct{}{}
+	for _, r := range roots {
+		done := make(chan struct{})
+		out[r.Name] = done
+		go func() {
+			defer close(done)
+			s.recoverRoot(r)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			delete(s.pending, r.Name)
+		}()
+	}
+	return out
+}
+
+func (s *Service) forgetOld() {
 	if _, err := s.DB.Exec(`DELETE FROM file_ops WHERE state<>'started' AND at<?`, time.Now().Add(-keepOps).UnixMilli()); err != nil {
 		slog.Warn("fileops: forgetting old changes", "err", err)
 	}
-	for _, r := range s.Roots.List() {
-		list, err := s.ops(`state='started' AND root=? ORDER BY id`, r.Name)
-		if err != nil {
-			slog.Error("fileops: recovering a change that was cut off", "err", err)
-			continue
-		}
-		seen := map[string]bool{}
-		var rels []string
-		for _, o := range list {
-			rels = append(rels, o.from)
-		}
-		part, err := s.purging(r.Name)
-		if err != nil {
-			slog.Error("fileops: looking for removals that were cut off", "err", err)
-		}
-		for _, rel := range append(rels, part...) {
-			if vol := top(r, rel); !seen[vol] {
-				seen[vol] = true
-				s.RecoverDrive(r, vol)
-			}
+}
+
+func (s *Service) recoverRoot(r config.Root) {
+	s.resolve(r.Path)
+	list, err := s.ops(`state='started' AND root=? ORDER BY id`, r.Name)
+	if err != nil {
+		slog.Error("fileops: recovering a change that was cut off", "err", err)
+		return
+	}
+	seen := map[string]bool{}
+	var rels []string
+	for _, o := range list {
+		rels = append(rels, o.from)
+	}
+	part, err := s.purging(r.Name)
+	if err != nil {
+		slog.Error("fileops: looking for removals that were cut off", "err", err)
+	}
+	for _, rel := range append(rels, part...) {
+		if vol := top(r, rel); !seen[vol] {
+			seen[vol] = true
+			s.RecoverDrive(r, vol)
 		}
 	}
 }

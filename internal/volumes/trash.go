@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
 )
@@ -68,7 +69,7 @@ type Ref struct {
 // nobody waiting who works on another.
 type Locks struct {
 	mu sync.Mutex
-	m  map[string]*sync.Mutex
+	m  map[string]chan struct{} // taken while it holds its one value
 }
 
 // Lock takes the locks of the drives that hold refs, and returns what lets go
@@ -80,25 +81,67 @@ func (l *Locks) Lock(roots []config.Root, refs ...Ref) (unlock func()) {
 		keys = append(keys, driveKey(roots, r))
 	}
 	slices.Sort(keys) // everybody in the same order
-	keys = slices.Compact(keys)
-	list := make([]*sync.Mutex, len(keys))
-	l.mu.Lock()
-	if l.m == nil {
-		l.m = map[string]*sync.Mutex{}
+	var list []chan struct{}
+	for _, k := range slices.Compact(keys) {
+		m := l.of(k)
+		m <- struct{}{}
+		list = append(list, m)
 	}
-	for i, k := range keys {
-		if l.m[k] == nil {
-			l.m[k] = &sync.Mutex{}
+	return release(list)
+}
+
+// LockBeside takes the lock of own's drive, and then those of others. It waits
+// for own as long as it takes, and for each other drive no longer than wait:
+// one that does not answer keeps nobody waiting who works elsewhere. Own is
+// taken first, so no third drive is held while it is waited for, and the limit
+// on the others is what keeps two callers from waiting on each other for ever.
+// The two are let go of apart. ok is false when another drive stayed taken;
+// then nothing is held.
+func (l *Locks) LockBeside(roots []config.Root, wait time.Duration, own Ref, others ...Ref) (unlockOwn, unlockOthers func(), ok bool) {
+	mine := driveKey(roots, own)
+	var keys []string
+	for _, r := range others {
+		if k := driveKey(roots, r); k != mine {
+			keys = append(keys, k)
 		}
-		list[i] = l.m[k]
 	}
-	l.mu.Unlock()
-	for _, m := range list {
-		m.Lock()
+	slices.Sort(keys)
+	m := l.of(mine)
+	m <- struct{}{}
+	unlockOwn = release([]chan struct{}{m})
+	t := time.NewTimer(wait) // for all of them together
+	defer t.Stop()
+	var rest []chan struct{}
+	for _, k := range slices.Compact(keys) {
+		m := l.of(k)
+		select {
+		case m <- struct{}{}:
+			rest = append(rest, m)
+		case <-t.C:
+			release(rest)()
+			unlockOwn()
+			return nil, nil, false
+		}
 	}
+	return unlockOwn, release(rest), true
+}
+
+func (l *Locks) of(key string) chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string]chan struct{}{}
+	}
+	if l.m[key] == nil {
+		l.m[key] = make(chan struct{}, 1)
+	}
+	return l.m[key]
+}
+
+func release(list []chan struct{}) func() {
 	return sync.OnceFunc(func() {
 		for _, m := range list {
-			m.Unlock()
+			<-m
 		}
 	})
 }
