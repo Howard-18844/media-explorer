@@ -95,7 +95,8 @@
 
   // Lyrics: the sung line stays in the middle unless the user scrolled the list a moment ago.
   const hasLyrics = $derived(isAudio && player.lyricsMode && player.cues.length > 0)
-  const lyricI = $derived(hasLyrics ? lyricIndex(player.cues, player.time - player.subDelay) : -1)
+  const untimed = $derived(!!player.subTrack?.untimed)
+  const lyricI = $derived(hasLyrics && !untimed ? lyricIndex(player.cues, player.time - player.subDelay) : -1)
   let lyricsEl: HTMLDivElement | undefined = $state()
   let userScrolled = 0
   $effect(() => {
@@ -287,7 +288,7 @@
         <div class="lyrics" class:tinted={player.fullscreen && soundStore.s.subs.color !== '#ffffff'} bind:this={lyricsEl} role="group" aria-label={say('Lyrics')}
           onwheel={() => (userScrolled = Date.now())} ontouchmove={() => (userScrolled = Date.now())}>
           {#each player.cues as c, i (i)}
-            <button class="line" class:now={i === lyricI} class:past={i < lyricI} onclick={() => { userScrolled = 0; player.seek(c.start + player.subDelay) }}>{c.text}</button>
+            <button class="line" class:now={i === lyricI} class:past={i < lyricI} onclick={() => { if (untimed) return; userScrolled = 0; player.seek(c.start + player.subDelay) }}>{c.text}</button>
           {/each}
         </div>
       {/if}

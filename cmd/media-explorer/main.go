@@ -35,6 +35,7 @@ import (
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/services"
+	"github.com/davidho/media-explorer/internal/subs"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
 	"github.com/davidho/media-explorer/web"
@@ -179,7 +180,10 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("ui fs: %w", err)
 	}
+	words := &subs.Translator{DB: database, Idle: gate, Services: []subs.Chat{ai.NVIDIA{Clients: clients}, ai.Gemini{Clients: clients}}}
+	svc.OnChange(words.Wake)
 	handler := api.New(api.Deps{
+		Subs: words,
 		UI:   ui,
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
@@ -192,6 +196,8 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 				"volumes": volumeCounts(monitor.List())}
 		},
 	})
+	wg.Add(1) // after api.New, which tells it how to read a track
+	go func() { defer wg.Done(); words.Run(ctx) }()
 	// No WriteTimeout: SSE and large file streams must not be cut off.
 	// BaseContext ends SSE streams promptly on shutdown. In-flight downloads
 	// (ServeContent ignores ctx) continue until the Shutdown deadline, after
