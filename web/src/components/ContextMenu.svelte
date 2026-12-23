@@ -1,16 +1,24 @@
 <script lang="ts" module>
-  export type MenuItem = { label: string; key?: string; rule?: boolean; touch?: boolean; hidden?: boolean; disabled?: boolean; action: () => void }
+  export type MenuItem = { label: string; key?: string; rule?: boolean; touch?: boolean; hidden?: boolean; disabled?: boolean; sub?: MenuItem[]; action?: () => void }
 </script>
 
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
 
   let { x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void } = $props()
 
   let el: HTMLDivElement
   let left = $state(0)
   let top = $state(0)
-  const shown = $derived(items.filter((i) => !i.hidden))
+  // A line with more lines behind it opens them in the menu's place.
+  let inner = $state.raw<MenuItem | null>(null)
+  const shown = $derived((inner?.sub ?? items).filter((i) => !i.hidden && (!i.sub || i.sub.some((s) => !s.hidden))))
+  async function open(it: MenuItem | null) {
+    inner = it
+    await tick()
+    top = Math.max(4, Math.min(top, window.innerHeight - el.offsetHeight - 4))
+    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+  }
 
   onMount(() => {
     left = x
@@ -44,9 +52,10 @@
 
 <div class="veil" aria-hidden="true"></div>
 <div class="menu" role="menu" bind:this={el} style="left:{left}px; top:{top}px">
+  {#if inner}<button role="menuitem" class="back" onclick={() => open(null)}><span>‹ {inner.label.replace('…', '')}</span></button><hr />{/if}
   {#each shown as it, i (it.label)}
     {#if it.rule && i}<hr />{/if}
-    <button role="menuitem" class:touch={it.touch} disabled={it.disabled} onclick={() => { it.action(); onClose() }}><span>{it.label}</span>{#if it.key}<kbd>{it.key}</kbd>{/if}</button>
+    <button role="menuitem" class:touch={it.touch} disabled={it.disabled} aria-haspopup={it.sub ? 'menu' : undefined} onclick={() => { if (it.sub) void open(it); else { it.action?.(); onClose() } }}><span>{it.label}</span>{#if it.key}<kbd>{it.key}</kbd>{/if}</button>
   {/each}
 </div>
 
@@ -58,6 +67,7 @@
   }
   .menu { max-height: calc(100dvh - 8px); overflow-y: auto; }
   hr { margin: 6px 12px; border: 0; border-top: 1px solid var(--border); }
+  .back { color: var(--muted); }
   kbd { font: inherit; font-size: 12px; color: var(--faint); }
   .touch, .veil { display: none; }
   button { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 12px; border-radius: var(--radius-sm); }

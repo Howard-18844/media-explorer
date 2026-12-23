@@ -31,7 +31,7 @@
   import { hasCard } from '../lib/works'
   import Grid from './Grid.svelte'
   import Details from './Details.svelte'
-  import ContextMenu from './ContextMenu.svelte'
+  import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import Tile from './Tile.svelte'
   import KindFilter from './KindFilter.svelte'
   import SelectionBar from './SelectionBar.svelte'
@@ -75,6 +75,15 @@
   } = $props()
 
   const inLibrary = $derived(isLibrary(path) || flat)
+  // A phone's row has no room for pills: they go into Filter with the rest. A search has no Filter.
+  const phone = matchMedia('(max-width: 767px)')
+  let narrow = $state(phone.matches)
+  $effect(() => {
+    const change = () => (narrow = phone.matches)
+    phone.addEventListener('change', change)
+    return () => phone.removeEventListener('change', change)
+  })
+  const isPill = (t: { pill?: boolean }) => path === 'search' || (!!t.pill && !narrow)
 
   // Works with a tag the user never wants to see stay out until asked for.
   const entries = $derived(blockedTags.seen(given))
@@ -265,8 +274,20 @@
   }
 
   let menu = $state<{ x: number; y: number; entry: Entry } | null>(null)
-  const menuItems = $derived(
-    menu
+  // A folder's menu is grouped and at most nine lines. Whatever is not named here is under More,
+  // so no line can get lost.
+  function folderItems(all: MenuItem[]): MenuItem[] {
+    const groups = [[/^Open$/, /^Play$/], [/watched$/, /favourites$/], [], [/^Download/], [/^Rename/, /^Delete$/]]
+    const series = all.filter((i) => /series|^Cover/i.test(i.label))
+    const taken = new Set(series)
+    const out = groups.map((g) => g.flatMap((l) => all.filter((i) => l.test(i.label))))
+    out.flat().forEach((i) => taken.add(i))
+    out[2] = [{ label: 'Cover and series…', sub: series.map((i) => ({ ...i, rule: false })) }]
+    const more = all.filter((i) => !taken.has(i)).map((i) => ({ ...i, rule: false }))
+    return [...out.flatMap((g) => g.map((i, n) => ({ ...i, rule: n === 0 }))), { label: 'More…', sub: more }]
+  }
+  const menuItems = $derived.by(() => {
+    const all: MenuItem[] = menu
       ? [
           { label: 'Open', action: () => open(menu!.entry, false) },
           {
@@ -298,8 +319,9 @@
           { label: 'Properties', action: () => onPreview(menu!.entry) },
           ...files.items(marked()),
         ]
-      : [],
-  )
+      : []
+    return menu?.entry.kind === 'dir' ? folderItems(all) : all
+  })
 
   const barOpen = $derived(picking || (picked.length > 0 && (files.allowed || picked.length > 1)))
   const status = $derived(
@@ -314,10 +336,10 @@
 <div class="browser" bind:this={root} onkeydown={onKey}>
   <div class="sortbar">
     {#if onTracks}<ViewSwitch mode="files" onPick={onTracks} />{/if}
-    {#each toggles.filter((t) => t.pill || path === 'search') as t (t.label)}
+    {#each toggles.filter(isPill) as t (t.label)}
       <button class="toggle" aria-pressed={t.on} title={t.title} onclick={t.onToggle}>{t.label}</button>
     {/each}
-    {#if path !== 'search'}<KindFilter {hidden} counts={kindCounts} toggles={toggles.filter((t) => !t.pill)} onChange={setHidden} />{/if}
+    {#if path !== 'search'}<KindFilter {hidden} counts={kindCounts} toggles={toggles.filter((t) => !isPill(t))} onChange={setHidden} />{/if}
     <BlockedNote count={leftOut} />
     <span class="count"></span>
     <div class="sorts"><label class="sortby">
@@ -368,7 +390,7 @@
   .browser { height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 12px 14px 16px; }
-  .sortbar { flex-wrap: wrap; container-type: inline-size; }
+  .sortbar { container-type: inline-size; }
   .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .toggle:hover { background: var(--hover); }
   .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
@@ -381,4 +403,12 @@
   .empty.act { z-index: 1; display: grid; justify-items: center; gap: 14px; padding: 0 24px; pointer-events: auto; }
   .empty.act p { margin: 0; text-wrap: balance; }
   .browser { position: relative; }
+  /* One row on phones and wide windows; in between, the sort may take a second one. */
+  @media (min-width: 768px) and (max-width: 1100px) { .sortbar { flex-wrap: wrap; } }
+  @media (max-width: 767px) {
+    .sortbar { gap: 6px; padding: 10px 10px 10px 12px; }
+    .sorts { gap: 2px; flex: 0 1 auto; min-width: 0; }
+    .sortby { min-width: 0; }
+    .sortby select { min-width: 0; width: 100%; max-width: 92px; padding: 0 2px 0 6px; }
+  }
 </style>

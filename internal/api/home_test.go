@@ -49,28 +49,53 @@ func TestHome_RowsTasteAndFilter(t *testing.T) {
 		c.getJSON("/api/home", &a)
 		return a
 	}
-	if a := get(); len(a.row("for_you")) != 9 || len(a.row("new")) != 9 || a.row("same_cv:Aoi") != nil {
+	// What the first row offers is not offered again below it.
+	if a := get(); len(a.row("for_you")) != 9 || a.row("new") != nil || a.row("same_cv:Aoi") != nil || a.Rows[0].Name != coldName {
 		t.Fatalf("without marks: %+v", a.Rows)
 	}
 
 	// A favourite on a track lifts its voice.
 	c.json("PUT", "/api/favorite", `{"path":"media/A/RJ000001/1.mp3","favorite":true}`, nil)
+	if a := get(); a.Rows[0].Name != "" {
+		t.Fatalf("with history: %+v", a.Rows)
+	}
+
+	// Rows of their own folders show what each takes from.
+	c.json("PUT", "/api/home/filter", `{"default":[],"rows":{"for_you":["media/B"]}}`, nil)
 	a := get()
-	if len(a.row("same_cv:Aoi")) != 6 || len(a.row("tag:耳かき")) != 6 {
-		t.Fatalf("after a favourite: %+v", a.Rows)
+	if a.row("for_you") != nil || len(a.row("new")) != 9 {
+		t.Fatalf("filtered: %+v", a.Rows)
 	}
 
 	// Finished: not offered, still teaches.
 	c.json("PUT", "/api/watched", `{"path":"media/A/RJ000001","watched":true}`, nil)
 	a = get()
-	if got := a.row("same_cv:Aoi"); len(got) != 5 {
-		t.Fatalf("finished work: %v", got)
+	if len(a.row("new")) != 8 || a.row("same_cv:Aoi") != nil {
+		t.Fatalf("finished work, no repeats: %+v", a.Rows)
 	}
 
-	// The filter comes before the four-work minimum.
-	c.json("PUT", "/api/home/filter", `{"default":["media/B"],"rows":{"new":["media/A"]}}`, nil)
+	// The filter comes before the four-work minimum, and leaving out repeats
+	// before the row is cut to length.
+	c.json("PUT", "/api/home/filter", `{"default":["media/A"],"rows":{"new":["media/B"],"for_you":["media/B"]}}`, nil)
 	a = get()
-	if a.row("for_you") != nil || len(a.row("new")) != 5 {
-		t.Fatalf("filtered: %+v", a.Rows)
+	if a.row("for_you") != nil || a.row("new") != nil || len(a.row("same_cv:Aoi")) != 5 || a.row("tag:耳かき") != nil {
+		t.Fatalf("own folders: %+v", a.Rows)
+	}
+}
+
+// A ranking stays whole even when the first row already shows its works.
+func TestHome_RepeatsAndTrending(t *testing.T) {
+	e := newEnv(t)
+	e.add("A", "dir", 0, 1, false, "")
+	e.ownWorks("A", 1, 6)
+	for i := 1; i <= 6; i++ {
+		if _, err := e.db.Exec(`INSERT INTO ranking(period,pos,code,title) VALUES('week',?,?,'t')`, i, fmt.Sprintf("RJ%06d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var a homeAnswer
+	e.login().getJSON("/api/home", &a)
+	if len(a.row("for_you")) != 6 || len(a.row("trending")) != 6 || a.row("new") != nil {
+		t.Fatalf("rows: %+v", a.Rows)
 	}
 }

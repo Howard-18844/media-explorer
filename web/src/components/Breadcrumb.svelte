@@ -88,5 +88,10 @@
   .crumbs.lib .seg:hover { background: transparent; }
   /* On a phone this is the title of the page. */
   @media (max-width: 767px) { .crumbs, .edit { height: 44px; } .seg { font-size: 16px; } .crumbs.lib .seg:first-child:last-child { font-size: 19px; letter-spacing: -0.012em; } }
+  /* A phone has room for where you are only; Back does the rest. */
+  @media (max-width: 767px) {
+    .seg:not(:last-child), .sep { display: none; }
+    .seg:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  }
   .error { position: absolute; top: 36px; left: 0; z-index: 5; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px; }
 </style>

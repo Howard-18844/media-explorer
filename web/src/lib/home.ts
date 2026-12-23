@@ -27,18 +27,24 @@ export const homeApi = {
 const TERM: Record<string, string> = { actor: 'Voice', tag: 'Tag', maker: 'Circle', series: 'Series' }
 
 export function whyLine(w: Why | undefined): string {
-  if (!w) return ''
-  if (w.kind === 'rating') return 'Well rated'
-  if (w.kind === 'new') return 'New'
-  if (w.kind === 'rank') return 'Ranked on DLsite'
-  if (!w.name || !TERM[w.kind]) return ''
+  if (!w?.name || !TERM[w.kind]) return '' // "well rated", "new" and such say nothing about this work
   return `${TERM[w.kind]}: ${w.name}`
+}
+
+// sharedWhy is the reasons that most of a row gives: under every card they tell nothing apart.
+export function sharedWhy(r: HomeRow): Set<string> {
+  const n = new Map<string, number>()
+  for (const w of Object.values(r.why)) {
+    const line = whyLine(w)
+    if (line) n.set(line, (n.get(line) ?? 0) + 1)
+  }
+  return new Set([...n].filter(([, c]) => c > r.entries.length / 2).map(([line]) => line))
 }
 
 // rowTitle: secret leaves the name out (SFW mode); about is the title of the work a row goes by.
 export function rowTitle(r: HomeRow, secret: boolean, about = ''): string {
   switch (r.kind) {
-    case 'for_you': return 'For you'
+    case 'for_you': return r.name === 'rated' ? 'Well rated' : 'For you' // 'rated': no history yet
     case 'trending': return 'Trending on DLsite'
     case 'new': return 'Added lately'
     case 'same_cv': return secret ? 'More from a voice you like' : `More with ${r.name}`

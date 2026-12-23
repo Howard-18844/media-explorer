@@ -10,14 +10,14 @@
   ]
   let {
     path, error = $bindable(''), libName = '', libView = null, onLibView = () => {}, canBack, canForward, canUp,
-    onBack, onForward, onUp, onGo, onTogglePreview, onLogout, username,
+    onBack, onForward, onUp, onGo, onTogglePreview,
     view, tileSize, onView, onSize, hoverSound, onToggleSound, onSettings, search = '', onSearch = () => {}, onSearchClear = () => {},
     filtersOpen = false, onFilters = () => {}, start = false, listing = false,
   }: {
     path: string; error?: string; libName?: string; libView?: LibraryView | null; onLibView?: (v: LibraryView) => void
     canBack: boolean; canForward: boolean; canUp: boolean
     onBack: () => void; onForward: () => void; onUp: () => void; onGo: (p: string) => void
-    onTogglePreview: () => void; onLogout: () => void; username: string
+    onTogglePreview: () => void
     view: 'grid' | 'details'; tileSize: number; onView: (v: 'grid' | 'details') => void; onSize: (n: number) => void
     hoverSound: boolean; onToggleSound: () => void; onSettings: () => void
     search?: string; onSearch?: (q: string) => void; onSearchClear?: () => void
@@ -82,6 +82,7 @@
       {/each}
     </div>
   {/if}
+  {#if listing}
   <button class="iconbtn" aria-label={view === 'grid' ? 'Switch to details view' : 'Switch to grid view'}
     title={view === 'grid' ? 'Details view' : 'Grid view'} onclick={() => onView(view === 'grid' ? 'details' : 'grid')}>
     {#if view === 'grid'}
@@ -100,12 +101,10 @@
       <svg viewBox="0 0 16 16"><path d="M2 6h3l4-3v10l-4-3H2zM11.5 6l3 4M14.5 6l-3 4" /></svg>
     {/if}
   </button>
+  {/if}
   <TopMore {view} {listing} {onView} onPreview={onTogglePreview} />
   <button class="iconbtn gear" aria-label="Settings" title="Settings" onclick={onSettings}>
     <svg viewBox="0 0 16 16"><path stroke-linejoin="round" d="M12.68 6.55L14.5 6.88v2.24l-1.82.33-.35.84 1.06 1.52-1.58 1.58-1.52-1.06-.84.35-.33 1.82H6.88l-.33-1.82-.84-.35-1.52 1.06-1.58-1.58 1.06-1.52-.35-.84-1.82-.33V6.88l1.82-.33.35-.84-1.06-1.52 1.58-1.58 1.52 1.06.84-.35.33-1.82h2.24l.33 1.82.84.35 1.52-1.06 1.58 1.58-1.06 1.52z" /><circle cx="8" cy="8" r="2" /></svg>
-  </button>
-  <button class="iconbtn signout" aria-label="Sign out {username}" title="Sign out" onclick={onLogout}>
-    <svg viewBox="0 0 16 16"><path d="M6 2H3v12h3M10 5l3 3-3 3M13 8H6" /></svg>
   </button>
 </div>
 

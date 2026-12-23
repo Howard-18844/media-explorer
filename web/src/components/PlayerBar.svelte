@@ -44,10 +44,7 @@
   <!-- The cover lights the bar, like a lamp behind it. -->
   {#if thumb}<div class="amb" aria-hidden="true"><ThumbImg url={thumb} quiet fade /></div>{/if}
   <div class="now">
-    {#if idle}
-      <span class="th empty"><KindIcon kind="audio" size={20} /></span>
-      <span class="txt"><span class="name muted">{say('Nothing playing')}</span><span class="sub">{say('Open a video or a song to start')}</span></span>
-    {:else}
+    {#if cur}
       <button class="th" onclick={() => (player.viewOpen ? player.closeView() : player.openView())}
         aria-label={say(player.viewOpen ? 'Hide player' : 'Show player')} title={say(player.viewOpen ? 'Hide player' : 'Show player')}>
         {#if thumb}<ThumbImg url={thumb} kind={cur!.kind} iconSize={20} />{:else}<KindIcon kind={cur!.kind} size={20} />{/if}
@@ -97,7 +94,7 @@
   </div>
 
   <div class="right">
-    {#if mode}<span class="badge" class:busy={mode.startsWith('Trans') || mode.startsWith('Conv')} title={say('How the server is sending this file')}>{modeText}</span>{/if}
+    {#if player.info?.mode === 'transcode'}<span class="badge busy" title={say('How the server is sending this file')}>{modeText}</span>{/if}
     {#if quals.length}
       <BarMenu class="quality" label={say('Quality')} title={say('Quality (lower uses less bandwidth; converted on the server)')}
         value={shownQuality(player.quality, quals)} options={quals.map((q) => ({ value: q, label: say(qualityLabel(q)) }))}
@@ -153,7 +150,6 @@
   .txt { display: grid; min-width: 0; }
   .open { flex: 1; cursor: pointer; }
   .name { font-weight: 600; letter-spacing: -0.005em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .name.muted { color: var(--muted); }
   .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mid { display: grid; gap: 2px; justify-items: center; min-width: 0; }
   .buttons { display: flex; align-items: center; gap: 6px; }
@@ -188,7 +184,10 @@
   }
   .badge.busy { color: var(--accent); }
   .bgplay.on { color: var(--accent); }
-  .bar { transition: opacity 0.25s var(--ease); }
+  .bar { transition: opacity 0.25s var(--ease); animation: bar-in 0.28s var(--ease-out); }
+  @keyframes bar-in { from { transform: translateY(100%); } }
+  /* Nothing to control yet: the page has the room, and the bar slides in with the first file. */
+  .bar.idle { display: none; }
   .seek input::-webkit-slider-thumb { opacity: 0; transition: opacity 0.12s; }
   .seek input:hover::-webkit-slider-thumb, .seek input:focus-visible::-webkit-slider-thumb { opacity: 1; }
   @media (pointer: coarse) { .seek input::-webkit-slider-thumb { opacity: 1; } }
@@ -200,8 +199,6 @@
     .right :global(.speed) { display: none; }
   }
   @media (max-width: 767px) {
-    /* Small screens need the room for the files; the bar appears once something plays. */
-    .bar.idle { display: none; }
     .bar { border-top: 1px solid var(--border); }
     .amb { -webkit-mask-image: none; mask-image: none; }
     .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 10px; }
