@@ -1033,6 +1033,8 @@ class Player {
     this.setSleep(0)
     this.save()
     this.dropPieces()
+    leavePrimed()
+    this.primed = -1
     this.loadSeq++
     this.pauseEl()
     this.viewOpen = false
