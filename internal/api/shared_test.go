@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/davidho/media-explorer/internal/subs"
@@ -99,4 +100,26 @@ func TestTranslationQueueHasALimit(t *testing.T) {
 	if code := ask(admin, "media/V/a.mp3"); code != 200 {
 		t.Fatal("admin:", code)
 	}
+}
+
+func TestAddedSubtitlesHaveLimits(t *testing.T) {
+	defer func(n int, b int64) { maxAddedPerFile, maxAddedBytes = n, b }(maxAddedPerFile, maxAddedBytes)
+	maxAddedPerFile, maxAddedBytes = 2, int64(3*len(vttHi))
+	e := newEnv(t)
+	for _, n := range []string{"a.mp3", "b.mp3"} {
+		e.put(n, "audio", "x")
+	}
+	c := e.login()
+	add := func(c *client, media, want string, code int) {
+		t.Helper()
+		if got, body := c.addSub("path=media/"+media, "s.vtt", vttHi); got != code || !strings.Contains(body, want) {
+			t.Fatalf("%s: %d %s", media, got, body)
+		}
+	}
+	add(c, "a.mp3", "", 200)
+	add(c, "a.mp3", "", 200)
+	add(c, "a.mp3", "already has", 413)
+	add(c, "b.mp3", "", 200)
+	add(c, "b.mp3", "200 MB", 413)
+	add(e.user("kid"), "b.mp3", "", 200) // the bytes are counted for each account
 }
