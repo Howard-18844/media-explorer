@@ -105,7 +105,7 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 40 | Work page: small cover, stars with average, copyable RJ chip, circle/CV chips, track tree, "similar works" | kikoeta | Not started |
 | 41 | Player: speed, A-B loop, equaliser, loudness boost, volume cap, sleep timer with fade-out | kikoeta | Partly (speed done) |
 | 42 | Lyrics/subtitles: time offset, floating lyrics, online matching | kikoeta | Not started |
-| 43 | Offline downloads, ZIP export, text viewer with encoding switch | kikoeta | Not started |
+| 43 | Offline downloads, ZIP export, text viewer with encoding switch | kikoeta | Partly |
 | 44 | Sort by rating, duration, random; SFW mode; tag blocklist | kikoeta | Not started |
 | 45 | Filter bar: CV, circle, age, language, rating range, progress, tags any/all | preen | Partly (most filters exist; no age, language, rating range, any/all) |
 | 46 | Language editions linked, showing which ones you own | preen | Not started |
@@ -117,8 +117,8 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 
 | # | Feature | Status |
 |---|---------|--------|
-| 50 | Offline downloads (phone) | Not started |
-| 51 | Text and PDF viewer | Not started |
+| 50 | Offline downloads (phone) | Partly |
+| 51 | Text and PDF viewer | Partly |
 | 52 | Subtitle import and translation | Not started |
 | 53 | Floating subtitles | Not started |
 | 54 | Extra accounts | Not started |

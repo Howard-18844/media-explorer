@@ -4,6 +4,8 @@
   import { setOverlay } from '../lib/overlay'
   import { native } from '../lib/native'
   import { player } from '../lib/player.svelte'
+  import { clicks } from '../lib/clicks.svelte'
+  import { files } from '../lib/files.svelte'
   import { cards } from '../lib/cards.svelte'
   import ServicesSettings from './ServicesSettings.svelte'
   import BlockedList from './BlockedList.svelte'
@@ -135,11 +137,20 @@
         <div class="group">
           <h4>Privacy and lists</h4>
           {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
+          {@render toggle('s-click', clicks.single, 'Open with one click', 'A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.', (v) => clicks.set(v))}
           {@render toggle('s-sfw', sfw.on, 'SFW mode', 'Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.', (v) => sfw.set(v))}
           {@render toggle('s-cards', !cards.compact, 'Full work cards', 'Circle, voices and tags under each work in the grid. Off: only the title.', (v) => cards.setCompact(!v))}
           {@render toggle('s-off', hideOffline, 'Hide offline items', 'Leave out what is on drives that are not plugged in.', onHideOffline)}
           <BlockedList />
         </div>
+        {#if files.allowed}
+          <div class="group">
+            <div class="item">
+              <div class="txt"><span class="name">Deleted files and duplicates</span><span class="hint">Put files back, empty Delete, find copies on all drives.</span></div>
+              <button class="btn" onclick={() => { dlg.close(); files.page = 'deleted' }}>Open</button>
+            </div>
+          </div>
+        {/if}
 
       {:else if current.v === 'sound'}
         <SoundSettings />

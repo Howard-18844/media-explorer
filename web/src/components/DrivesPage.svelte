@@ -7,7 +7,7 @@
   import Icon from './Icon.svelte'
 
   // Where the tab Drives starts: the libraries, and every drive with the room left on it.
-  let { libs, isAdmin, view, hideOffline, signal, onGo, onOffline, onEdit, onReorder }: {
+  let { libs, isAdmin, view, hideOffline, signal, onGo, onOffline, onEdit, onReorder, onCleanUp }: {
     libs: Library[]
     isAdmin: boolean
     view: 'grid' | 'details'
@@ -17,6 +17,7 @@
     onOffline: (label: string) => void
     onEdit: (lib: Library | null) => void
     onReorder: (ids: number[]) => void
+    onCleanUp: () => void
   } = $props()
 
   let drives = $state.raw<Volume[] | null>((keptLists.get('drives') as Volume[] | undefined) ?? null)
@@ -74,7 +75,7 @@
   {/if}
 
   <section aria-labelledby="dd-title">
-    <div class="head"><h1 id="dd-title">Drives</h1></div>
+    <div class="head"><h1 id="dd-title">Drives</h1>{#if isAdmin}<button class="btn" onclick={onCleanUp}><Icon name="trash" />Clean up</button>{/if}</div>
     {#if shown?.length}
       <ul class={view === 'grid' ? 'cards' : 'list'}>
         {#each shown as d (at(d))}

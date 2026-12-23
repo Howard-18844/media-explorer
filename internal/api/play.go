@@ -56,6 +56,7 @@ func acquire(ctx context.Context, sem chan struct{}) bool {
 // ---- folder page ----
 
 type folderResponse struct {
+	Docs     []Entry `json:"docs,omitempty"` // text and PDF files, for the viewer
 	Entry    Entry  `json:"entry"`
 	Title    string `json:"title"`
 	Backdrop string `json:"backdrop,omitempty"`
@@ -208,6 +209,10 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 		out.Title = out.Entry.Label
 	}
 	if out.Work, out.workExtras, err = s.workPage(uid, row, tracks, folders); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if out.Docs, err = s.docsIn(uid, row, out.Work != nil); err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}

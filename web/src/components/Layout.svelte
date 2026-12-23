@@ -3,7 +3,7 @@
   import { Kept, keptLists } from '../lib/kept'
   import { coverOf, fly, look, turnPage } from '../lib/motion'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, ASK, DRIVES, TRENDING, seriesId } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, ASK, DRIVES, TRENDING, seriesId } from '../lib/nav'
   import SeriesPage from './SeriesPage.svelte'
   import SeriesCards from './SeriesCards.svelte'
   import SeriesDialog from './SeriesDialog.svelte'
@@ -17,6 +17,10 @@
   import DrivesPage from './DrivesPage.svelte'
   import TrendingPage from './TrendingPage.svelte'
   import { nameOf } from '../lib/sfw.svelte'
+  import { files } from '../lib/files.svelte'
+  import { canGuess, filesApi, movedEntries, movedFolder, movedPath, type Change } from '../lib/files'
+  import FileActions from './FileActions.svelte'
+  import Icon from './Icon.svelte'
   import ListPage from './ListPage.svelte'
   import PlaylistDialog from './PlaylistDialog.svelte'
   import Home from './Home.svelte'
@@ -24,7 +28,6 @@
   import CoverDialog from './CoverDialog.svelte'
   import PlayerStage from './PlayerStage.svelte'
   import PlayerBar from './PlayerBar.svelte'
-  import Icon from './Icon.svelte'
   import Empty from './Empty.svelte'
   import Playlist from './Playlist.svelte'
   import SearchBar from './SearchBar.svelte'
@@ -52,6 +55,10 @@
   import Toast from './Toast.svelte'
   import PreviewPane, { invalidateMains } from './PreviewPane.svelte'
   import ImageViewer from './ImageViewer.svelte'
+  import DocViewer from './DocViewer.svelte'
+  import ZipDialog from './ZipDialog.svelte'
+  import { zip } from '../lib/zip.svelte'
+  import { docs } from '../lib/docs.svelte'
   import { keysBlocked, overlayOpen as keysBlockedNow } from '../lib/overlay'
   import { tracker } from '../lib/thumbs'
   import { sound } from '../lib/sound'
@@ -581,6 +588,48 @@
     patchEntries((e) => (e.path === path ? { ...e, watched: true } : e))
     setTimeout(scheduleRefresh, 1000)
   }
+  // The folder tree reads the folders again that something left or came to.
+  async function refreshTree(done: Change[]) {
+    const dirs = new Set(done.filter((c) => c.dir).flatMap((c) => [c.from, c.to]).map((p) => p && parentOf(p)))
+    for (const root of [...dirs].slice(0, 20)) {
+      if (root) volumeSignal = { root, seq: (volumeSignal?.seq ?? 0) + 1 }
+      await tick()
+    }
+  }
+  // Files were renamed, moved or deleted. Before the server has answered (sure: false) only the
+  // open lists change; then every place that knows the old paths follows, and all is read again.
+  $effect(() => { files.allowed = isAdmin })
+  type Shown = { entries: Entry[]; results: Entry[]; folder: FolderData | null }
+  let guessed: Shown & { was: Shown } | null = null
+  const inFolder = () => [...(folderData?.tree ?? folderData?.tracks ?? []), ...(folderData?.folders ?? [])]
+  files.changed = (done: Change[], sure: boolean) => {
+    if (!sure && !(canGuess(entries, done) && canGuess(results, done) && canGuess(inFolder(), done))) return false
+    // Lists read again meanwhile are true already.
+    if (guessed && entries === guessed.entries) entries = guessed.was.entries
+    if (guessed && results === guessed.results) results = guessed.was.results
+    if (guessed && folderData === guessed.folder) folderData = guessed.was.folder
+    const was = { entries, results, folder: folderData }
+    refreshSeq++ // an answer already on its way predates this
+    coming.clear()
+    entries = movedEntries(entries, done, isBrowseLoc(current) && !isLibrary(current) && !isFavorites(current) && !isBelow(current) ? current : null)
+    results = movedEntries(results, done, null)
+    if (folderData) folderData = movedFolder(folderData, done)
+    guessed = sure ? null : { entries, results, folder: folderData, was }
+    if (!sure) return true
+    void refreshTree(done)
+    pages.clear()
+    keptLists.clear()
+    player.pathsMoved((p) => movedPath(p, done))
+    if (previewEntry) previewEntry = movedEntries([previewEntry], done, null)[0] ?? null
+    if (searching) searchNonce++
+    listPage?.reload()
+    // The open folder itself, or one above it, may have another name now, or be gone.
+    const here = folderOf(current)
+    const now = here ? movedPath(here, done) : here
+    if (now !== here) void go(now === null ? (parentOf(done.find((c) => c.from && !c.to && (here + '/').startsWith(c.from + '/'))?.from ?? '') ?? HOME) : current.slice(0, current.length - here.length) + now, null, true)
+    else scheduleRefresh()
+    return true
+  }
   // Details were corrected: fetch what is shown again.
   function workChanged() {
     sfw.refresh()
@@ -629,11 +678,20 @@
   const watchedToggle = $derived({ label: 'Hide watched', on: hideWatched, title: 'Leave out what you have finished', onToggle: toggleHideWatched })
   const toggles = $derived([
     watchedToggle,
-    { label: 'Offline drives', on: !hideOffline, title: hideOffline ? 'Show what is on drives that are not connected' : 'Hide what is on drives that are not connected',
+    { label: 'Hide offline drives', on: hideOffline, title: 'Leave out what is on drives that are not connected',
       onToggle: () => setHideOffline(!hideOffline) },
   ])
+  // Every file below the open folder in one list.
+  let opening = $state(false)
+  const belowToggle = $derived({ label: 'With subfolders', pill: true, on: isBelow(current) || opening, title: 'List every file below this folder, whatever folder it is in',
+    onToggle: async () => {
+      if (opening) return
+      opening = !isBelow(current)
+      await go(isBelow(current) ? folderOf(current) : belowLoc(current))
+      opening = false
+    } })
   // A folder below a drive or root has a tracks page too, unless it holds nothing to play or open.
-  const hasTracks = $derived(current.includes('/') && !isItemPage(current) && entries.some((e) => e.kind === 'audio' || e.kind === 'video' || e.kind === 'dir'))
+  const hasTracks = $derived(current.includes('/') && !isItemPage(current) && !isBelow(current) && entries.some((e) => e.kind === 'audio' || e.kind === 'video' || e.kind === 'dir'))
   function readHideOffline(): boolean {
     try { return localStorage.getItem('me.hideOffline') === '1' } catch { return false }
   }
@@ -719,6 +777,7 @@
       }
       return { entries: [], lib: null, view: 'items', folder, series: folder.series }
     }
+    if (isBelow(path)) return { entries: (await filesApi.below(folderOf(path))).entries, lib: null, view: 'items' }
     const id = libraryId(path)
     if (id === null) {
       const l = await api.ls(path)
@@ -807,6 +866,7 @@
   let navLoads = 0
   let refreshSeq = 0
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  let belowTimer: ReturnType<typeof setTimeout> | undefined
   function scheduleRefresh() {
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(refresh, 300)
@@ -1080,7 +1140,8 @@
           const hit = isLibrary(current)
             ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
             : affectsListing(data, current) || (!!folderData?.tree && typeof data === 'string' && data.startsWith(folderOf(current) + '/'))
-          if (hit) scheduleRefresh()
+          if (hit && isBelow(current)) belowTimer ??= setTimeout(() => { belowTimer = undefined; scheduleRefresh() }, 15_000) // a long list: not at every sign of life
+          else if (hit) scheduleRefresh()
         } else if (type === 'covers') { // chosen here or by somebody else
           pages.clear()
           keptLists.clear()
@@ -1110,7 +1171,7 @@
     const onMq = () => (narrow = mq.matches)
     onMq()
     mq.addEventListener('change', onMq)
-    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); clearTimeout(libsTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onPop); mq.removeEventListener('change', onMq) }
+    return () => { alive = false; clearTimeout(sizeTimer); clearTimeout(refreshTimer); clearTimeout(belowTimer); clearTimeout(libsTimer); flushSettings(); closeEvents(); window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onPop); mq.removeEventListener('change', onMq) }
   })
 </script>
 
@@ -1132,6 +1193,7 @@
       <Libraries {libs} {current} {isAdmin} onGo={(l) => go(l)} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       <div class="section">Folders &amp; drives</div>
       <Tree {current} onGo={(p) => go(p)} onOffline={offlineToast} volume={volumeSignal} {hideOffline} />
+      {#if isAdmin}<button class="navbtn tidy" onclick={() => (files.page = 'deleted')}><Icon name="trash" size={17} />Clean up</button>{/if}
     </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
@@ -1154,7 +1216,7 @@
       {:else if current === TRENDING}
         <TrendingPage onOpen={openWork} />
       {:else if current === DRIVES}
-        <DrivesPage {libs} {isAdmin} {view} {hideOffline} signal={volumeSignal?.seq ?? 0} onGo={go} onOffline={offlineToast} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
+        <DrivesPage {libs} {isAdmin} {view} {hideOffline} signal={volumeSignal?.seq ?? 0} onGo={go} onOffline={offlineToast} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} onCleanUp={() => (files.page = 'deleted')} />
       {:else if isListPage(current)}
         <div class="col">
           {#if playlistId(current) === null}<ListTabs loc={current} onGo={go} />{/if}
@@ -1179,8 +1241,8 @@
         {#if isFavorites(current) && entriesFor === current && !entries.length && favSeries === 0}
           <Empty icon="heart"><p>No favourites yet. Use the heart on a file or folder to add it.</p></Empty>
         {:else}
-        <Browser bind:this={browser} path={current} flat={isFavorites(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} toggles={folderSeries === 'off' ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => showAs(current, true) }] : toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+        <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
+          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => showAs(current, true) }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
@@ -1210,6 +1272,8 @@
   {#if editing}
     <LibraryEditor lib={editing.lib} onSaved={libSaved} onDeleted={libDeleted} onClose={() => (editing = null)} />
   {/if}
+  {#if docs.open}<DocViewer />{/if}
+  {#if zip.asked}<ZipDialog />{/if}
   {#if viewer}
     <ImageViewer images={viewer.images} startId={viewer.startId} onClose={() => (viewer = null)} />
   {/if}
@@ -1222,6 +1286,7 @@
   {#if actions.series}
     {#key actions.series}<SeriesDialog ask={actions.series} onDone={(m) => { toast = m; actions.seriesChanged++ }} onClose={() => (actions.series = null)} />{/key}
   {/if}
+  <FileActions />
   {#if actions.cover}
     {#key actions.cover}<CoverDialog {...actions.cover} onChanged={coversChanged} onToast={(m) => (toast = m)} onClose={() => (actions.cover = null)} />{/key}
   {/if}
@@ -1243,6 +1308,12 @@
   /* clip (not just hidden) so scrollIntoView inside a closed panel can't slide the page sideways either. */
   .body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; overflow: clip; }
   .tree { width: var(--tree-w); flex: none; overflow: auto; padding: 6px 6px 16px 10px; }
+  .navbtn {
+    width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left;
+    background: transparent; border: 0; border-radius: var(--radius-sm); font-weight: 500; color: var(--muted);
+  }
+  .navbtn:hover { background: var(--hover); color: var(--text); }
+  .tidy { margin-top: 18px; }
   .section { padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: var(--faint); }
   .split { width: 7px; flex: none; cursor: col-resize; background: transparent; background-clip: content-box; border: 2px solid transparent; border-width: 40px 2px; border-radius: 8px; }
   .split:hover, .split:focus-visible { background-color: var(--accent); }

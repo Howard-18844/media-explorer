@@ -59,6 +59,8 @@ describe('rowPicture', () => {
     expect(rowPicture(entry({ kind: 'dir', mosaic: [7, 8] }))).toBe('/api/thumb/7?v=256')
     expect(rowPicture(entry({ kind: 'video' }), '/api/thumb/9')).toBe('') // a video is not its cover
     expect(rowPicture(entry({ kind: 'subtitle' }), '/api/thumb/9')).toBe('')
+    expect(rowPicture(entry({ item: { tile: '/api/thumb/2?k=b', main: [] } as unknown as Entry['item'], cover: '/api/thumb/3' }))).toBe('/api/thumb/2?k=b&v=256')
+    expect(rowPicture(entry({ kind: 'video', thumb: '/api/thumb/3?k=ab', broken: 'bad' }))).toBe('')
   })
 })
 

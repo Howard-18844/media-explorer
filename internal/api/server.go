@@ -18,7 +18,9 @@ import (
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/covers"
+	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/fileops"
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
@@ -84,6 +86,9 @@ type Deps struct {
 	Pieces *pieces.Streamer
 	// Helpers keeps copies of videos that play directly; nil: none are used.
 	Helpers *helpers.Maker
+	// Files renames, moves and deletes; Dupes finds copies. nil: turned off.
+	Files *fileops.Service
+	Dupes *dupes.Service
 	// DataDir is where verdicts on picks are written; "": they are not.
 	DataDir string
 }
@@ -92,6 +97,7 @@ type server struct {
 	Deps
 	hb    time.Duration // SSE heartbeat interval
 	links tickets       // files opened to outside players
+	zips  zips          // ZIP downloads: links and how many run
 	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
 
 	pointsMem    pointsCache                                         // jump points of files being played
@@ -130,6 +136,7 @@ func (s *server) handler() http.Handler {
 	top.HandleFunc("POST /api/setup", s.postSetup)
 	top.HandleFunc("POST /api/login", s.postLogin)
 	top.HandleFunc("GET /api/open/{token}/{name}", s.open) // the token is the permission
+	top.HandleFunc("GET /api/zip/{token}/{name}", s.openZip)
 	if d.Health != nil {
 		top.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, d.Health())
@@ -147,6 +154,10 @@ func (s *server) handler() http.Handler {
 	in.HandleFunc("PUT /api/settings", s.putSettings)
 	s.registerLibraries(in)
 	s.registerMedia(in)
+	s.registerDocs(in)
+	in.HandleFunc("POST /api/zip", s.postZip)
+	in.HandleFunc("GET /api/zip", s.getZip)
+	in.HandleFunc("GET /api/offline/manifest", s.manifest) // offline.go
 	s.registerWatch(in)
 	s.registerMarks(in)
 	s.registerLists(in)
@@ -156,6 +167,7 @@ func (s *server) handler() http.Handler {
 	s.registerCovers(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
+	s.registerFiles(in)
 	s.registerSubs(in)
 	s.registerSound(in)
 	s.registerPieces(in)
