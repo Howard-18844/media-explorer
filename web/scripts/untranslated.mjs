@@ -22,14 +22,14 @@ const SKIP = new Set(['src/lib/zh-hant.ts', 'src/lib/i18n.svelte.ts'])
 const TEXT_ATTRS = new Set(['aria-label', 'aria-valuetext', 'aria-description', 'title', 'placeholder', 'alt', 'label', 'hint', 'text', 'start', 'end', 'empty', 'heading', 'action', 'confirm', 'note'])
 const CODE_ATTRS = new Set(['style:transform', 'transform', 'class', 'style', 'd', 'viewBox', 'href', 'src', 'id', 'type', 'role', 'name', 'for', 'accept', 'inputmode', 'autocomplete', 'transform', 'points', 'fill', 'key', 'rel', 'target'])
 const CODE_CALLS = new Set(['Set', 'querySelector', 'querySelectorAll', 'closest', 'matches', 'matchMedia', 'addEventListener', 'removeEventListener', 'getItem', 'setItem', 'removeItem',
-  'getAttribute', 'setAttribute', 'removeAttribute', 'createElement', 'createElementNS', 'getContext', 'startsWith', 'endsWith', 'includes', 'indexOf', 'split', 'localeCompare', 'join',
+  'getAttribute', 'setAttribute', 'removeAttribute', 'createElement', 'createElementNS', 'getContext', 'startsWith', 'endsWith', 'includes', 'indexOf', 'split', 'localeCompare',
   'add', 'remove', 'contains', 'has', 'get', 'set', 'delete', 'append', 'RegExp', 'postMessage', 'getElementById', 'DOMException', 'skipText', 'log', 'warn', 'debug', 'call', 'setProperty', 'toggle', 'dispatchEvent'])
 const GLOBAL_CALLS = new Set(['Set', 'matchMedia', 'RegExp', 'DOMException', 'skipText', 'addEventListener', 'removeEventListener'])
 const WRAPPERS = new Set(['t', 'tx', 'say', 'msg'])
 
 const bare = (s) => (s.match(/[A-Za-z][A-Za-z0-9_-]*/g) ?? []).every((w) => ALLOWED.has(w))
 const visible = (s) => /[A-Za-z]/.test(s) && !ALLOWED_TEXT.has(s.trim()) && !bare(s)
-const codeish = (s) => /^\s*[./#[(<&?]|^me[.:]|var\(|calc\(|url\(|\d(px|%|deg)|translate[XY3]?\(|inset\(|scale\(|rotate\(|[={};]|:\S|^[a-z-]+\/[a-z0-9.+*-]+|\bsolid\b|cubic-bezier/.test(s)
+const codeish = (s) => /^\s*[./#[(<&?]|^me[.:]|var\(|calc\(|url\(|\d(px|%|deg)|translate[XY3]?\(|inset\(|scale\(|rotate\(|[={}]|:\S|^[a-z-]+\/[a-z0-9.+*-]+|\bsolid\b|cubic-bezier/.test(s)
 // In a script only what reads like a phrase counts: a capital first letter, or words with spaces.
 const prose = (s) => !codeish(s) && visible(s) && (/^[^A-Za-z]*[A-Z][a-z’'\u2019]+([ .,:!?…]|$)/.test(s) || /[a-z’]{2,}[,:]? [a-z]{2,}/i.test(s) || /^ [a-z]{3,}/.test(s) || /^\d.* (to|or|h|min)\b/.test(s))
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { msg, t, locale } from '../lib/i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import { canChoose, chosenSize, pick, type Keep } from '../lib/dupes'
@@ -177,7 +178,7 @@
       <section aria-label={headOf(g)}>
         <div class="gh">
           <RowThumb entry={g.copies[0]} />
-          <span class="w"><span class="t" title={headOf(g)}>{headOf(g)}</span><small>{sizeOf(g)}</small></span>
+          <span class="w"><span class="t" lang={jaLang(headOf(g))} title={headOf(g)}>{headOf(g)}</span><small>{sizeOf(g)}</small></span>
           <span class="s">{humanSize(g.wasted)}</span>
         </div>
         <ul>

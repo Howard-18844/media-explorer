@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import { tick, untrack } from 'svelte'
   import { api, type Entry, type TermKind } from '../lib/api'
@@ -152,7 +153,7 @@
               <RowThumb entry={e.entry} />
               <span class="num">{e.number}</span>
               <span class="what">
-                <span class="name">{nameOf(e.entry)}</span>
+                <span class="name" lang={jaLang(nameOf(e.entry))}>{nameOf(e.entry)}</span>
                 <span class="sub">{e.entry.offline ? tx('Offline') : e.durationMs ? fmtTime(e.durationMs) : ''}</span>
                 {#if e.progress > 0 && !e.watched}<span class="bar" role="progressbar" aria-label={tx('Watched so far')} aria-valuenow={Math.round(e.progress * 100)}><i style="width:{e.progress * 100}%"></i></span>{/if}
               </span>

@@ -42,7 +42,7 @@
     <button class="veil" aria-label={tx('Close')} tabindex="-1" onclick={() => (open = false)}></button>
     <div class="panel" role="group" aria-label={tx('What the list shows')}>
       {#each KIND_GROUPS as g (g.v)}
-        <label><input type="checkbox" checked={!hidden.includes(g.v)} onchange={() => toggle(g.v)} /><span class="box"><Icon name="check" size={12} /></span><span class="l">{g.label}</span><span class="n">{counts[g.v] || ''}</span></label>
+        <label><input type="checkbox" checked={!hidden.includes(g.v)} onchange={() => toggle(g.v)} /><span class="box"><Icon name="check" size={12} /></span><span class="l">{tx(g.label)}</span><span class="n">{counts[g.v] || ''}</span></label>
       {/each}
       <button class="all" disabled={!hidden.length} onclick={() => onChange([])}>{tx('Show all kinds')}</button>
       <hr />

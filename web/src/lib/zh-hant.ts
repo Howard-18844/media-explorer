@@ -1286,4 +1286,7 @@ export const ZH: Record<string, string> = {
   'Open videos in MX Player Pro': '用 MX Player Pro 開啟影片',
   'Starts where you stopped, and your place comes back here when you leave it.': '由上次停止處開始，離開時播放位置會傳回這裡。',
   'MX Player Pro is not installed on this phone.': '這部手機沒有安裝 MX Player Pro。',
+  'English|lang': '英文',
+  'No cover is surely the picture; these came closest. ': '沒有確定相符的封面，以下是最接近的。',
+  ' and ': '及',
 }

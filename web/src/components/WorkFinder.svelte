@@ -75,7 +75,7 @@
       const r = await api.workByCover(path)
       guesses = r.match ? [r.match, ...r.guesses.filter((g) => g.code !== r.match!.code)] : r.guesses
       const asked = r.asked.map((a) => NAMES[a] ?? a)
-      coverNote = (r.match ? t('Its cover matches the picture. ') : guesses.length ? 'No cover is surely the picture; these came closest. ' : t('Nothing found from the picture. '))
+      coverNote = (r.match ? t('Its cover matches the picture. ') : guesses.length ? t('No cover is surely the picture; these came closest. ') : t('Nothing found from the picture. '))
         + t('Searched: DLsite by name') + (asked.length ? ', ' + asked.join(', ') : '') + '.'
         + (asked.length ? '' : t(' Set up NVIDIA, Gemini or Google Vision in Settings to read the picture too.'))
     } catch (e) {

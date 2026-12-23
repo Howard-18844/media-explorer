@@ -1,7 +1,7 @@
 // The one media player of the app. The <video> element lives in PlayerStage (kept mounted while
 // something is queued, so audio keeps playing when the player view is closed); PlayerBar and the
 // playlist drive it through this store.
-import { t as tx } from './i18n.svelte'
+import { msg, t as tx } from './i18n.svelte'
 import { tick } from 'svelte'
 import { api, type Entry, type PlayInfo } from './api'
 import { nextIndex, prevIndex, shuffled, type Repeat } from './playlist'
@@ -199,7 +199,7 @@ class Player {
       on('ended', () => {
         // A piped stream that stops early broke: keep the spot, don't count it as finished.
         if (endedEarly(this.info, this.offset, el.currentTime, this.duration)) {
-          this.error = tx('The video stopped before the end. Press play or seek to continue from here.')
+          this.error = msg('The video stopped before the end. Press play or seek to continue from here.')
           this.loading = false
           return
         }
@@ -226,8 +226,8 @@ class Player {
         }
         if (inPieces) return void this.reload(true)
         this.error = streamed(this.info)
-          ? 'The video stopped. Another video may be converting on the server; try again in a moment, or seek to a new spot.'
-          : tx('This file could not be played.')
+          ? msg('The video stopped. Another video may be converting on the server; try again in a moment, or seek to a new spot.')
+          : msg('This file could not be played.')
         this.loading = false
       }),
       on('loadedmetadata', () => {
@@ -235,7 +235,7 @@ class Player {
         if (lost === 'convert' && !this.forced) void this.load(this.index, this.time * 1000, { force: true, keepPaused: el.paused && !this.loading })
         else if (lost) {
           this.loading = false
-          this.error = tx('This device can\'t show this video\'s picture, and converting is turned off on the server.')
+          this.error = msg('This device can\'t show this video\'s picture, and converting is turned off on the server.')
           this.clearMeta()
           this.pauseEl()
           el.removeAttribute('src')
@@ -417,7 +417,7 @@ class Player {
     } catch (err) {
       if (seq !== this.loadSeq) return
       this.loading = false
-      this.error = (err as Error).message || tx('Could not start playback.')
+      this.error = (err as Error).message || msg('Could not start playback.')
       this.tellNative()
       return
     }
@@ -428,7 +428,7 @@ class Player {
     this.syncPosition()
     if (info.mode === 'unsupported') {
       this.loading = false
-      this.error = info.reason || tx('This file can\'t be played in the browser.')
+      this.error = info.reason || msg('This file can\'t be played in the browser.')
       this.tellNative()
       this.pauseEl()
       this.el?.removeAttribute('src')
@@ -1142,7 +1142,7 @@ class Player {
     if (!native?.openVideo || !e) return
     const place = (x: Entry) => resumeAt(this.progressFor(x))
     const pref = readPref('me.subLang')
-    this.mxNote = tx('Playing in the phone’s player.')
+    this.mxNote = msg('Playing in the phone’s player.')
     // Subtitles must not hold the video up: without an answer soon it starts with those inside it.
     await sfw.know(this.queue)
     const tracks = await Promise.race([api.subtitles(e.id).catch(() => []), new Promise<SubTrack[]>((r) => setTimeout(() => r([]), 2500))])
@@ -1231,14 +1231,14 @@ class Player {
       const [video, ...subs] = await Promise.all([api.ticket(e.id), ...files.map((t) => api.ticket(Number(t.id.slice(1))))])
       if (this.current?.path !== e.path) return
       const wanted = this.subId ?? pickTrack(tracks, readPref('me.subLang'), false)?.id
-      this.mxNote = tx('Playing in MX Player. Your place is saved here when you leave it.')
+      this.mxNote = msg('Playing in MX Player. Your place is saved here when you leave it.')
       native.openMx(JSON.stringify({
         path: e.path, url: video.url, title: sfw.name(e.path, e.label ?? e.name), positionMs: Math.round(pos), durationMs: Math.round(this.duration * 1000), kind: e.kind,
         subs: files.map((t, i) => ({ url: subs[i].url, name: t.label, on: t.id === wanted })),
       }))
     } catch (err) {
       this.mxNote = ''
-      this.mxError = (err as Error).message || tx('Could not open MX Player.')
+      this.mxError = (err as Error).message || msg('Could not open MX Player.')
     }
   }
   // playHere: after MX Player failed, play the file in the app's own player.

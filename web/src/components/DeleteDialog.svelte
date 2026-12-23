@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { files } from '../lib/files.svelte'
@@ -17,7 +18,7 @@
   hint={t('They go to the Delete folder of their own drive. You can put them back until you empty it.')}>
   <ul>
     {#each entries.slice(0, SHOWN) as e (e.path)}
-      <li><RowThumb entry={e} /><span class="w"><span class="t" title={tipOf(e)}>{nameOf(e)}</span><small>{about(e)}</small></span></li>
+      <li><RowThumb entry={e} /><span class="w"><span class="t" lang={jaLang(nameOf(e))} title={tipOf(e)}>{nameOf(e)}</span><small>{about(e)}</small></span></li>
     {/each}
   </ul>
   {#if entries.length > SHOWN}<p>{t('and {n} more', { n: (entries.length - SHOWN).toLocaleString() })}</p>{/if}

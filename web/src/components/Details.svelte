@@ -65,7 +65,7 @@
   export function getScroll(): number { return grid?.getScroll() ?? 0 }
   export function setScroll(y: number) { grid?.setScroll(y) }
 
-  const KINDS = { dir: t('Folder'), video: t('Video'), audio: t('Audio'), image: t('Picture'), subtitle: t('Subtitles'), other: t('File') }
+  const KINDS = $derived({ dir: t('Folder'), video: t('Video'), audio: t('Audio'), image: t('Picture'), subtitle: t('Subtitles'), other: t('File') })
   function type(e: Entry): string {
     if (e.kind === 'dir') return KINDS.dir
     const at = e.name.lastIndexOf('.')

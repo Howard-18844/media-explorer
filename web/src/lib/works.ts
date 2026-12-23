@@ -61,7 +61,7 @@ export function workLink(w: Pick<Work, 'source' | 'code' | 'site'>): string {
 }
 
 const LANGS: Record<string, string> = {
-  JPN: msg('Japanese'), ENG: 'English', CHI_HANT: msg('Traditional Chinese'), CHI_HANS: msg('Simplified Chinese'), KO_KR: msg('Korean'), SPA: msg('Spanish'),
+  JPN: msg('Japanese'), ENG: msg('English|lang'), CHI_HANT: msg('Traditional Chinese'), CHI_HANS: msg('Simplified Chinese'), KO_KR: msg('Korean'), SPA: msg('Spanish'),
   GER: msg('German'), FRE: msg('French'), IND: msg('Indonesian'), ITA: msg('Italian'), POR: msg('Portuguese'), SWE: msg('Swedish'), THA: msg('Thai'), VIE: msg('Vietnamese'),
 }
 export const langName = (e: { lang?: string; label?: string; code: string }) => (LANGS[e.lang ?? ''] ? tx(LANGS[e.lang ?? '']) : '') || e.label || e.code

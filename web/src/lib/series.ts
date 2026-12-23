@@ -75,5 +75,5 @@ export function leftOut(here: Entry[], eps: Episode[], at: string): string {
   const parts: string[] = []
   if (files) parts.push(t(files === 1 ? '{n} more file' : '{n} more files', { n: files }))
   if (folders) parts.push(files ? t(folders === 1 ? '{n} folder' : '{n} folders', { n: folders }) : t(folders === 1 ? '{n} more folder' : '{n} more folders', { n: folders }))
-  return parts.length ? parts.join(' and ') + t(' here') : ''
+  return parts.length ? parts.join(t(' and ')) + t(' here') : ''
 }
