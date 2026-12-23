@@ -33,8 +33,8 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 18 | Delete a folder, move a folder up one level, rename files | Not started | Drives are writable in Docker already |
 | 19 | Single click instead of double click | Not started | |
 | 20 | Find duplicate files across all drives | Not started | |
-| 21 | A folder of folders shown as a series, Netflix style: episodes on the left, preview on the right (PV, else the video) | Not started | |
-| 22 | Combine 2 or more folders into a series | Not started | |
+| 21 | A folder of folders shown as a series, Netflix style: episodes on the left, preview on the right (PV, else the video) | Done | |
+| 22 | Combine 2 or more folders into a series | Done | |
 | 73 | A small picture for every row in Tracks and in All files | Not started | Asked on 2026-12-22; a still picture for now |
 
 ## Player

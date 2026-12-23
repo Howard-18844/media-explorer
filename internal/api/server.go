@@ -159,6 +159,7 @@ func (s *server) handler() http.Handler {
 	s.registerSound(in)
 	s.registerHome(in)
 	s.registerPick(in)
+	s.registerSeries(in)
 	s.registerSchedule(in)
 	s.registerUsers(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

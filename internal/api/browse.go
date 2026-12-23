@@ -18,6 +18,9 @@ import (
 type lsResponse struct {
 	Path    string  `json:"path"`
 	Entries []Entry `json:"entries"`
+	// Series is "on" when this folder is shown as a series, "off" when someone
+	// chose folders instead.
+	Series string `json:"series,omitempty"`
 }
 
 // resolveDir maps a client path to a root and rel, verifying that a non-root
@@ -241,7 +244,18 @@ func (s *server) ls(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, lsResponse{Path: p, Entries: entries})
+	state := ""
+	if rel != "" {
+		row, err := s.Store.Lookup(root.Name, rel)
+		if err == nil {
+			state, err = s.seriesState(row)
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, lsResponse{Path: p, Entries: entries, Series: state})
 }
 
 // ---- settings ----

@@ -3,7 +3,11 @@
   import { Kept, keptLists } from '../lib/kept'
   import { coverOf, fly, look, turnPage } from '../lib/motion'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, ASK, DRIVES, TRENDING } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, ASK, DRIVES, TRENDING, seriesId } from '../lib/nav'
+  import SeriesPage from './SeriesPage.svelte'
+  import SeriesCards from './SeriesCards.svelte'
+  import SeriesDialog from './SeriesDialog.svelte'
+  import { queueFrom, seriesApi, type Episode } from '../lib/series'
   import { actions } from '../lib/actions.svelte'
   import FloatingLyrics from './FloatingLyrics.svelte'
   import { TAB_ROOT, beside, isTab, tabOf, tabOrder, type Tab } from '../lib/tabs'
@@ -60,6 +64,7 @@
   let canBack = $state(false)
   let canForward = $state(false)
   let entries = $state.raw<Entry[]>([]) // always replaced, never changed in place
+  let folderSeries = $state('') // 'on': the folder is shown as a series; 'off': someone chose folders
   let pathError = $state('')
   let previewOpen = $state(false)
   let treeWidth = $state(readWidth())
@@ -325,6 +330,28 @@
       return
     }
     player.play(queue, i, { folder: folderOf(current), title: d.work?.title || d.title || d.entry.name, poster: d.poster, backdrop: d.backdrop, coverVideo: d.coverVideo }, { startMs })
+  }
+  // playSeries: an episode and, after it, the following ones.
+  function playSeries(eps: Episode[], i: number, title: string) {
+    const { queue, start } = queueFrom(eps, i)
+    const e = eps[i].entry
+    if (!queue.length) {
+      if (e.offline) offlineToast(e.location || e.path.split('/')[0])
+      else toast = 'Nothing to play in this episode.'
+      return
+    }
+    player.play(queue, start, { folder: e.path, title })
+  }
+  async function showAs(path: string, on: boolean) {
+    try {
+      await seriesApi.show(path, on)
+      pages.drop(path)
+      pages.drop(itemLoc(path))
+      if (!on && isItemPage(current)) await go(path)
+      else await refresh()
+    } catch (e) {
+      toast = (e as Error).message
+    }
   }
   // playFile: play a file from a listing, with the playable files around it as the queue.
   function playFile(e: Entry, list: Entry[]) {
@@ -661,7 +688,7 @@
 
   // A location is a folder path or 'lib:<id>' (a library, in its per-library view).
   // 'home' has no listing; a folder page ('item:<path>') loads its page data instead.
-  type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView; folder?: FolderData }
+  type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView; folder?: FolderData; series?: string }
   async function fetchListing(path: string): Promise<Listing> {
     const l = await fetchPage(path)
     const f = l.folder
@@ -677,10 +704,13 @@
       if (folder.poster && /^\/api\/(thumb|art)\//.test(folder.poster) && !/[?&]v=/.test(folder.poster)) {
         folder.poster += (folder.poster.includes('?') ? '&' : '?') + 'v=512'
       }
-      return { entries: [], lib: null, view: 'items', folder }
+      return { entries: [], lib: null, view: 'items', folder, series: folder.series }
     }
     const id = libraryId(path)
-    if (id === null) return { entries: (await api.ls(path)).entries, lib: null, view: 'items' }
+    if (id === null) {
+      const l = await api.ls(path)
+      return { entries: l.entries, lib: null, view: 'items', series: l.series }
+    }
     const view = readLibView(id)
     const known = libs.find((l) => l.id === id)
     const s = known ? defaultSort(known.type) : undefined
@@ -692,8 +722,9 @@
     currentLib = l.lib
     libView = l.view
     folderData = l.folder ?? null
+    folderSeries = l.series ?? ''
   }
-  const listing = (): Listing => ({ entries, lib: currentLib, view: libView, folder: folderData ?? undefined })
+  const listing = (): Listing => ({ entries, lib: currentLib, view: libView, folder: folderData ?? undefined, series: folderSeries || undefined })
   // Only the latest load's result is applied: 'ok', 'fail' or 'stale' (superseded).
   // A folder on an offline drive keeps the previous listing and says so in a toast.
   let loadSeq = 0
@@ -1114,6 +1145,11 @@
           {#if playlistId(current) === null}<ListTabs loc={current} onGo={go} />{/if}
           <div class="grow"><ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} /></div>
         </div>
+      {:else if seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current)))}
+        {#key current}
+        <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
+          onFolders={(p) => showAs(p, false)} onDeleted={() => go(FAVORITES)} />
+        {/key}
       {:else if isItemPage(current) && folderData}
         <!-- A page of its own for each folder: going from one work to another starts at the top. -->
         {#key folderData.entry.path}
@@ -1123,9 +1159,10 @@
       {:else}
         <div class="col">
         {#if isFavorites(current)}<ListTabs loc={current} onGo={go} />{/if}
+        {#if isFavorites(current)}<SeriesCards parent={null} onGo={go} />{:else if !isLibrary(current)}<SeriesCards parent={current} onGo={go} />{/if}
         <div class="grow">
         <Browser bind:this={browser} path={current} flat={isFavorites(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} {toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+          onMark={mark} toggles={folderSeries === 'off' ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => showAs(current, true) }] : toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
@@ -1134,7 +1171,7 @@
       {/if}
       {#if player.active}<PlayerStage visible={player.viewOpen} onMark={mark} />{/if}
     </main>
-    <aside class="preview" class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current))} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+    <aside class="preview" class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || folderSeries === 'on')} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
       {#if player.viewOpen}
         <Playlist />
       {:else}
@@ -1160,6 +1197,9 @@
   {/if}
   {#if actions.addTo}
     <PlaylistDialog entries={actions.addTo} onDone={(m) => { toast = m; listPage?.reload() }} onClose={() => (actions.addTo = null)} />
+  {/if}
+  {#if actions.series}
+    {#key actions.series}<SeriesDialog ask={actions.series} onDone={(m) => { toast = m; actions.seriesChanged++ }} onClose={() => (actions.series = null)} />{/key}
   {/if}
   {#if actions.cover}
     {#key actions.cover}<CoverDialog {...actions.cover} onChanged={coversChanged} onToast={(m) => (toast = m)} onClose={() => (actions.cover = null)} />{/key}
