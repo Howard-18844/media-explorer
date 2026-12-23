@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { docs } from '../lib/docs.svelte'
+  import { docs, isPdf } from '../lib/docs.svelte'
+  import PdfViewer from './PdfViewer.svelte'
   import TextViewer from './TextViewer.svelte'
 
   const open = $derived(docs.open!)
@@ -8,4 +9,8 @@
   const close = () => (docs.open = null)
 </script>
 
-<TextViewer {entry} place={{ index: open.index, count: open.list.length }} onStep={step} onClose={close} />
+{#if isPdf(entry)}
+  <PdfViewer {entry} place={{ index: open.index, count: open.list.length }} onStep={step} onClose={close} />
+{:else}
+  <TextViewer {entry} place={{ index: open.index, count: open.list.length }} onStep={step} onClose={close} />
+{/if}

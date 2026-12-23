@@ -3,7 +3,8 @@ import { call, type Entry } from './api'
 
 const TEXT = /\.(txt|md|log|lrc|srt|vtt|ass|ssa|nfo|json|csv)$/i
 export const isText = (e: Entry) => e.kind !== 'dir' && TEXT.test(e.name)
-export const isDoc = isText
+export const isPdf = (e: Entry) => e.kind !== 'dir' && /\.pdf$/i.test(e.name)
+export const isDoc = (e: Entry) => isText(e) || isPdf(e)
 
 export const CHARSETS = [
   { value: '', label: 'Auto' }, { value: 'utf-8', label: 'UTF-8' }, { value: 'shift_jis', label: 'Shift JIS' },

@@ -34,6 +34,7 @@ var mimeOverrides = map[string]string{
 	".vtt":  "text/vtt",
 	".ass":  "text/plain; charset=utf-8",
 	".ssa":  "text/plain; charset=utf-8",
+	".pdf":  "application/pdf",
 }
 
 func contentType(name string) string {
@@ -124,6 +125,8 @@ func (s *server) serveFile(w http.ResponseWriter, r *http.Request, id int64) {
 		h.Set("Content-Disposition", "attachment")
 	case ".svg", ".xml":
 		h.Set("Content-Security-Policy", "sandbox")
+	case ".pdf": // shown in a frame by our own page, and by nobody else's
+		h.Set("Content-Security-Policy", "frame-ancestors 'self'")
 	}
 	http.ServeContent(w, r, row.Name, st.ModTime(), f)
 }

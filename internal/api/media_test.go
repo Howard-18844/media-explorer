@@ -119,7 +119,7 @@ func TestFile_SecurityHeaders(t *testing.T) {
 		{"x.xhtml", "other", true, true},
 		{"x.svg", "image", true, false},
 		{"x.xml", "other", true, false},
-		{"x.pdf", "other", false, false},
+		{"x.pdf", "other", false, false}, // frame-ancestors only, never a sandbox
 		{"x.jpg", "image", false, false},
 		{"x.mp4", "video", false, false},
 	}

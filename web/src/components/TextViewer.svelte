@@ -4,6 +4,7 @@
   import type { Entry } from '../lib/api'
   import { nameOf, tipOf } from '../lib/sfw.svelte'
   import DocShell from './DocShell.svelte'
+  import DocSteps from './DocSteps.svelte'
   import Icon from './Icon.svelte'
 
   let { entry, place, onStep, onClose }: {
@@ -75,13 +76,7 @@
     <select class="field" aria-label="Encoding" bind:value={charset}>
       {#each CHARSETS as c (c.value)}<option value={c.value}>{c.label}{!c.value && !charset && chosen ? ` (${chosen})` : ''}</option>{/each}
     </select>
-    {#if place.count > 1}
-      <span class="group step">
-        <button class="iconbtn" aria-label="Previous file" title="Previous file" disabled={place.index === 0} onclick={() => onStep(-1)}><Icon name="left" /></button>
-        <span class="num">{place.index + 1} / {place.count}</span>
-        <button class="iconbtn" aria-label="Next file" title="Next file" disabled={place.index === place.count - 1} onclick={() => onStep(1)}><Icon name="chevron" /></button>
-      </span>
-    {/if}
+    <DocSteps {place} {onStep} />
   {/snippet}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="page" bind:this={box} tabindex="0" role="region" aria-label="Text">

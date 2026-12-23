@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -92,5 +93,23 @@ func TestFolderDocs(t *testing.T) {
 	}
 	if strings.Join(names, " ") != "a.txt b.lrc" {
 		t.Errorf("docs %v", names)
+	}
+}
+
+func TestPDFHeaders(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.writeFile("a.PDF", []byte("%PDF-1.4"))
+	id := e.add("a.PDF", "other", 8, 1, false, "")
+	resp := e.get(c, fmt.Sprintf("/api/file/%d", id))
+	resp.Body.Close()
+	h := resp.Header
+	// HasPrefix: a filter on the computer running the tests may add to the policy.
+	if h.Get("Content-Type") != "application/pdf" || h.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.HasPrefix(h.Get("Content-Security-Policy"), "frame-ancestors 'self'") || h.Get("Content-Disposition") != "" {
+		t.Errorf("headers %v", h)
+	}
+	if code, body := c.body("POST", fmt.Sprintf("/api/ticket/%d", id), ""); code != 200 || !strings.Contains(body, "/api/open/") {
+		t.Errorf("ticket %d %s", code, body)
 	}
 }
