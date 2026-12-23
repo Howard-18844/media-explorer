@@ -118,7 +118,7 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | # | Feature | Status |
 |---|---------|--------|
 | 50 | Offline downloads (phone) | Partly |
-| 51 | Text and PDF viewer | Done |
+| 51 | Text and PDF viewer | Partly |
 | 52 | Subtitle import and translation | Not started |
 | 53 | Floating subtitles | Not started |
 | 54 | Extra accounts | Not started |

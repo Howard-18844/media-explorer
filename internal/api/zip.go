@@ -169,6 +169,10 @@ func (s *server) planZip(paths []string) (zipPlan, int, string) {
 		if code != 0 {
 			return p, code, msg
 		}
+		// Chosen along with others (Ctrl+A), it is still left out.
+		if len(paths) > 1 && row.IsDir && strings.EqualFold(row.Name, "Delete") {
+			continue
+		}
 		base := unique(strings.ReplaceAll(row.Name, `\`, "_"))
 		if p.name == "" {
 			p.name = base

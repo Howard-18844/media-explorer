@@ -91,6 +91,12 @@ func TestZip(t *testing.T) {
 		t.Fatal(err, got.StatusCode)
 	}
 
+	got = c.do("GET", "/api/zip?path=media/作品/delete&path=media/作品/説明.txt", "")
+	body, _ = io.ReadAll(got.Body)
+	got.Body.Close()
+	if zr, err = zip.NewReader(bytes.NewReader(body), int64(len(body))); err != nil || len(zr.File) != 1 {
+		t.Fatal("a Delete folder chosen with others", err)
+	}
 	for _, p := range []string{`["media/../x"]`, `["other/x"]`, `["media"]`, `[]`, `["C:/Windows"]`} {
 		if code, _ := c.body("POST", "/api/zip", `{"paths":`+p+`}`); code != 400 && code != 404 {
 			t.Error(p, code)

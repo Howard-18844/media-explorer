@@ -56,10 +56,16 @@ func TestText(t *testing.T) {
 	if _, out := read("sjis.txt", "shift_jis"); out.Guessed || out.Text != jp {
 		t.Errorf("chosen: %+v", out)
 	}
+	line := strings.Repeat("あ", textMax/3+10) // one line, the limit falls inside a character
+	e.writeFile("line.json", []byte(line))
+	e.add("line.json", "other", int64(len(line)), 1, false, "")
+	if _, out := read("line.json", ""); !out.Truncated || out.Charset != "utf-8" || out.Text != line[:textMax/3*3] {
+		t.Errorf("one line: %q %d", out.Charset, len(out.Text))
+	}
 	long := strings.Repeat("あ行\n", textMax/6)
 	e.writeFile("long.log", []byte(long))
 	e.add("long.log", "other", int64(len(long)), 1, false, "")
-	if _, out := read("long.log", ""); !out.Truncated || out.Charset != "utf-8" || !strings.HasSuffix(out.Text, "\n") || len(out.Text) > textMax {
+	if _, out := read("long.log", ""); !out.Truncated || out.Charset != "utf-8" || len(out.Text) > textMax {
 		t.Errorf("long: %v %q %d", out.Truncated, out.Charset, len(out.Text))
 	}
 	e.writeFile("x.html", []byte("<p>"))

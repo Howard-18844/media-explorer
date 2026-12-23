@@ -113,7 +113,13 @@ func cutText(b []byte, charset string) []byte {
 	if charset == "utf-16" || len(b) >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
 		return b[:len(b)&^1]
 	}
-	if i := bytes.LastIndexByte(b, '\n'); i > 0 {
+	// UTF-8 is cut after its last whole character, wherever the lines end.
+	for n := 0; n < utf8.UTFMax && n < len(b); n++ {
+		if utf8.Valid(b[:len(b)-n]) {
+			return b[:len(b)-n]
+		}
+	}
+	if i := bytes.LastIndexByte(b, '\n'); i > len(b)/2 {
 		return b[:i+1]
 	}
 	return b

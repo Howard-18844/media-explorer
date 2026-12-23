@@ -42,7 +42,6 @@ func TestOfflineManifest(t *testing.T) {
 		}
 	}
 	e.db.Exec(`UPDATE files SET mtime=9 WHERE id=?`, sub)
-	e.db.Exec(`UPDATE files SET size=9 WHERE rel='w/01.mp3'`)
 	var again offlineManifest
 	c.decode("GET", "/api/offline/manifest?path=media/w", "", &again)
 	if again.Version == m.Version {

@@ -9,7 +9,7 @@ package api
 //	  "title":   "name to show",
 //	  "code":    "RJ01234567",          // "" when it is not a known work
 //	  "version": "a1b2c3…",             // changes when a file or subtitle does: fetch again
-//	  "cover":   "/api/thumb/…&v=512",  // "" when there is none; 202 means not made yet, ask again
+//	  "cover":   "/api/thumb/…&v=512",  // or "/api/cover/…"; "" when there is none; 202: not made yet, ask again
 //	  "files": [{                       // in play order
 //	    "path": "Library/work/01.mp3", "name": "01.mp3",
 //	    "size": 123, "mtime": 1700000000000,   // bytes, Unix ms
@@ -131,6 +131,12 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 		for _, t := range tracks {
 			item.Subs = append(item.Subs, offlineSub{Label: t.Label, Lang: t.Lang, URL: t.URL, OffsetMs: t.Offset})
 			fmt.Fprintf(sum, "%s\x00%s\x00%d\n", t.ID, t.URL, t.Offset)
+			// A subtitle edited in place keeps its address.
+			if id, err := strconv.ParseInt(strings.TrimPrefix(t.ID, "f"), 10, 64); err == nil && strings.HasPrefix(t.ID, "f") {
+				if file, err := s.Store.Get(id); err == nil {
+					fmt.Fprintf(sum, "%d\x00%d\n", file.Size, file.MTime)
+				}
+			}
 		}
 		out.Files = append(out.Files, item)
 	}
@@ -158,8 +164,11 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if strings.HasPrefix(page.Poster, "/api/thumb/") || strings.HasPrefix(page.Poster, "/api/art/") {
-		out.Cover = page.Poster + "&v=512"
+	switch {
+	case strings.HasPrefix(page.Poster, "/api/thumb/"), strings.HasPrefix(page.Poster, "/api/art/"):
+		out.Cover = page.Poster + "&v=512" // thumbnails are made in sizes
+	default:
+		out.Cover = page.Poster // a chosen or fetched picture is one file
 	}
 	writeJSON(w, http.StatusOK, out)
 }
