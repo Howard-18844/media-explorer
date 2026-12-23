@@ -129,6 +129,10 @@ func (s *Service) ChangePassword(u User, old, password, keep, ip string) error {
 	return tx.Commit()
 }
 
+// sharedTables hold what everybody sees: user_id only says who put it there.
+// Their rows stay, owned by nobody (0 is never an account).
+var sharedTables = map[string]bool{"subtitle_added": true, "subtitle_links": true}
+
 // DeleteUser removes an account with everything kept for it: every table with
 // a user_id column, so a later table is not forgotten and a new account that
 // gets the same number starts empty. by is who asks.
@@ -171,7 +175,11 @@ func (s *Service) DeleteUser(id, by int64) error {
 		return err
 	}
 	for _, t := range tables {
-		if _, err := tx.Exec(`DELETE FROM "`+t+`" WHERE user_id=?`, id); err != nil {
+		q := `DELETE FROM "` + t + `" WHERE user_id=?`
+		if sharedTables[t] {
+			q = `UPDATE "` + t + `" SET user_id=0 WHERE user_id=?`
+		}
+		if _, err := tx.Exec(q, id); err != nil {
 			return err
 		}
 	}

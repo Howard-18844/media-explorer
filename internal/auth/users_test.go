@@ -58,12 +58,18 @@ func TestAccounts(t *testing.T) {
 	if _, err := s.DB.Exec(`INSERT INTO user_settings(user_id, key, value) VALUES(?, 'sound', '{}')`, u.ID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO subtitle_added(root, rel, name, format, body, user_id, at) VALUES('M','a.mp3','a.srt','srt','x',?,1)`, u.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.DeleteUser(u.ID, admin.ID); err != nil {
 		t.Fatal(err)
 	}
 	var n int
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM user_settings WHERE user_id=?`, u.ID).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("settings left: %d %v", n, err)
+	}
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM subtitle_added WHERE user_id=0`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("an added subtitle file is everybody's and stays: %d %v", n, err)
 	}
 	if list, err := s.Users(); err != nil || len(list) != 1 {
 		t.Fatalf("%v %v", list, err)

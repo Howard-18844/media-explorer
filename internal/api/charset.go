@@ -148,3 +148,28 @@ func utf16ToUTF8(b []byte, bigEndian bool) []byte {
 	}
 	return []byte(string(utf16.Decode(u)))
 }
+
+// knownCharset: an encoding a person may choose for a file.
+func knownCharset(name string) bool {
+	for _, c := range charsetCands {
+		if c.name == name {
+			return true
+		}
+	}
+	return name == "utf-8"
+}
+
+// decodeSub reads b as the chosen encoding, or finds it out ("").
+func decodeSub(b []byte, charset string) []byte {
+	for _, c := range charsetCands {
+		if c.name == charset {
+			if out, err := c.enc.NewDecoder().Bytes(b); err == nil {
+				return out
+			}
+		}
+	}
+	if charset == "utf-8" {
+		return bytes.TrimPrefix(b, []byte("\xEF\xBB\xBF"))
+	}
+	return toUTF8(b)
+}
