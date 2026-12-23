@@ -1155,6 +1155,8 @@ class Player {
       ...q, positionMs: Math.round(startMs ?? place(e)), subLang: phoneLang(tracks, null, pref), from: hidden.length ? '' : this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
       background: this.background, privacy: this.privacy || hidden.length > 0, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx, lang: playerText.lang,
     }
+    // The app keeps this for all its own screens.
+    writePref('me.appLang', req.lang!)
     if (!native.openVideo(JSON.stringify(req))) {
       this.mxNote = ''
       void this.load(this.index, startMs, { here: true })
@@ -1176,7 +1178,13 @@ class Player {
   private phoneTold(r: { path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }) {
     if (r.durationMs > 0 && (r.finished || r.positionMs > 0))
       void this.keepPlace(r.path, { positionMs: r.finished ? r.durationMs : r.positionMs, durationMs: r.durationMs })
-    if ((r.lang === 'en' || r.lang === 'zh') && r.lang !== playerText.lang) void playerText.set(r.lang) // it has the same button
+    // The app has the same button. Only a change made there counts: it also sends back what it was
+    // told, which may be older than the choice here.
+    if ((r.lang === 'en' || r.lang === 'zh') && r.lang !== readPref('me.appLang')) {
+      writePref('me.appLang', r.lang)
+      void playerText.set(r.lang)
+    }
+    if (r.closed) void soundStore.load() // its Sound panel may have changed them
     const i = this.queue.findIndex((x) => x.path === r.path)
     if (i < 0) return // the page was loaded anew meanwhile: the place is all that matters
     if (!r.closed) {

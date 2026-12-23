@@ -1267,4 +1267,9 @@ export const ZH: Record<string, string> = {
   'request body too large': '傳送的內容太大',
   'setup already completed': '已完成初始設定',
   'Names of works and tags stay as they are.': '作品和標籤名稱保持原樣。',
+  // keeping on the phone (the Android app)
+  'On this phone': '此手機上',
+  'On this phone…': '此手機上…',
+  'Downloading…': '下載中…',
+  'Keep on this phone': '保存到此手機',
 }

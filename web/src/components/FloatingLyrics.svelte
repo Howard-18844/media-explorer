@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { native } from '../lib/native'
   import { player } from '../lib/player.svelte'
   import { say } from '../lib/playerText.svelte'
   import { subsNow } from '../lib/subsNow.svelte'
@@ -27,6 +28,9 @@
   // Only when it appears: place() sets what it would read.
   $effect(() => { if (el) untrack(() => place(pos.x, pos.y)) })
   $effect(() => { if (!player.current) subsNow.close() })
+  // The Android app draws its own window, over other apps too, instead of the panel here.
+  const phone = native?.floatLyrics ? native : null
+  $effect(() => { phone?.floatLyrics!(JSON.stringify({ on: subsNow.floating, line: subsNow.line, next: subsNow.next, look: subsNow.look })) })
 
   let from: { x: number; y: number } | null = null
   function down(e: PointerEvent) {
@@ -51,7 +55,7 @@
 
 <svelte:window onresize={() => place(pos.x, pos.y)} />
 
-{#if subsNow.floating}
+{#if subsNow.floating && !phone}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div class="floating" bind:this={el} role="group" tabindex="0" aria-label={say('Floating lyrics, move with the arrow keys')}
     style="left:{pos.x}px;top:{pos.y}px" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onkeydown={key}>

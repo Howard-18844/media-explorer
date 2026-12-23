@@ -30,9 +30,11 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -45,12 +47,12 @@ import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
@@ -58,6 +60,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -88,23 +91,35 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private final List<JSONObject> items = new ArrayList<>();
     private ExoPlayer player;
     private PlayerView view;
+    private SubtitleView subsView; // the server's tracks, drawn by the app
     private Context ui; // this screen with its words in the chosen language, whatever the phone's is
     private Gestures gestures;
     private LinearLayout top, head, pills; // head: back and the title
     private TextView title, hud, unlock;
     private AudioManager audio;
     private LoudnessEnhancer louder;
+    private PlayerSound sound;
+    private Sheet sheet; // the panel that is open, or null
+    private String skips = ""; // the lengths the buttons show
+    private Subtitles subs;
+    private Runnable subsChanged; // draws the open Subtitles panel again
+    private boolean pictureSubs; // the player's own drawing of subtitles that are pictures
+    private String subPref = "";
+    private final Runnable subsTick = new Runnable() {
+        @Override public void run() {
+            if (closed) return;
+            subs.tick(player.getCurrentPosition());
+            handler.postDelayed(this, 100);
+        }
+    };
     PlaybackService.Buttons pageButtons; // who gets the notification's buttons afterwards
+    private boolean offline; // files kept on the phone: no server is needed
     private boolean background, quiet, closed, locked, vertical, chinese, scrubbing, resumeAfterScrub;
     private float brightness = -1, rate = 1;
     private int boost = 100, fit;
-    private long sleepAt, jumpedAt, startAt; // startAt: where a file just come to is about to go on
+    private long jumpedAt, startAt; // startAt: where a file just come to is about to go on
     private final Runnable hideHud = () -> fade(hud, false);
     private final Runnable hideUnlock = () -> fade(unlock, false);
-    private final Runnable sleep = () -> {
-        sleepAt = 0;
-        player.pause();
-    };
     private final Runnable save = new Runnable() {
         @Override public void run() {
             if (player.isPlaying()) report(player.getCurrentMediaItemIndex(), player.getCurrentPosition(), false, false, "");
@@ -113,6 +128,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     };
 
     static void open(Activity from, JSONObject r, String server, String cookie) {
+        OfflineAudio.stop();
         request = r;
         PlayerActivity.server = server;
         PlayerActivity.cookie = cookie;
@@ -136,6 +152,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         quiet = r.optBoolean("privacy");
         rate = (float) r.optDouble("rate", 1);
         chinese = "zh".equals(r.optString("lang"));
+        offline = r.optBoolean("offline");
         build();
         start(r, list);
         pageButtons = PlaybackService.buttons;
@@ -161,14 +178,14 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         // What was read stays on the phone for a while, so going back costs nothing.
         CacheDataSource.Factory data = new CacheDataSource.Factory().setCache(cache(this)).setUpstreamDataSourceFactory(http)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        player = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
+        Api api = offline ? null : new Api(server, cookie);
+        sound = new PlayerSound(this, api);
+        player = new ExoPlayer.Builder(this, sound.renderers())
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, data))) // files on the phone, not cached
             .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 120_000, 500, 1_500).build())
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
             .build();
         // A keyframe this close is as good as the exact spot, and much quicker to show.
         player.setSeekParameters(new SeekParameters(NEAR_US, NEAR_US));
@@ -183,7 +200,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         List<MediaItem> queue = new ArrayList<>();
         for (int i = 0; i < list.length(); i++) {
             JSONObject o = list.optJSONObject(i);
-            if (o == null || !o.optString("url").startsWith("/")) continue;
+            if (o == null || !o.optString("url").startsWith(offline ? "file:" : "/")) continue;
             items.add(o);
             queue.add(item(o));
         }
@@ -194,7 +211,14 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         int index = Math.max(0, Math.min(queue.size() - 1, r.optInt("index")));
         player.addListener(listener);
         player.setMediaItems(queue, index, Math.max(0, r.optLong("positionMs")));
-        view.setPlayer(player);
+        view.setPlayer(sound.buttons(player));
+        sound.use(player, this::soundChanged);
+        sound.track(items.get(index).optString("path"));
+        subPref = lang;
+        subs = new Subtitles(this, api, sound.store, this::subsListed);
+        subs.draw(subsView);
+        subs.file(items.get(index), lang);
+        handler.post(subsTick);
         boost(r.optInt("boost", 100));
         long left = r.optLong("sleepMs");
         if (left > 0) sleepIn(left);
@@ -244,7 +268,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             if (s.optBoolean("on")) b.setSelectionFlags(C.SELECTION_FLAG_DEFAULT);
             subs.add(b.build());
         }
-        return new MediaItem.Builder().setUri(server + o.optString("url")).setCustomCacheKey(o.optString("key"))
+        return new MediaItem.Builder().setUri(offline ? o.optString("url") : server + o.optString("url")).setCustomCacheKey(o.optString("key"))
             .setMediaMetadata(new MediaMetadata.Builder().setTitle(o.optString("title")).build())
             .setSubtitleConfigurations(subs).build();
     }
@@ -257,6 +281,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             report(from.mediaItemIndex, from.positionMs, ended, false, "");
             gestures.resetZoom();
             named();
+            sound.track(items.get(to.mediaItemIndex).optString("path"));
+            pictureSubs = false;
+            nativeSubs(true); // until the server's list is there
+            subs.file(items.get(to.mediaItemIndex), subPref);
             // The next one goes on where it was left, like in the page.
             long at = ended ? items.get(to.mediaItemIndex).optLong("positionMs") : 0;
             startAt = at;
@@ -337,10 +365,14 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         try {
             // Coming back to it later in the queue goes on from here.
             o.put("positionMs", finished || pos < 10_000 || (dur > 0 && pos > dur * 0.95) ? 0 : pos);
+            if (offline) { // kept on the phone until the server has heard it, with the time it happened
+                Offline.keepPlace(this, o.optString("path"), pos, dur, finished);
+                return;
+            }
             Events.post(this, new JSONObject().put("type", "video").put("path", o.optString("path")).put("positionMs", Math.max(0, pos))
                 .put("durationMs", dur).put("finished", finished).put("closed", last)
                 .put("fallback", "page".equals(then) || "video".equals(then)).put("noPicture", "video".equals(then)).put("vertical", vertical).put("lang", chinese ? "zh" : "en").put("mx", "mx".equals(then))
-                .put("sleepMs", sleepAt > 0 ? Math.max(1, sleepAt - System.currentTimeMillis()) : 0)
+                .put("sleepMs", sound.sleepAt > 0 ? Math.max(1, sound.sleepAt - System.currentTimeMillis()) : 0)
                 .put("sleepTrack", player.getPauseAtEndOfMediaItems()));
         } catch (JSONException ignored) { }
     }
@@ -349,11 +381,14 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private void end(boolean finished, String then) {
         if (closed) return;
         closed = true;
+        // There is nobody to hand a kept file to.
+        if (offline && !"".equals(then)) Toast.makeText(this, ui.getString(R.string.cannot_play), Toast.LENGTH_LONG).show();
         report(player.getCurrentMediaItemIndex(), startAt > 0 ? startAt : player.getCurrentPosition(), finished, true, then);
         PlaybackService.buttons = pageButtons;
         if (live == this) live = null;
         PlaybackService.update(this, null);
         player.stop();
+        Overlay.hide();
         finish();
         fadeAway();
     }
@@ -445,10 +480,13 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         view.setControllerShowTimeoutMs(3000); // stays while paused
         view.setControllerAutoShow(true);
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        view.setShowSubtitleButton(true);
+        view.setShowSubtitleButton(subs == null || !subs.listed());
         view.setTimeBarScrubbingEnabled(true);
         view.setKeepContentOnPlayerReset(true);
         root.addView(view, full());
+        subsView = new SubtitleView(ui);
+        root.addView(subsView, full());
+        Subtitles.style(view.getSubtitleView(), sound == null ? new SoundSettings() : sound.store.now);
         DefaultTimeBar line = view.findViewById(androidx.media3.ui.R.id.exo_progress);
         if (line != null) {
             line.setPlayedColor(getColor(R.color.accent));
@@ -480,6 +518,11 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         head.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
+        HorizontalScrollView scroll = new HorizontalScrollView(ui); // held upright they don't all fit
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(pills);
+        addPill(button(R.string.sound, this::soundSheet));
+        addPill(button(R.string.subtitles, this::subsSheet));
         addPill(button(R.string.fit, this::nextFit));
         addPill(button(R.string.rotate, () -> turn(!vertical)));
         addPill(button(R.string.lock, () -> lock(true)));
@@ -488,7 +531,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         addPill(other);
         addPill(button(R.string.more, this::menu));
         top.addView(head);
-        top.addView(pills);
+        top.addView(scroll);
         arrange(getResources().getConfiguration());
         root.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> showTop(!locked && v == View.VISIBLE));
@@ -515,7 +558,24 @@ public class PlayerActivity extends Activity implements Gestures.Host {
                 return in;
             });
         }
+        sheet = null;
+        getSharedPreferences("app", MODE_PRIVATE).edit().putString("lang", chinese ? "zh" : "en").apply(); // one choice for the whole app
         hideBars();
+    }
+
+    private void open(Sheet s) {
+        if (sheet != null) sheet.close();
+        sheet = s;
+        view.hideController();
+        ((ViewGroup) view.getParent()).addView(s, full());
+    }
+
+    private void soundSheet() {
+        SoundSheet s = new SoundSheet(ui, sound, player::getCurrentPosition, () -> {
+            sheet = null;
+            hideBars();
+        });
+        open(s.view);
     }
 
     private static final DecelerateInterpolator SOFT = new DecelerateInterpolator(2);
@@ -589,8 +649,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         gestures.destroy();
         view.setPlayer(null);
         build();
+        subs.draw(subsView);
+        if (subs.listed() && !pictureSubs) nativeSubs(false);
         view.setResizeMode(FITS[fit]);
-        view.setPlayer(player);
+        view.setPlayer(sound.buttons(player));
         named();
         view.showController();
         report(player.getCurrentMediaItemIndex(), player.getCurrentPosition(), false, false, ""); // the page remembers it
@@ -620,7 +682,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private void menu() {
         List<String> names = new ArrayList<>();
         List<Runnable> does = new ArrayList<>();
-        names.add(ui.getString(R.string.sleep) + (sleepAt > 0 ? " · " + Gestures.time(sleepAt - System.currentTimeMillis()) : ""));
+        names.add(ui.getString(R.string.sleep) + (sound.sleepAt > 0 ? " · " + Gestures.time(sound.sleepAt - System.currentTimeMillis()) : ""));
         does.add(this::sleepMenu);
         names.add(ui.getString(R.string.louder) + " · " + boost + " %");
         does.add(this::boostMenu);
@@ -630,8 +692,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             names.add(ui.getString(R.string.open_mx));
             does.add(() -> end(false, "mx"));
         }
-        names.add(ui.getString(R.string.page_player));
-        does.add(this::fallBack);
+        if (!offline) {
+            names.add(ui.getString(R.string.page_player));
+            does.add(this::fallBack);
+        }
         new AlertDialog.Builder(ui).setItems(names.toArray(new String[0]), (d, i) -> does.get(i).run()).show();
     }
 
@@ -648,9 +712,73 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     }
 
     private void sleepIn(long ms) {
-        handler.removeCallbacks(sleep);
-        sleepAt = ms > 0 ? System.currentTimeMillis() + ms : 0;
-        if (ms > 0) handler.postDelayed(sleep, ms);
+        sound.sleepIn(ms);
+    }
+
+    /** Skip lengths and the cap may be new. */
+    private void soundChanged() {
+        if (closed || view == null) return;
+        if (subs != null) subs.style();
+        Subtitles.style(view.getSubtitleView(), sound.store.now);
+        if (sound.store.now.volumeCap < 1 && boost > 100) boost(100);
+        String lengths = sound.skipMs(false) + "/" + sound.skipMs(true);
+        if (lengths.equals(skips)) return;
+        skips = lengths;
+        view.setPlayer(null);
+        view.setPlayer(sound.buttons(player));
+    }
+
+    // ---- subtitles ----
+
+    /** The player's own subtitles, or the app's drawing of the server's tracks. */
+    private void nativeSubs(boolean on) {
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on || (!pictureSubs && "off".equals(subPref))).build());
+        view.setShowSubtitleButton(on && !subs.listed());
+        view.getSubtitleView().setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    private void subsListed() {
+        if (closed) return;
+        if (subs.listed() && !pictureSubs) nativeSubs(false);
+        if (subsChanged != null) subsChanged.run();
+    }
+
+    private boolean hasPictureSubs() {
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+            String m = g.getTrackFormat(0).sampleMimeType, was = g.getTrackFormat(0).codecs;
+            for (String s : new String[]{m, was}) if (MimeTypes.APPLICATION_PGS.equals(s) || MimeTypes.APPLICATION_VOBSUB.equals(s) || MimeTypes.APPLICATION_DVBSUBS.equals(s)) return true;
+        }
+        return false;
+    }
+
+    private void chooseSubs(JSONObject track, boolean pictures) {
+        pictureSubs = pictures;
+        subPref = pictures ? "on" : track == null ? "off" : track.optString("lang").isEmpty() ? "on" : track.optString("lang");
+        subs.choose(track);
+        nativeSubs(pictures || (track != null && !subs.listed()));
+    }
+
+    private void subsSheet() {
+        SubsSheet s = new SubsSheet(ui, subs, sound.store, hasPictureSubs(), pictureSubs, this::chooseSubs, floatingToggle(), () -> {
+            sheet = null;
+            subsChanged = null;
+            hideBars();
+        });
+        open(s.view);
+        subsChanged = s::fill;
+    }
+
+    private Runnable floatingToggle() {
+        return () -> {
+            Overlay.want(this, !Overlay.wanted(this));
+            if (subsChanged != null) subsChanged.run();
+        };
+    }
+
+    @Override public long skipMs(boolean forward) {
+        return sound.skipMs(forward);
     }
 
     private void boostMenu() {
@@ -660,7 +788,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     }
 
     private void boost(int percent) {
-        boost = Math.max(100, Math.min(300, percent));
+        // Below a volume cap of 100 % there is no boost either.
+        boost = sound.store.now.volumeCap < 1 ? 100 : Math.max(100, Math.min(300, percent));
         if (louder != null) {
             louder.release();
             louder = null;
@@ -775,7 +904,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
-        if (locked) tap();
+        if (sheet != null) sheet.close();
+        else if (locked) tap();
         else close(false);
     }
 
@@ -803,6 +933,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             if (louder != null) louder.release();
             gestures.destroy();
             view.setPlayer(null);
+            sound.stop();
             player.release();
         }
         super.onDestroy();

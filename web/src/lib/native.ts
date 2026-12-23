@@ -17,6 +17,11 @@ type Bridge = {
   setVolume(v: number): void
   version(): string // of the app, e.g. 1.0.0
   hasMx(): boolean
+  floatLyrics?(json: string): void // {on, line, next, look}: a lyrics window over other apps (from app 1.3.0)
+  keepOffline?(path: string): void // keeps a work or a file on the phone (from app 1.3.0)
+  offlineState?(): string // JSON list of {path, state, done, total}
+  openOffline?(): void // the app's own "On this phone" screen
+  picksFiles?(): boolean // file fields work (from app 1.3.0)
   openMx(json: string): void
   openVideo?(json: string): boolean // the app's own player (from app 1.1.0)
   videoSubs?(path: string, json: string): void // subtitle files of a video waiting in its queue

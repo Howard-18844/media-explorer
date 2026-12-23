@@ -2,6 +2,7 @@
   import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import { tr } from '../lib/translate.svelte'
+  import { keepItem } from '../lib/offline'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { blockedTags } from '../lib/blocked.svelte'
   import BlockedNote from './BlockedNote.svelte'
@@ -189,7 +190,7 @@
 </div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) moreBtn?.focus() }}
-    items={[{ label: tx('Cover and PV…'), action: () => covers() }, { label: tx('Move the cover…'), hidden: !data.poster, action: () => covers('position') }, downloadOf([data.entry]), ...files.items([data.entry], false)]} />
+    items={[{ label: tx('Cover and PV…'), action: () => covers() }, { label: tx('Move the cover…'), hidden: !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry]), ...files.items([data.entry], false)]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 

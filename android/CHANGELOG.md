@@ -2,6 +2,16 @@
 
 The newest is at the top. `scripts/release-app.ps1` uses a version's section as its release notes.
 
+## 1.3.0
+
+- A Sound panel in the player: volume limit, left and right balance, equaliser, your hearing profile, one loudness for all, repeat A–B and your own skip lengths. The same settings as the web page.
+- A Subtitles panel: choose the track, show a translation or both, move them earlier or later, and change size, colour, background and height.
+- Floating lyrics over other apps. Android asks for permission when you first turn them on.
+- Covers and subtitle files can be uploaded from the app.
+- "Open in another app" hands a PDF or text file to an app on the phone.
+- Keep a work on this phone and play it without the server. Downloads go on where they stopped and use Wi-Fi only unless you change that. Your place is sent to the server when it is back.
+- The sleep timer turns the sound down over its last seconds.
+
 ## 1.2.0
 
 - A new look: graphite and champagne gold, a new icon, and a player with clearer buttons and a lighter bar over the picture.
