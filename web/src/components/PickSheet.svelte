@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { msg, t } from '../lib/i18n.svelte'
+  import { jaLang, msg, t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import type { Entry } from '../lib/api'
   import { homeApi, whyLine, type Answer, type Picked, type Question } from '../lib/home'
-  import { sfw } from '../lib/sfw.svelte'
+  import { cardFor, sfw } from '../lib/sfw.svelte'
+  import { rowPicture } from '../lib/works'
+  import KindIcon from './KindIcon.svelte'
   import Sheet from './Sheet.svelte'
+  import ThumbImg from './ThumbImg.svelte'
   import WorkCard from './WorkCard.svelte'
 
   // "What should I play?": a few one-tap questions, then three works.
@@ -20,6 +23,7 @@
   let answers: Answer[] = [] // all of them, those given for the user too
   let steps = $state<number[]>([]) // how many answers there were before each tap, for Back
   let question = $state.raw<Question | null>(null)
+  let examples = $state.raw<Entry[][]>([]) // works for each choice
   let picks = $state.raw<Picked[] | null>(null)
   let verdicts = $state<Record<string, boolean>>({})
   let failed = $state(false)
@@ -37,6 +41,7 @@
         // In SFW mode names of voices and tags stay away, so those are passed over.
         if (q && sfw.on && (q.q === 'voice' || q.q === 'tags')) { answers.push(reply(q, '')); continue }
         question = q ?? null
+        examples = r.examples ?? []
         picks = q ? null : (r.picks ?? [])
         return
       }
@@ -82,7 +87,24 @@
   {:else if question}
     <h3 aria-live="polite">{t(ASK[question.q])}</h3>
     <div class="choices">
-      {#each question.choices as c (c)}<button class="btn big" disabled={busy} onclick={() => answer(c)}>{t(WORDS[c] ?? c)}</button>{/each}
+      {#each question.choices as c, i (c)}
+        {@const shown = question.q === 'length' ? [] : (examples[i] ?? [])}
+        <button class="btn big" class:rich={shown.length} disabled={busy} aria-labelledby="pick-{i}" aria-describedby={shown.length ? `pick-ex-${i}` : undefined} onclick={() => answer(c)}>
+          <span id="pick-{i}" lang={jaLang(t(WORDS[c] ?? c))}>{t(WORDS[c] ?? c)}</span>
+          {#if shown.length}
+            <span class="ex" id="pick-ex-{i}">
+              {#each shown as e (e.path)}
+                {@const title = cardFor(e).title}
+                {@const art = rowPicture(e)}
+                <span class="w">
+                  <span class="pic">{#if art}<ThumbImg url={art} kind={e.kind} iconSize={28} />{:else}<KindIcon kind={e.kind} size={28} />{/if}</span>
+                  <span class="n" lang={jaLang(title)}>{title}</span>
+                </span>
+              {/each}
+            </span>
+          {/if}
+        </button>
+      {/each}
       {#if question.q === 'voice'}<button class="btn big" disabled={busy} onclick={() => answer('')}>{t('Anyone')}</button>{/if}
     </div>
   {:else if picks?.length}
@@ -114,6 +136,12 @@
   p { color: var(--muted); line-height: 1.55; }
   .choices { display: grid; gap: 10px; }
   .big { flex: none; justify-content: center; min-height: 56px; height: auto; font-size: 16px; white-space: normal; }
+  .rich { border-radius: calc(var(--radius) + 12px); flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; text-align: left; }
+  .ex { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .w { min-width: 0; }
+  .pic { position: relative; display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius); background: var(--surface-3); }
+  .pic::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--edge); }
+  .n { margin-top: 6px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 16px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 20px; }
   li { display: grid; grid-template-columns: 138px minmax(0, 1fr); gap: 14px; align-items: start; }
   .one { min-width: 0; }

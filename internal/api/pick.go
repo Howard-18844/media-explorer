@@ -122,7 +122,26 @@ func (s *server) choose(uid int64, answers []recommend.Answer) (map[string]any, 
 	}
 	q, picks := recommend.Next(here, taste, answers)
 	if q != nil {
-		return map[string]any{"question": q}, nil
+		var keys []works.Key
+		for _, l := range q.Examples {
+			for _, k := range l {
+				keys = append(keys, at[k])
+			}
+		}
+		entries, err := s.entriesOf(uid, keys)
+		if err != nil {
+			return nil, err
+		}
+		examples := make([][]Entry, len(q.Choices)) // in the order of the choices
+		for i, l := range q.Examples {
+			examples[i] = []Entry{}
+			for _, k := range l {
+				if e, ok := entries[at[k]]; ok {
+					examples[i] = append(examples[i], e)
+				}
+			}
+		}
+		return map[string]any{"question": q, "examples": examples}, nil
 	}
 	chosen := make([]works.Key, len(picks))
 	for i, p := range picks {

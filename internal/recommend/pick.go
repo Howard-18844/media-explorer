@@ -21,12 +21,16 @@ type Answer struct {
 type Question struct {
 	Q       string   `json:"q"`
 	Choices []string `json:"choices"`
+	// Examples are the keys of works that show what each choice means, the
+	// likeliest first.
+	Examples [][]string `json:"-"`
 }
 
 const (
 	Picks        = 3
 	maxQuestions = 6
 	choiceMin    = Picks // an answer leaving fewer works is not offered
+	maxExamples  = 3
 )
 
 const (
@@ -38,6 +42,22 @@ const (
 var moods = map[string][]string{
 	"calm":   {"癒し", "癒やし", "睡眠", "安眠", "添い寝", "耳かき", "healing", "sleep"},
 	"lively": {"コメディ", "ギャグ", "元気", "comedy"},
+}
+
+// Tags about the file, its language or its sale: they do not say what a work is
+// like, so nobody is asked to choose by them. fileWords are found anywhere in a
+// tag, fileTags are whole ones.
+var (
+	fileWords = []string{"ハイビジョン", "サンプル", "体験版", "独占", "配信", "単体作品", "総集編", "セール", "アウトレット",
+		"音声付き", "音楽付き", "動画・アニメ", "ハイレゾ", "日本語作品", "英語作品", "中国語作品", "中文作品", "韓国語作品", "言語不問", "多言語", "歌詞字幕",
+		"時間以上", "high definition", "hi-vision", "hi-def", "sample video", "sample movie", "trial version", "exclusive", "hi-res"}
+	fileTags = []string{"hd", "fhd", "uhd", "4k", "8k", "hdr", "vr", "8kvr", "vr専用", "mp3", "wav", "flac", "mp4", "sample", "demo", "trial",
+		"音声あり", "音楽あり", "with voice", "with music", "japanese", "english", "chinese", "korean"}
+)
+
+func aboutFile(tag string) bool {
+	tag = strings.ToLower(strings.TrimSpace(tag))
+	return slices.Contains(fileTags, tag) || slices.ContainsFunc(fileWords, func(w string) bool { return strings.Contains(tag, w) })
 }
 
 func (w *Work) feels(mood string) bool {
@@ -133,7 +153,7 @@ func Next(ranked []Pick, t Taste, answers []Answer) (*Question, []Pick) {
 			}
 			even *= min(1, sum/float64(len(pool))) / math.Log(float64(len(ok)))
 			if even > top {
-				best, top = &Question{q, ok}, even
+				best, top = &Question{Q: q, Choices: ok}, even
 			}
 		}
 		if !asked["length"] {
@@ -155,9 +175,31 @@ func Next(ranked []Pick, t Taste, answers []Answer) (*Question, []Pick) {
 		}
 	}
 	if best != nil {
+		best.Examples = examples(pool, t, best)
 		return best, nil
 	}
 	return nil, pool[:min(Picks, len(pool))]
+}
+
+// examples finds works for each choice of q. One that fits several choices
+// tells nothing apart, so it is used only for a choice that has no other.
+func examples(pool []Pick, t Taste, q *Question) [][]string {
+	out := make([][]string, len(q.Choices))
+	for i, c := range q.Choices {
+		var only, shared []string
+		for _, p := range keep(pool, t, q.Q, c) {
+			if slices.ContainsFunc(q.Choices, func(o string) bool { return o != c && fits(p.Work, t, q.Q, o) }) {
+				shared = append(shared, p.Work.Key)
+			} else {
+				only = append(only, p.Work.Key)
+			}
+		}
+		if len(only) == 0 {
+			only = shared
+		}
+		out[i] = only[:min(maxExamples, len(only))]
+	}
+	return out
 }
 
 // voices are up to three voices worth asking about: liked ones first, then
@@ -187,7 +229,7 @@ func tagPair(pool []Pick, used map[string]bool) []string {
 	has := map[string]map[int]bool{}
 	for i, p := range pool {
 		for _, t := range p.Work.Tags {
-			if used[t] {
+			if used[t] || aboutFile(t) {
 				continue
 			}
 			if has[t] == nil {

@@ -2,6 +2,7 @@ package recommend
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 )
 
@@ -36,10 +37,51 @@ func TestNext_AsksThenPicks(t *testing.T) {
 		if len(answers) > maxQuestions {
 			t.Fatal("asks for ever")
 		}
+		if len(q.Examples) != len(q.Choices) {
+			t.Fatalf("%d examples for %v", len(q.Examples), q.Choices)
+		}
+		seen := map[string]bool{}
+		for i, l := range q.Examples {
+			if len(l) == 0 || len(l) > maxExamples {
+				t.Fatalf("%s: %d examples", q.Choices[i], len(l))
+			}
+			for _, k := range l {
+				n, _ := strconv.Atoi(k)
+				if seen[k] || !fits(&list[n], taste, q.Q, q.Choices[i]) {
+					t.Fatalf("work %s is no example of %s", k, q.Choices[i])
+				}
+				seen[k] = true
+			}
+		}
 		a := Answer{Q: q.Q, A: q.Choices[0]}
 		if q.Q == "tags" {
 			a.Tags = q.Choices
 		}
 		answers = append(answers, a)
+	}
+}
+
+func TestTagPair_SkipsTagsAboutTheFile(t *testing.T) {
+	var pool []Pick
+	for i := range 20 {
+		w := &Work{Key: fmt.Sprint(i), Tags: []string{[]string{"ハイビジョン", "サンプル動画"}[i%2]}}
+		if i < 8 {
+			w.Tags = append(w.Tags, []string{"癒し", "ささやき"}[i/4])
+		}
+		pool = append(pool, Pick{Work: w})
+	}
+	if !aboutFile("Hi-Def") || !aboutFile("Exclusive Distribution") {
+		t.Error("Hi-Def or Exclusive Distribution offered")
+	}
+	if got := tagPair(pool, nil); len(got) != 2 || aboutFile(got[0]) || aboutFile(got[1]) {
+		t.Fatalf("offered %v", got)
+	}
+	if got := tagPair(pool, map[string]bool{"癒し": true}); got != nil {
+		t.Fatalf("offered %v", got)
+	}
+	for _, n := range []string{"バイノーラル/ダミヘ", "Binaural", "Drama", "ASMR", "癒し", "Healing", "耳かき", "ささやき"} {
+		if aboutFile(n) {
+			t.Errorf("%s says what a work is like", n)
+		}
 	}
 }

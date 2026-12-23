@@ -72,7 +72,7 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 30 | Home rows like Netflix from what you watched and favourited: "same CV as …", "a category you like" | Done | |
 | 31 | Recommendations that use the drives themselves as a sign of taste (only wanted works are kept) | Done | |
 | 32 | Trending works on DLsite | Partly | Not checked with the real DLsite: when its page looks different the row stays away |
-| 33 | Question-and-answer recommender: you answer questions, rate the top 3, it learns; feedback saved in a file that can be exported to train a model | Done | "What should I play?"; feedback can be downloaded in Settings |
+| 33 | Question-and-answer recommender: you answer questions, rate the top 3, it learns; feedback saved in a file that can be exported to train a model | Done | "What should I play?", with up to three works from the library as examples of each voice, tag or mood; feedback can be downloaded in Settings |
 
 | 63 | Tabs Home, Drives, Search, My List; same order on phone and website; swipe between them | Done | |
 | 64 | Folder filter for Home, over several drives | Done | |

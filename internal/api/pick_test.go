@@ -20,12 +20,24 @@ func TestPick_QuestionsFeedbackAndExport(t *testing.T) {
 	c := e.login()
 
 	var out struct {
-		Question *struct{ Q string }
+		Question *struct {
+			Q       string
+			Choices []string
+		}
+		Examples [][]Entry
 		Picks    []struct{ Entry Entry }
 	}
 	c.json("POST", "/api/pick", `{"answers":[]}`, &out)
 	if out.Question == nil {
 		t.Fatalf("no question: %+v", out)
+	}
+	if len(out.Examples) != len(out.Question.Choices) {
+		t.Fatalf("examples: %+v", out)
+	}
+	for i, l := range out.Examples {
+		if len(l) != 3 || l[0].Path == "" {
+			t.Fatalf("examples of %s: %+v", out.Question.Choices[i], l)
+		}
 	}
 	out.Question = nil
 	c.json("POST", "/api/pick", `{"answers":[{"q":"voice","a":"Ren"}]}`, &out)

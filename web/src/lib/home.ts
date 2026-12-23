@@ -16,7 +16,7 @@ export type Question = { q: 'length' | 'voice' | 'tags' | 'familiar' | 'mood'; c
 export type Picked = { entry: Entry; why: Why }
 
 export const homeApi = {
-  pick: (answers: Answer[]) => call<{ question?: Question; picks?: Picked[] }>('POST', '/api/pick', { answers }),
+  pick: (answers: Answer[]) => call<{ question?: Question; examples?: Entry[][]; picks?: Picked[] }>('POST', '/api/pick', { answers }),
   verdict: (path: string, good: boolean, answers: Answer[]) => call<void>('POST', '/api/pick/feedback', { path, good, answers }),
   trending: (period: Period) => call<{ works: Place[] }>('GET', '/api/trending?period=' + period),
   rows: () => call<{ rows: HomeRow[] }>('GET', '/api/home'),
