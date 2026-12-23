@@ -5,7 +5,7 @@
   import { seriesId } from '../lib/nav'
   import { player } from '../lib/player.svelte'
   import { nameOf, sfw } from '../lib/sfw.svelte'
-  import { nextEpisode, seriesApi, type Episode, type SeriesView } from '../lib/series'
+  import { leftOut, nextEpisode, seriesApi, type Episode, type SeriesView } from '../lib/series'
   import { playable } from '../lib/playlist'
   import { fmtTime } from '../lib/time'
   import ContextMenu from './ContextMenu.svelte'
@@ -16,8 +16,9 @@
 
   // A series: its episodes down the left, a preview of the one pointed at on the right; on a
   // phone one column, where a tapped episode opens in place. at is a folder, or ':series/<id>'.
-  let { at, onPlay, onOpen, onTerm, onFolders, onDeleted }: {
+  let { at, here = [], onPlay, onOpen, onTerm, onFolders, onDeleted }: {
     at: string
+    here?: Entry[] // the folder's own listing
     onPlay: (episodes: Episode[], i: number, title: string) => void
     onOpen: (e: Entry) => void
     onTerm: (kind: TermKind, name: string) => void
@@ -41,6 +42,8 @@
 
   const episodes = $derived((view?.episodes ?? []).filter((e) => !e.entry.blocked))
   const title = $derived(view ? sfw.name(episodes[0]?.entry.path ?? at, view.title) : '')
+  // A detected series takes only the episodes of its folder; the rest must not vanish silently.
+  const rest = $derived(view?.auto ? leftOut(here, view.episodes, at) : '')
   const total = $derived(episodes.reduce((n, e) => n + e.durationMs, 0))
   const next = $derived(nextEpisode(episodes))
   const playLabel = $derived.by(() => {
@@ -154,6 +157,7 @@
             {#if narrow && sel === i}<div class="inline">{@render detail(e, i)}</div>{/if}
           </li>
         {/each}
+        {#if rest}<li><button class="row rest" onclick={() => onFolders(at)}><Icon name="folder" /><span class="what">{rest}</span><Icon name="chevron" /></button></li>{/if}
       </ol>
       {#if !narrow && episodes[sel]}<aside>{@render detail(episodes[sel], sel)}</aside>{/if}
     </div>
@@ -175,6 +179,7 @@
   aside { position: sticky; top: 0; width: min(420px, 45%); display: grid; gap: 12px; }
   .row { width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; text-align: left; }
   .row:hover, li.on .row { background: var(--hover); }
+  .rest { color: var(--muted); }
   .num { flex: none; min-width: 2ch; color: var(--muted); font-variant-numeric: tabular-nums; }
   .what { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

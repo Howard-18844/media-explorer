@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry } from './api'
-import { guessName, nextEpisode, queueFrom, type Episode } from './series'
+import { guessName, leftOut, nextEpisode, queueFrom, type Episode } from './series'
 
 const file = (path: string, watched = false, offline = false) => ({ path, kind: 'audio', watched, offline }) as Entry
 const ep = (files: Entry[], watched = false, progress = 0) => ({ files, watched, progress }) as Episode
@@ -30,5 +30,16 @@ describe('episodes', () => {
     expect(queue.map((f) => f.path)).toEqual(['b1', 'b2', 'd'])
     expect(start).toBe(1)
     expect(queueFrom(eps, 2).queue).toEqual([])
+  })
+})
+
+describe('leftOut', () => {
+  const e = (path: string, kind = 'video') => ({ path, kind }) as Entry
+  const eps = [{ entry: e('a/S/01', 'dir'), files: [e('a/S/01/x.mp4')] }, { entry: e('a/S/02.mp4'), files: [e('a/S/02.mp4')] }] as unknown as Episode[]
+  const here = [e('a/S/01', 'dir'), e('a/S/02.mp4'), e('a/S/Bonus', 'dir'), e('a/S/a.txt', 'file'), e('a/S/b.jpg', 'image'), e('a/S/c.mp4')]
+  it('counts what no episode holds', () => {
+    expect(leftOut(here, eps, 'a/S')).toBe('3 more files and 1 folder here')
+    expect(leftOut(here.slice(0, 3), eps, 'a/S')).toBe('1 more folder here')
+    expect(leftOut(here.slice(0, 2), eps, 'a/S')).toBe('')
   })
 })

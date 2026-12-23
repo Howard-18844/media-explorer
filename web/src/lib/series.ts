@@ -58,3 +58,21 @@ export function queueFrom(eps: Episode[], i: number): { queue: Entry[]; start: n
   if (start < 0) start = first.findIndex((f) => !f.watched)
   return { queue: [...first, ...eps.slice(i + 1).flatMap((e) => playable(e.files))], start: Math.max(0, start) }
 }
+
+// leftOut words what lies in a series' folder `at` but in no episode: bonus folders and loose
+// files. '' when there is nothing.
+export function leftOut(here: Entry[], eps: Episode[], at: string): string {
+  const used = eps.flatMap((e) => [e.entry.path, ...e.files.map((f) => f.path)])
+  const taken = new Set(used)
+  let files = 0
+  let folders = 0
+  for (const e of here) {
+    if (e.path.slice(0, e.path.lastIndexOf('/')) !== at || taken.has(e.path)) continue
+    if (e.kind !== 'dir') files++
+    else if (!used.some((p) => p.startsWith(e.path + '/'))) folders++
+  }
+  const parts: string[] = []
+  if (files) parts.push(`${files} more ${files === 1 ? 'file' : 'files'}`)
+  if (folders) parts.push(`${folders} ${files ? '' : 'more '}${folders === 1 ? 'folder' : 'folders'}`)
+  return parts.length ? parts.join(' and ') + ' here' : ''
+}

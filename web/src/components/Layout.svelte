@@ -24,6 +24,7 @@
   import CoverDialog from './CoverDialog.svelte'
   import PlayerStage from './PlayerStage.svelte'
   import PlayerBar from './PlayerBar.svelte'
+  import Icon from './Icon.svelte'
   import Empty from './Empty.svelte'
   import Playlist from './Playlist.svelte'
   import SearchBar from './SearchBar.svelte'
@@ -32,7 +33,8 @@
   import { player } from '../lib/player.svelte'
   import { native } from '../lib/native'
   import { watchActivity } from '../lib/active'
-  import { playable } from '../lib/playlist'
+  import { playable, workQueue } from '../lib/playlist'
+  import { firstTrack } from '../lib/covers'
   import { tracksOf } from '../lib/tree'
   import { debounce } from '../lib/debounce'
   import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, search, searchActive, searchQuery, type Filters, type SearchSort } from '../lib/search'
@@ -66,6 +68,12 @@
   let folderSeries = $state('') // 'on': the folder is shown as a series; 'off': someone chose folders
   let pathError = $state('')
   let previewOpen = $state(false)
+  // The desktop's side pane can be shut to give the listing its room; remembered on this device.
+  let paneShut = $state(readFlag('me.paneShut'))
+  function setPane(shut: boolean) {
+    paneShut = shut
+    try { localStorage.setItem('me.paneShut', shut ? '1' : '0') } catch { /* storage unavailable */ }
+  }
   let treeWidth = $state(readWidth())
   let roots: string[] = []
   let view = $state<UserSettings['view']>('grid')
@@ -261,6 +269,7 @@
   function showEntry(e: Entry) {
     previewEntry = e
     previewOpen = true
+    if (paneShut) setPane(false)
   }
 
   // Folder pages: the open page's data, and a track to point out (from Continue watching).
@@ -322,7 +331,7 @@
   function playFolder(t: Entry, startMs?: number) {
     const d = folderData
     if (!d) return
-    const queue = playable(tracksOf(d))
+    const queue = workQueue(playable(tracksOf(d)), t, d.pv?.entry?.path)
     const i = queue.findIndex((x) => x.path === t.path)
     if (i < 0) {
       if (t.offline) offlineToast(t.location || t.path.split('/')[0])
@@ -372,7 +381,7 @@
   async function playWork(e: Entry) {
     if (e.kind !== 'dir') return void player.play([e], 0, { folder: parentOf(e.path) ?? '', title: nameOf(e) })
     if (!(await go(itemLoc(e.path)))) return
-    const t = folderData?.entry.path === e.path ? playable(tracksOf(folderData))[0] : undefined
+    const t = folderData?.entry.path === e.path ? firstTrack(playable(tracksOf(folderData)), folderData.pv, false) : undefined
     if (t) playFolder(t)
   }
   // openWork: a work offered on another's page; one that is a single file is pointed out in its folder.
@@ -428,6 +437,8 @@
   const showsSeries = $derived(seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current))))
   // Files shown as a grid or a list: what the view controls of the top bar are about.
   const showsFiles = $derived(searching || current === DRIVES || (isBrowseLoc(current) && !showsSeries))
+  // What the folder of the series page holds, as last listed.
+  const seriesHere = $derived(isItemPage(current) ? folderData?.tree ?? [...(folderData?.folders ?? []), ...(folderData?.tracks ?? [])] : entries)
   const activeTab = $derived<Tab>(searching ? 'search' : tab)
   const atStart = $derived(searching || Object.values(TAB_ROOT).includes(current) || (isListPage(current) && playlistId(current) === null))
   // A search replaces the folder view, so save it just before that happens.
@@ -1151,7 +1162,7 @@
         </div>
       {:else if showsSeries}
         {#key current}
-        <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
+        <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} here={seriesHere} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
           onFolders={(p) => showAs(p, false)} onDeleted={() => go(FAVORITES)} />
         {/key}
       {:else if isItemPage(current) && folderData}
@@ -1179,7 +1190,10 @@
       {/if}
       {#if player.active}<PlayerStage visible={player.viewOpen} onMark={mark} />{/if}
     </main>
-    <aside class="preview" class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || folderSeries === 'on')} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+    <aside class="preview" class:shut={paneShut && !player.viewOpen} class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || folderSeries === 'on')} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+      {#if !player.viewOpen}
+        <button class="iconbtn paneb" aria-label={paneShut ? 'Show the details pane' : 'Hide the details pane'} title={paneShut ? 'Show details' : 'Hide details'} aria-expanded={!paneShut} onclick={() => setPane(!paneShut)}><Icon name={paneShut ? 'left' : 'chevron'} /></button>
+      {/if}
       {#if player.viewOpen}
         <Playlist />
       {:else}
@@ -1246,6 +1260,13 @@
   .preview { width: 300px; flex: none; overflow: hidden; }
   /* Pages where nothing can be selected use the whole width. */
   @media (min-width: 768px) { .preview.spare { width: 12px; visibility: hidden; } }
+  .paneb { position: absolute; top: 6px; right: 6px; z-index: 2; width: 32px; height: 32px; color: var(--muted); }
+  @media (min-width: 768px) {
+    .preview { position: relative; }
+    .preview.shut { width: 44px; }
+    .preview.shut > :global(:not(.paneb)) { display: none; }
+  }
+  @media (max-width: 767px) { .paneb { display: none; } }
   .preview { user-select: text; -webkit-user-select: text; }
   .app.fs { position: fixed; inset: 0; z-index: 50; }
   /* Fullscreen: the bar floats over the bottom of the video on a dark fade and hides when idle. */
