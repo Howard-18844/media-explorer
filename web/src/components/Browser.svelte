@@ -42,7 +42,7 @@
 
   let {
     path, entries: given, left = 0, onSort = null, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = 'This folder is empty',
-    onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags,
+    onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags, capped = false,
     onMark, toggles = [], onTracks = null,
   }: {
     path: string
@@ -70,6 +70,7 @@
     onOffline: (e: Entry) => void
     onOpenLocation: (e: Entry) => void
     onTags: (e: Entry) => void
+    capped?: boolean // only the first of the files are listed
     onMark: OnMark
     toggles?: { label: string; pill?: boolean; on: boolean; title: string; onToggle: () => void }[] // filters; a pill stands beside the panel with the others
     onTracks?: (() => void) | null // set when this folder also has a tracks page
@@ -327,7 +328,7 @@
 
   const barOpen = $derived(picking || (picked.length > 0 && (files.allowed || picked.length > 1)))
   const status = $derived(
-    `${sorted.length.toLocaleString()} ${sorted.length === 1 ? 'item' : 'items'}` +
+    (capped ? 'Showing the first 100,000 files' : `${sorted.length.toLocaleString()} ${sorted.length === 1 ? 'item' : 'items'}`) +
       (sorted.length < entries.length ? ` · ${(entries.length - sorted.length).toLocaleString()} hidden by kind` : ''),
   )
 </script>

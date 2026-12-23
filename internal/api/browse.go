@@ -21,6 +21,8 @@ type lsResponse struct {
 	// Series is "on" when this folder is shown as a series, "off" when someone
 	// chose folders instead.
 	Series string `json:"series,omitempty"`
+	// Truncated: there are more files below than are listed.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // resolveDir maps a client path to a root and rel, verifying that a non-root
