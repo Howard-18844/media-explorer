@@ -606,6 +606,7 @@ func (s *Streamer) work(ctx context.Context, r *run) error {
 
 // once runs ffmpeg one time. none: it ended before anything came out.
 func (s *Streamer) once(ctx context.Context, r *run, args []string, fromStart bool) (none bool, err error) {
+	stopped := ctx.Err
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := s.Cmd(ctx, args...)
@@ -627,6 +628,11 @@ func (s *Streamer) once(ctx context.Context, r *run, args []string, fromStart bo
 	werr := cmd.Wait()
 	if err == nil && werr != nil {
 		err = errors.Join(ErrFailed, werr, errors.New(strings.TrimSpace(stderr.String())))
+	}
+	// Killed because nobody wants it any more: ffmpeg then ends like a failed one, which
+	// would be told to whoever waits and make the player give up pieces.
+	if err != nil && stopped() != nil {
+		err = stopped()
 	}
 	if cerr := w.close(err == nil); err == nil {
 		err = cerr
