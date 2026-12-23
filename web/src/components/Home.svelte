@@ -8,7 +8,6 @@
   import HomeRows from './HomeRows.svelte'
   import PickSheet from './PickSheet.svelte'
   import { ASK } from '../lib/nav'
-  import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
   import { fraction } from '../lib/progress'
   import { player } from '../lib/player.svelte'
   import { fmtPair, fmtTime } from '../lib/time'
@@ -53,9 +52,13 @@
 </script>
 
 <div class="home" data-scroll>
-  <div class="top">
+  <!-- With nothing to resume this one line is all the head the page needs. -->
+  <div class="top" class:idle={items !== null && !first}>
+    {#if items !== null && !first}
+      <p>{failed ? 'Your history did not load. Reload to try again.' : 'Nothing in progress'}</p>
+    {/if}
     <button class="btn" onclick={() => onGo(ASK)}>What should I play?</button>
-    <button class="btn" onclick={() => (choosing = true)}>Folders</button>
+    <button class="btn folders" aria-label="Folders" onclick={() => (choosing = true)}><Icon name="folder" /><span>Folders</span></button>
   </div>
   {#if items === null}
     <div class="lead" aria-hidden="true"><div class="cover wait"></div></div>
@@ -77,18 +80,7 @@
         </div>
       </div>
     </section>
-  {:else}
-    <section class="empty">
-      <h1>{failed ? 'Your history did not load' : 'Nothing in progress'}</h1>
-      <p>{failed ? 'The server did not answer. Reload the page to try again.' : 'Play a video or a song and it waits here, at the spot where you stopped.'}</p>
-    </section>
   {/if}
-
-  <nav class="quick" aria-label="Your lists">
-    <button class="btn" onclick={() => onGo(FAVORITES)}>Favourites</button>
-    <button class="btn" onclick={() => onGo(PLAYLISTS)}>Playlists</button>
-    <button class="btn" onclick={() => onGo(HISTORY)}>History</button>
-  </nav>
   {#if items && items.some((c) => c.entry.blocked)}<p class="blocked"><BlockedNote count={items.filter((c) => c.entry.blocked).length} /></p>{/if}
 
   {#if rest.length}
@@ -145,7 +137,10 @@
 <style>
   .home { --gutter: clamp(18px, 4vw, 48px); position: relative; isolation: isolate; height: 100%; overflow: hidden auto; padding: 16px var(--gutter) 48px; }
   .top { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
-  .top .btn { height: 40px; }
+  .top .btn { flex: none; height: 40px; }
+  .top.idle { align-items: center; margin-bottom: 20px; min-height: 40px; }
+  .idle p { margin: 0 8px 0 0; color: var(--muted); font-size: 15px; min-width: 0; }
+  .idle .folders { margin-left: auto; }
   .glow {
     position: absolute; inset: -60px -60px auto; height: 520px; z-index: -1; filter: blur(70px) saturate(1.35); opacity: 0.38; pointer-events: none;
     -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent);
@@ -170,8 +165,6 @@
   .act { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
   .act .btn { height: 44px; padding: 0 24px 0 20px; font-size: 15px; }
   .offline { opacity: 0.5; }
-  /* The side panel has these; phones keep it closed. */
-  .quick { display: none; }
   .blocked { margin: -24px 0 28px; }
   section { margin-bottom: 48px; }
   h2 { margin: 0 0 18px; font: 600 19px/1.3 var(--font-display); letter-spacing: -0.015em; }
@@ -188,8 +181,6 @@
   .meta { display: grid; gap: 3px; min-width: 0; }
   .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .where { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .empty { max-width: 520px; padding: 24px 0 8px; }
-  .empty p { margin: 12px 0 0; color: var(--muted); font-size: 15px; line-height: 1.55; }
   .libs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
   .libs li { border-bottom: 1px solid var(--border); }
   .lib { width: 100%; display: grid; grid-template-columns: 28px 1fr auto 16px; gap: 14px; align-items: center; padding: 16px 8px; text-align: left; background: transparent; border: 0; color: inherit; }
@@ -204,8 +195,9 @@
     .lead { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-bottom: 30px; }
     h1 { font-size: 25px; }
     .line { margin: 18px 0 16px; max-width: none; }
-    .quick { display: flex; gap: 8px; margin-bottom: 36px; }
-    .quick .btn { flex: 1; justify-content: center; padding: 0 8px; }
+    .top.idle p { font-size: 13px; }
+    .top .folders { width: 40px; padding: 0; justify-content: center; }
+    .folders span { display: none; }
     .row { grid-template-columns: 1fr 1fr; gap: 24px 14px; }
     section { margin-bottom: 40px; }
   }

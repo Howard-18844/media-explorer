@@ -21,6 +21,8 @@ import (
 const (
 	rowSize = 20
 	rowMin  = 4 // a row with fewer works is left out
+
+	coldName = "rated" // the name of the first row when there is no history
 )
 
 // homeRenew is how long after a mark changed the rows are worked out again,
@@ -220,6 +222,8 @@ func (s *server) makeHome(uid int64, day time.Time) ([]homeRow, error) {
 	ranked := recommend.Rank(sh.works, taste, recommend.Seed{User: uid, Day: day})
 
 	rows := []homeRow{}
+	// What an earlier row offers is left out of later ones, so rows do not repeat each other.
+	shown := map[string]bool{}
 	add := func(row homeRow, picks []recommend.Pick) error {
 		list, own := filter.Rows[row.ID]
 		if !own {
@@ -229,6 +233,9 @@ func (s *server) makeHome(uid int64, day time.Time) ([]homeRow, error) {
 		// Left out by the filter before the row is cut to length.
 		allowed := make([]recommend.Pick, 0, len(picks))
 		for _, p := range picks {
+			if row.Kind != "trending" && shown[p.Work.Key] { // a ranking stays whole
+				continue
+			}
 			if _, ok := s.copyOf(sh, p.Work.Key, in); ok {
 				allowed = append(allowed, p)
 			}
@@ -242,6 +249,7 @@ func (s *server) makeHome(uid int64, day time.Time) ([]homeRow, error) {
 		for _, p := range allowed[:min(rowSize, len(allowed))] {
 			k, _ := s.copyOf(sh, p.Work.Key, in)
 			row.keys, row.why = append(row.keys, k), append(row.why, p.Why)
+			shown[p.Work.Key] = true
 		}
 		rows = append(rows, row)
 		return nil
@@ -255,7 +263,11 @@ func (s *server) makeHome(uid int64, day time.Time) ([]homeRow, error) {
 		return out
 	}
 
-	if err := add(homeRow{ID: "for_you", Kind: "for_you"}, ranked); err != nil {
+	first := homeRow{ID: "for_you", Kind: "for_you"}
+	if len(taste.Own) == 0 {
+		first.Name = coldName // nothing to go by yet: the page does not call it "For you"
+	}
+	if err := add(first, ranked); err != nil {
 		return nil, err
 	}
 	trend, err := s.trendingPicks(ranked)
