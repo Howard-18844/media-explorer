@@ -77,6 +77,7 @@
   @media (max-width: 767px) {
     .rank { padding-top: 12px; }
     h1 { display: none; } /* the top bar names the page */
+    .bar > :global(.seg) { flex: 1 1 100%; }
     .toggle { height: 40px; }
   }
   ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; list-style: none; margin: 0; padding: 0; }

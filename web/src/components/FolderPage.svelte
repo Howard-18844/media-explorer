@@ -202,7 +202,8 @@
   .poster :global(img) { width: auto; max-width: min(320px, 84vw); }
   .poster::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--edge); }
   .poster.icon { display: grid; place-items: center; aspect-ratio: 1; }
-  .info { flex: 1; min-width: 240px; }
+  /* Positioned, so the words lie over the shadow of the cover above or beside them, not under it. */
+  .info { position: relative; flex: 1; min-width: 240px; }
   h1 { margin: 0 0 10px; font: 600 28px/1.25 var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
   .hcode { display: inline-flex; vertical-align: 0.15em; margin-left: 4px; }
   .of { margin: -4px 0 10px; color: var(--muted); }
