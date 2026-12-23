@@ -2,22 +2,31 @@
 // clear which work was opened and where it went. Everything else only fades or answers a press (CSS).
 
 export type Box = { left: number; top: number; width: number; height: number; radius: number }
+// Where a picture lies in a box it is cut to (object-position), 0 to 1 from the left and the top.
+export type Lie = { x: number; y: number }
+const MIDDLE: Lie = { x: 0.5, y: 0.5 }
+
+// lieOf reads it from an element's computed style.
+export function lieOf(el: Element): Lie {
+  const p = /^([\d.]+)% ([\d.]+)%/.exec(getComputedStyle(el).objectPosition ?? '')
+  return p ? { x: Number(p[1]) / 100, y: Number(p[2]) / 100 } : MIDDLE
+}
 
 // shot is how an image of w x h, drawn around its own centre, must be moved and clipped to look
-// exactly like the same image filling the box (object-fit: cover).
-export function shot(w: number, h: number, b: Box): { transform: string; clipPath: string } {
+// exactly like the same image filling the box (object-fit: cover), lying in it as `at` says.
+export function shot(w: number, h: number, b: Box, at: Lie = MIDDLE): { transform: string; clipPath: string } {
   const k = Math.max(b.width / w, b.height / h)
-  const x = b.left + b.width / 2 - w / 2, y = b.top + b.height / 2 - h / 2
-  const cut = (full: number, seen: number) => Math.max(0, (full - seen / k) / 2).toFixed(2)
+  const x = b.left + (b.width - w * k) * at.x + (w * k - w) / 2, y = b.top + (b.height - h * k) * at.y + (h * k - h) / 2
+  const cut = (full: number, seen: number, part: number) => (Math.max(0, full - seen / k) * part).toFixed(2)
   return {
     transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${k.toFixed(4)})`,
-    clipPath: `inset(${cut(h, b.height)}px ${cut(w, b.width)}px round ${(b.radius / k).toFixed(2)}px)`,
+    clipPath: `inset(${cut(h, b.height, at.y)}px ${cut(w, b.width, 1 - at.x)}px ${cut(h, b.height, 1 - at.y)}px ${cut(w, b.width, at.x)}px round ${(b.radius / k).toFixed(2)}px)`,
   }
 }
 
 const calm = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export type Cover = { box: Box; src: string; ratio: number }
+export type Cover = { box: Box; src: string; ratio: number; at?: Lie }
 
 // look measures a cover on screen: null when it is not there, not loaded, or out of sight.
 export function look(el: Element | null | undefined): Cover | null {
@@ -25,7 +34,7 @@ export function look(el: Element | null | undefined): Cover | null {
   if (!el || !img || !img.naturalWidth || img.classList.contains('veil')) return null // a hidden cover does not travel
   const r = el.getBoundingClientRect()
   if (r.width < 8 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return null
-  return { box: { left: r.left, top: r.top, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 }, src: img.currentSrc || img.src, ratio: img.naturalWidth / img.naturalHeight }
+  return { box: { left: r.left, top: r.top, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 }, src: img.currentSrc || img.src, ratio: img.naturalWidth / img.naturalHeight, at: lieOf(img) }
 }
 
 // coverOf finds the cover of a folder on the current page.
@@ -57,7 +66,8 @@ export function fly(from: Cover | null, to: HTMLElement | null | undefined, abov
   img.style.cssText = `width:${w}px;height:${h}px;z-index:${above ? 33 : 29}`
   host.append(img)
   to.style.visibility = 'hidden'
-  const a = img.animate([shot(w, h, from.box), shot(w, h, end)], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' })
+  const own = to.querySelector('img')
+  const a = img.animate([shot(w, h, from.box, from.at), shot(w, h, end, own ? lieOf(own) : from.at)], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' })
   // Its own picture may have another shape (a film's poster after a frame of the film).
   const free = () => { to.style.aspectRatio = '' }
   const stop = () => {

@@ -20,7 +20,8 @@ type Key struct{ Root, Rel string }
 // media matches the files (aliased f) that play: no cover clips, nothing
 // hidden. The first two terms are spelled like the index files_lengths.
 const media = `f.is_dir=0 AND f.kind IN ('audio','video')
-	AND (f.name NOT LIKE 'cover.%' OR f.name LIKE 'cover.%.%') AND f.rel NOT LIKE '.%' AND f.rel NOT LIKE '%/.%'`
+	AND (f.name NOT LIKE 'cover.%' OR f.name LIKE 'cover.%.%') AND f.rel NOT LIKE '.%' AND f.rel NOT LIKE '%/.%'
+	AND NOT EXISTS(SELECT 1 FROM cover_files a WHERE a.root=f.root AND a.rel=f.rel)`
 
 // sameLength is how far apart (ms) two copies of one track may be: an MP3 is
 // a little longer than its WAV.

@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
   import { tracker, parseAsset } from '../lib/thumbs'
+  import { positionOf } from '../lib/covers'
   import KindIcon from './KindIcon.svelte'
   import { sfw } from '../lib/sfw.svelte'
 
@@ -86,7 +87,7 @@
 </script>
 
 {#if phase === 'ok'}
-  <img class:fade={fade || late} class:loaded class:probe class:veil={hidden} style:--veil={veil} bind:this={img} {src} alt="" draggable="false" decoding="async" use:arriving
+  <img class:fade={fade || late} class:loaded class:probe class:veil={hidden} style:--veil={veil} bind:this={img} {src} alt="" style:object-position={positionOf(url) || null} draggable="false" decoding="async" use:arriving
     onload={() => { loaded = true; onload?.() }} onerror={failed} />
 {:else if !quiet && phase === 'pending'}
   <div class="shimmer" aria-hidden="true"></div>
