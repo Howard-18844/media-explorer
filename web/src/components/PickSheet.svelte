@@ -88,7 +88,7 @@
     <ul>
       {#each picks as p (p.entry.path)}
         <li>
-          <div class="card"><WorkCard entry={p.entry} why={whyLine(p.why)} onOpen={(e) => { onClose(); onOpen(e) }} /></div>
+          <div class="one"><WorkCard entry={p.entry} why={whyLine(p.why)} onOpen={(e) => { onClose(); onOpen(e) }} /></div>
           <div class="acts">
             <button class="btn primary" disabled={p.entry.offline} onclick={() => onPlay(p.entry)}>Play</button>
             <button class="btn" class:on={verdicts[p.entry.path] === true} aria-pressed={verdicts[p.entry.path] === true} onclick={() => judge(p, true)}>Good pick</button>
@@ -115,6 +115,7 @@
   .big { flex: none; justify-content: center; min-height: 56px; height: auto; font-size: 16px; white-space: normal; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 20px; }
   li { display: grid; grid-template-columns: 138px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .one { min-width: 0; }
   .acts { display: grid; gap: 8px; }
   .acts .btn { height: 40px; justify-content: center; }
   .on { background: var(--selected); color: var(--accent-strong); }
