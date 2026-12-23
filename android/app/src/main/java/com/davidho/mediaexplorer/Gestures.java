@@ -16,6 +16,7 @@ final class Gestures {
         void scrub(long ms);       // while the finger moves
         void seek(long ms);        // when it is lifted
         void seekBy(long ms);
+        default long skipMs(boolean forward) { return 10_000; } // a double tap
         void setVolume(float v);
         void setBrightness(float v);
         void setZoom(float scale, float x, float y);
@@ -27,7 +28,7 @@ final class Gestures {
     }
 
     static final float MAX_ZOOM = 5;
-    private static final int DOUBLE_MS = 280, HOLD_MS = 500, SKIP_MS = 10_000;
+    private static final int DOUBLE_MS = 280, HOLD_MS = 500;
 
     private enum Mode { NONE, SEEK, VOLUME, BRIGHTNESS, PAN, PINCH, HOLD, DEAD }
 
@@ -194,7 +195,7 @@ final class Gestures {
                 return;
             }
             lastTap = now; // further taps keep adding up on the same side
-            int d = left ? -SKIP_MS : SKIP_MS;
+            int d = (int) (left ? -host.skipMs(false) : host.skipMs(true));
             skipped = Integer.signum(skipped) == Integer.signum(d) ? skipped + d : d;
             host.seekBy(d);
             host.hud((skipped > 0 ? "+" : "−") + host.seconds(Math.abs(skipped) / 1000), true);

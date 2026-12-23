@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { keepItem } from '../lib/offline'
   import { docs, isDoc } from '../lib/docs.svelte'
   import { downloadOf } from '../lib/zip.svelte'
   import { onDestroy, untrack } from 'svelte'
@@ -295,6 +296,7 @@
             disabled: !!menu.entry.offline, action: () => open(menu!.entry, false),
           },
           { label: 'Open folder', hidden: menu.entry.kind !== 'dir', action: () => open(menu!.entry, true) },
+          keepItem(menu.entry.path, !!menu.entry.offline || !['dir', 'video', 'audio'].includes(menu.entry.kind)),
           {
             label: 'Open in new tab', hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
             action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
