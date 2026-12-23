@@ -17,8 +17,11 @@ async function openLibrary(page: Page) {
   await login(page)
   await page.goto('/#/l/' + libId)
   // The browse specs leave the user's saved view on details; tiles need the grid.
+  // Ask only once the list is up: before that the saved view may not be on the button yet.
+  await expect(items(page, 'Item D')).toHaveCount(1)
   const toGrid = page.getByRole('button', { name: 'Switch to grid view' })
   if (await toGrid.count()) await toGrid.click()
+  await expect(page.getByRole('button', { name: 'Switch to details view' })).toBeVisible()
   await expect(items(page, 'Item D')).toHaveCount(1)
 }
 
@@ -118,6 +121,7 @@ test('folders view', async ({ page }) => {
 test('open file location', async ({ page }) => {
   await openLibrary(page)
   await tile(page, 'Item D').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'More…' }).click() // a folder's menu keeps it under More
   await page.getByRole('menuitem', { name: 'Open file location' }).click()
   await expect(page.locator('.crumbs')).toHaveText(/drives\s*›\s*USB1\s*›\s*Films/)
   await expect(page.getByRole('option', { name: /Item D/, selected: true })).toBeVisible()
@@ -133,7 +137,7 @@ test('drive offline and back', async ({ page }) => {
     for (let i = 0; i < 2; i++) {
       await expect(usb.nth(i)).toHaveAttribute('aria-disabled', 'true', { timeout: 25_000 })
     }
-    await expect(usb.first()).toContainText('offline')
+    await expect(usb.first()).toContainText('Offline')
     await expect(usb).toHaveCount(2)
     await usb.first().dblclick({ force: true }) // aria-disabled, but the app still answers with a toast
     await expect(page.locator('.toast').filter({ hasText: 'Drive offline: USB1' })).toBeVisible()
@@ -143,5 +147,5 @@ test('drive offline and back', async ({ page }) => {
   for (let i = 0; i < 2; i++) {
     await expect(usb.nth(i)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 25_000 })
   }
-  await expect(usb.first()).not.toContainText('offline')
+  await expect(usb.first()).not.toContainText('Offline')
 })

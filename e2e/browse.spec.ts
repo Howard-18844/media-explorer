@@ -4,6 +4,8 @@ import { creds as loadCreds, login, open, statePath, tile } from './helpers'
 const creds = loadCreds()
 
 const status = (page: Page) => page.getByRole('status').filter({ hasText: /items/ })
+// The count of a selection is in the bar over the list, not in the status line.
+const selected = (page: Page) => page.getByRole('toolbar', { name: 'Selected files' })
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 test('port: app answers on 8750 and health is ok', async ({ request }) => {
@@ -19,13 +21,16 @@ test('setup then login', async ({ page }) => {
   await page.getByLabel('Username').fill(creds.username)
   await page.getByLabel('Password').fill(creds.password)
   await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByRole('heading', { name: 'Nothing in progress' })).toBeVisible()
-  await page.getByRole('button', { name: /^Sign out/ }).click()
+  await expect(page.getByText('Nothing in progress', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'Account' }).click()
+  await settings.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   await page.getByLabel('Username').fill(creds.username)
   await page.getByLabel('Password').fill(creds.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('heading', { name: 'Nothing in progress' })).toBeVisible()
+  await expect(page.getByText('Nothing in progress', { exact: true })).toBeVisible()
   await page.context().storageState({ path: statePath })
 })
 
@@ -115,11 +120,11 @@ test('multi-select', async ({ page }) => {
   const photos = page.getByRole('listbox').getByRole('option') // not those of the Sort menu
   await photos.first().click()
   await page.keyboard.press('Control+a')
-  await expect(status(page)).toContainText('9 selected')
+  await expect(selected(page)).toContainText('9 selected')
   await photos.nth(0).click()
-  await expect(status(page)).toContainText('1 selected')
+  await expect(selected(page)).toContainText('1 selected')
   await photos.nth(3).click({ modifiers: ['Shift'] })
-  await expect(status(page)).toContainText('4 selected')
+  await expect(selected(page)).toContainText('4 selected')
 })
 
 test('details view sort', async ({ page }) => {
@@ -128,10 +133,14 @@ test('details view sort', async ({ page }) => {
   await page.getByRole('button', { name: 'Switch to details view' }).click()
   const size = page.getByRole('button', { name: 'Sort by Size' })
   await size.click()
-  if (!(await size.textContent())?.includes('▼')) await size.click()
-  await expect(size).toContainText('▼')
+  // The arrow is an icon now; it carries the class "up" for ascending.
+  const arrow = size.locator('.arrow')
+  await expect(arrow).toHaveCount(1)
+  if (((await arrow.getAttribute('class')) ?? '').split(/\s+/).includes('up')) await size.click()
+  await expect(arrow).toHaveCount(1)
+  await expect(arrow).not.toHaveClass(/(^|\s)up(\s|$)/)
   const sizes = await page.locator('[role=option] .row').evaluateAll((rows) =>
-    rows.map((r) => (r.children[2] as HTMLElement).textContent ?? ''))
+    rows.map((r) => r.querySelector('.t.right.dim')?.textContent ?? '')) // the Size column
   const toBytes = (s: string) => {
     const m = /([\d.]+)\s*(B|KB|MB|GB)/.exec(s)!
     return parseFloat(m[1]) * { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }[m[2] as 'B']
@@ -150,4 +159,40 @@ test('refresh keeps location', async ({ page }) => {
   await expect(page).toHaveURL(/#\/b\/media\/Photos$/)
   await expect(page.locator('.crumbs')).toHaveText(/media\s*›\s*Photos/)
   await expect(status(page)).toContainText('9 items')
+})
+
+test('the four tabs open Home, Drives, Search and My list', async ({ page }) => {
+  await login(page)
+  const tabs = page.getByRole('navigation', { name: 'Main' })
+  const tab = (name: string) => tabs.getByRole('button', { name, exact: true })
+  await tab('Drives').click()
+  await expect(tab('Drives')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { name: 'Drives', exact: true })).toBeVisible()
+  await tab('Search').click()
+  await expect(tab('Search')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('region', { name: 'Filters' })).toBeVisible()
+  await tab('My list').click()
+  await expect(tab('My list')).toHaveAttribute('aria-current', 'page')
+  await expect(page).toHaveURL(/#\/favorites/)
+  await tab('Home').click()
+  await expect(tab('Home')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'What should I play?' })).toBeVisible()
+})
+
+test('language switches at once and survives a reload', async ({ page }) => {
+  await login(page)
+  const ask = (name: string) => page.getByRole('button', { name, exact: true })
+  const choose = async (settings: string, tab: string, language: string) => {
+    await ask(settings).click()
+    const dialog = page.getByRole('dialog', { name: settings })
+    await dialog.getByRole('tab', { name: tab }).click()
+    await dialog.getByRole('button', { name: language, exact: true }).click()
+  }
+  await expect(ask('What should I play?')).toBeVisible()
+  await choose('Settings', 'Browsing', '繁體中文')
+  await expect(ask('播什麼好？')).toBeVisible()
+  await page.reload()
+  await expect(ask('播什麼好？')).toBeVisible()
+  await choose('設定', '瀏覽', 'English')
+  await expect(ask('What should I play?')).toBeVisible()
 })

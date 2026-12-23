@@ -38,7 +38,8 @@ import org.json.JSONObject;
 public class OfflineActivity extends Activity {
     private Context ui;
     private LinearLayout list, bar;
-    private TextView barTitle, barPlay;
+    private ImageView barPlay;
+    private TextView barTitle;
     // What changes while a work downloads, by its path; the rest of a card stays as drawn.
     private final Map<String, TextView> amounts = new HashMap<>();
     private final Map<String, ProgressBar> bars = new HashMap<>();
@@ -73,18 +74,18 @@ public class OfflineActivity extends Activity {
         bar.setOrientation(LinearLayout.VERTICAL);
         bar.setPadding(dp(16), dp(8), dp(16), dp(8));
         bar.setBackgroundColor(getColor(R.color.raised));
+        LinearLayout row = new LinearLayout(ui);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         barTitle = text("", 14, R.color.text);
         barTitle.setSingleLine();
-        bar.addView(barTitle);
-        LinearLayout row = new LinearLayout(ui);
-        barPlay = chip(row, getString(R.string.pause), false, () -> audio("toggle"));
-        chip(row, ui.getString(R.string.skip_back), false, () -> audio("back"));
-        chip(row, ui.getString(R.string.skip_forward), false, () -> audio("forward"));
-        chip(row, ui.getString(R.string.next), false, () -> audio("next"));
-        chip(row, ui.getString(R.string.close), false, OfflineAudio::stop);
-        android.widget.HorizontalScrollView h = new android.widget.HorizontalScrollView(ui);
-        h.addView(row);
-        bar.addView(h);
+        barTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(barTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        icon(row, R.drawable.ic_skip_back, R.string.skip_back, () -> audio("back"));
+        barPlay = icon(row, R.drawable.ic_pause, R.string.pause, () -> audio("toggle"));
+        icon(row, R.drawable.ic_skip_forward, R.string.skip_forward, () -> audio("forward"));
+        icon(row, R.drawable.ic_next, R.string.next, () -> audio("next"));
+        icon(row, R.drawable.ic_close, R.string.close, OfflineAudio::stop);
+        bar.addView(row);
         page.addView(bar);
         setContentView(page);
     }
@@ -119,7 +120,8 @@ public class OfflineActivity extends Activity {
         bar.setVisibility(a == null ? View.GONE : View.VISIBLE);
         if (a == null) return;
         barTitle.setText(a.title());
-        barPlay.setText(ui.getString(a.playing() ? R.string.pause : R.string.play));
+        barPlay.setImageResource(a.playing() ? R.drawable.ic_pause : R.drawable.ic_play);
+        barPlay.setContentDescription(ui.getString(a.playing() ? R.string.pause : R.string.play));
     }
 
     private int dp(float v) {
@@ -132,6 +134,20 @@ public class OfflineActivity extends Activity {
         t.setTextSize(size);
         t.setTextColor(getColor(color));
         return t;
+    }
+
+    private ImageView icon(LinearLayout row, int picture, int words, Runnable does) {
+        ImageView v = new ImageView(ui);
+        v.setImageResource(picture);
+        v.setImageTintList(ColorStateList.valueOf(getColor(R.color.text)));
+        v.setScaleType(ImageView.ScaleType.CENTER);
+        v.setContentDescription(ui.getString(words));
+        android.util.TypedValue press = new android.util.TypedValue();
+        ui.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, press, true);
+        v.setBackgroundResource(press.resourceId);
+        v.setOnClickListener(x -> does.run());
+        row.addView(v, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        return v;
     }
 
     private TextView chip(LinearLayout row, String s, boolean main, Runnable does) {
