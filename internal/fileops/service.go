@@ -367,8 +367,16 @@ func (s *Service) Recover() {
 			continue
 		}
 		seen := map[string]bool{}
+		var rels []string
 		for _, o := range list {
-			if vol := top(r, o.from); !seen[vol] {
+			rels = append(rels, o.from)
+		}
+		part, err := s.purging(r.Name)
+		if err != nil {
+			slog.Error("fileops: looking for removals that were cut off", "err", err)
+		}
+		for _, rel := range append(rels, part...) {
+			if vol := top(r, rel); !seen[vol] {
 				seen[vol] = true
 				s.RecoverDrive(r, vol)
 			}
@@ -379,7 +387,7 @@ func (s *Service) Recover() {
 // RecoverDrive does it for one drive, such as one that is back.
 func (s *Service) RecoverDrive(root config.Root, vol string) {
 	defer s.lock(volumes.Ref{Root: root, Rel: vol})()
-	if err := s.recover(root, vol); err != nil {
+	if err := errors.Join(s.recover(root, vol), s.clearPurged(root, vol)); err != nil {
 		slog.Error("fileops: recovering a change that was cut off", "err", err)
 	}
 }

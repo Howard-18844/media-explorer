@@ -240,9 +240,9 @@ func (s *Service) purge(it Doomed) error {
 		if _, err := s.DB.Exec(`UPDATE trash SET purging=1 WHERE root=? AND rel=?`, root.Name, rel); err != nil {
 			return err
 		}
-		n := 0
+		var n removed
 		if err := s.remove(d, f, path.Base(rel), &n); err != nil {
-			if n == 0 {
+			if n.all == 0 {
 				if !was {
 					_, err2 := s.DB.Exec(`UPDATE trash SET purging=0 WHERE root=? AND rel=?`, root.Name, rel)
 					err = errors.Join(err, err2)
@@ -251,21 +251,77 @@ func (s *Service) purge(it Doomed) error {
 			}
 			slog.Error("fileops: removing for good was cut off", "err", err)
 			s.note(root.Name, rel, d)
-			return Refusal(fmt.Sprintf("Only part of it could be removed: %d of %d files are gone for good. The rest is still in Delete.", n, p.Files))
+			return Refusal(fmt.Sprintf("Only part of it could be removed: %d of %d files are gone for good. The rest is still in Delete.", n.files, p.Files))
 		}
 		if err := syncDir(d); err != nil {
 			return unanswered
 		}
 	}
+	if err := s.forgetNow(root.Name, rel); err != nil {
+		slog.Error("fileops: noting what was removed for good", "err", err)
+		return Refusal("It was removed for good, but the app could not note that. Its list is put right at the next start.")
+	}
+	return nil
+}
+
+func (s *Service) forgetNow(root, rel string) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := s.forget(tx, root.Name, rel); err != nil {
+	if err := s.forget(tx, root, rel); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// purging lists what was being removed for good on a root.
+func (s *Service) purging(root string) ([]string, error) {
+	rows, err := s.DB.Query(`SELECT rel FROM trash WHERE root=? AND purging=1`, root)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var rel string
+		if err := rows.Scan(&rel); err != nil {
+			return nil, err
+		}
+		out = append(out, rel)
+	}
+	return out, rows.Err()
+}
+
+// clearPurged forgets what is gone altogether but was not noted as that. Only
+// a marked Delete folder that opens can say so: a drive that is away can't.
+func (s *Service) clearPurged(root config.Root, vol string) error {
+	if !s.online(root, vol) {
+		return nil
+	}
+	list, err := s.purging(root.Name)
+	if err != nil {
+		return err
+	}
+	for _, rel := range list {
+		parent := parentOf(rel)
+		if top(root, rel) != vol || !volumes.InTrash(root, parent) {
+			continue
+		}
+		d, err := s.open(root, parent)
+		if err != nil {
+			continue
+		}
+		_, err = d.Lstat(path.Base(rel))
+		d.Close()
+		if errors.Is(err, fs.ErrNotExist) {
+			if err := s.forgetNow(root.Name, rel); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // note stores anew what is left of a folder that was removed in part, so it
@@ -282,9 +338,26 @@ func (s *Service) note(root, rel string, d *dir) {
 	}
 }
 
+// removed counts what went: files, and everything, folders too.
+type removed struct{ files, all int }
+
+// drop removes f. A drive may report an error after it did so all the same.
+func (n *removed) drop(d *dir, f *found) error {
+	err := d.Remove(f.name) // refuses a folder that is not empty
+	if err != nil {
+		if _, serr := d.Lstat(f.name); !errors.Is(serr, fs.ErrNotExist) {
+			return err
+		}
+	}
+	n.all++
+	if !plain(f.fi) {
+		n.files++
+	}
+	return err
+}
+
 // remove takes away f and what was counted in it, and nothing that came since.
-// n counts the files that went.
-func (s *Service) remove(d *dir, f *found, rel string, n *int) error {
+func (s *Service) remove(d *dir, f *found, rel string, n *removed) error {
 	if s.isStopping() {
 		return stopping
 	}
@@ -304,11 +377,7 @@ func (s *Service) remove(d *dir, f *found, rel string, n *int) error {
 		if now.Size() != f.fi.Size() || !now.ModTime().Equal(f.fi.ModTime()) {
 			return hasChanged
 		}
-		if err := d.Remove(f.name); err != nil {
-			return err
-		}
-		*n++
-		return nil
+		return n.drop(d, f)
 	}
 	in, err := enter(d.Root, f.name)
 	if err != nil {
@@ -329,5 +398,5 @@ func (s *Service) remove(d *dir, f *found, rel string, n *int) error {
 	if len(list) > 0 {
 		return hasChanged
 	}
-	return d.Remove(f.name) // refuses a folder that is not empty
+	return n.drop(d, f)
 }
