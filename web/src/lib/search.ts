@@ -203,7 +203,7 @@ export function applied(f: Filters): Applied[] {
   for (const n of f.tags) add('tag', n, n, dropTerm(f, 'tag', n))
   for (const n of f.notTags) add('tag', 'not ' + n, n, dropTerm(f, 'tag', n), true)
   for (const t of f.terms) add(section(t.kind), t.kind + ' ' + t.name, t.name, dropTerm(f, t.kind, t.name))
-  if (isSet(f.stars)) add('rating', 'stars', 'My stars: ' + rangeText(f.stars), { stars: ANY })
+  if (isSet(f.stars)) add('rating', 'stars', tx('My stars') + tx(': ') + rangeText(f.stars), { stars: ANY })
   if (isSet(f.rating)) add('rating', 'dlsite', 'DLsite: ' + rangeText(f.rating), { rating: ANY })
   for (const a of f.ages) add('age', a, a === 'unknown' ? tx('Age not known') : tx(AGES.find((x) => x.v === a)!.label), { ages: toggled(f.ages, a) })
   for (const l of f.langs) add('lang', l, langLabel(l), { langs: toggled(f.langs, l) })
@@ -214,9 +214,9 @@ export function applied(f: Filters): Applied[] {
   }
   for (const r of f.released) add('more', r, r, dropTerm(f, 'month', r))
   for (const k of f.kinds) add('kind', k, tx(KINDS.find((x) => x.v === k)?.label ?? k), { kinds: toggled(f.kinds, k) })
-  if (f.favorite) add('more', 'favorite', 'Favourites', { favorite: false })
-  if (f.subs) add('more', 'subs', 'Has subtitles', { subs: false })
-  if (f.here) add('more', 'here', 'This folder only', { here: false })
+  if (f.favorite) add('more', 'favorite', tx('Favourites'), { favorite: false })
+  if (f.subs) add('more', 'subs', tx('Has subtitles'), { subs: false })
+  if (f.here) add('more', 'here', tx('This folder only'), { here: false })
   return out
 }
 export type Section = 'tag' | 'actor' | 'maker' | 'rating' | 'age' | 'lang' | 'progress' | 'length' | 'kind' | 'more' | 'saved'

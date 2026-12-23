@@ -24,6 +24,7 @@ const CODE_ATTRS = new Set(['style:transform', 'transform', 'class', 'style', 'd
 const CODE_CALLS = new Set(['Set', 'querySelector', 'querySelectorAll', 'closest', 'matches', 'matchMedia', 'addEventListener', 'removeEventListener', 'getItem', 'setItem', 'removeItem',
   'getAttribute', 'setAttribute', 'removeAttribute', 'createElement', 'createElementNS', 'getContext', 'startsWith', 'endsWith', 'includes', 'indexOf', 'split', 'localeCompare', 'join',
   'add', 'remove', 'contains', 'has', 'get', 'set', 'delete', 'append', 'RegExp', 'postMessage', 'getElementById', 'DOMException', 'skipText', 'log', 'warn', 'debug', 'call', 'setProperty', 'toggle', 'dispatchEvent'])
+const GLOBAL_CALLS = new Set(['Set', 'matchMedia', 'RegExp', 'DOMException', 'skipText', 'addEventListener', 'removeEventListener'])
 const WRAPPERS = new Set(['t', 'tx', 'say', 'msg'])
 
 const bare = (s) => (s.match(/[A-Za-z][A-Za-z0-9_-]*/g) ?? []).every((w) => ALLOWED.has(w))
@@ -86,7 +87,7 @@ export function scanSource(source, file) {
           return
         }
         walk(n.callee, chain, shown)
-        walk(n.arguments, chain, CODE_CALLS.has(name) ? null : false)
+        walk(n.arguments, chain, CODE_CALLS.has(name) && (n.callee.type === 'MemberExpression' || GLOBAL_CALLS.has(name)) ? null : false)
         return
       }
       case 'BinaryExpression':

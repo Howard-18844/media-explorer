@@ -133,7 +133,7 @@
         {#if canHover}
         <div class="group">
           <h4>{tx('Hover previews')}</h4>
-          {@render toggle('s-sound', settings.hoverSound, 'Sound', 'Play a preview with sound when the pointer rests on a video or song.', (v) => onChange({ hoverSound: v }))}
+          {@render toggle('s-sound', settings.hoverSound, tx('Sound'), tx('Play a preview with sound when the pointer rests on a video or song.'), (v) => onChange({ hoverSound: v }))}
           <div class="item">
             <label class="txt" for="s-delay"><span class="name">{tx('Wait before playing')}</span><span class="hint">{tx('How long the pointer rests first.')}</span></label>
             <div class="ctl">
@@ -152,11 +152,11 @@
         {/if}
         <div class="group">
           <h4>{tx('Privacy and lists')}</h4>
-          {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
-          {#if canHover}{@render toggle('s-click', clicks.single, 'Open with one click', 'A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.', (v) => clicks.set(v))}{/if}
-          {@render toggle('s-sfw', sfw.on, 'SFW mode', 'Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.', (v) => sfw.set(v))}
-          {@render toggle('s-cards', !cards.compact, 'Full work cards', 'Circle, voices and tags under each work in the grid. Off: only the title.', (v) => cards.setCompact(!v))}
-          {@render toggle('s-off', hideOffline, 'Hide offline items', 'Leave out what is on drives that are not plugged in.', onHideOffline)}
+          {@render toggle('s-priv', player.privacy, tx('Blur covers'), tx('Also hides what plays from the notification.'), (v) => player.setPrivacy(v))}
+          {#if canHover}{@render toggle('s-click', clicks.single, tx('Open with one click'), tx('A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.'), (v) => clicks.set(v))}{/if}
+          {@render toggle('s-sfw', sfw.on, tx('SFW mode'), tx('Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.'), (v) => sfw.set(v))}
+          {@render toggle('s-cards', !cards.compact, tx('Full work cards'), tx('Circle, voices and tags under each work in the grid. Off: only the title.'), (v) => cards.setCompact(!v))}
+          {@render toggle('s-off', hideOffline, tx('Hide offline items'), tx('Leave out what is on drives that are not plugged in.'), onHideOffline)}
           <BlockedList />
         </div>
         {#if files.allowed}
@@ -174,7 +174,7 @@
 
       {:else if current.v === 'phone'}
         <div class="group">
-          {@render toggle('s-mx', player.useMx, 'Open videos in MX Player Pro', player.canMx ? 'Starts where you stopped, and your place comes back here when you leave it.' : 'MX Player Pro is not installed on this phone.', (v) => player.setUseMx(v), !player.canMx)}
+          {@render toggle('s-mx', player.useMx, tx('Open videos in MX Player Pro'), player.canMx ? tx('Starts where you stopped, and your place comes back here when you leave it.') : tx('MX Player Pro is not installed on this phone.'), (v) => player.setUseMx(v), !player.canMx)}
           <div class="item">
             <div class="txt"><span class="name">{tx('Server')}</span><span class="hint">{location.host}</span></div>
             <button class="btn" onclick={() => { dlg.close(); native?.changeServer() }}>{tx('Change address')}</button>
