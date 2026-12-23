@@ -10,7 +10,13 @@ export type HomeFilter = { default: string[]; rows: Record<string, string[]> }
 export type Period = 'day' | 'week' | 'month' | 'year'
 export type Place = { pos: number; code: string; title: string; circle?: string; owned: boolean; entry?: Entry }
 
+export type Answer = { q: string; a: string; tags?: string[] }
+export type Question = { q: 'length' | 'voice' | 'tags' | 'familiar' | 'mood'; choices: string[] }
+export type Picked = { entry: Entry; why: Why }
+
 export const homeApi = {
+  pick: (answers: Answer[]) => call<{ question?: Question; picks?: Picked[] }>('POST', '/api/pick', { answers }),
+  verdict: (path: string, good: boolean, answers: Answer[]) => call<void>('POST', '/api/pick/feedback', { path, good, answers }),
   trending: (period: Period) => call<{ works: Place[] }>('GET', '/api/trending?period=' + period),
   rows: () => call<{ rows: HomeRow[] }>('GET', '/api/home'),
   filter: () => call<HomeFilter>('GET', '/api/home/filter'),

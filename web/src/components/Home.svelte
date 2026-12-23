@@ -6,6 +6,8 @@
   import { onMount } from 'svelte'
   import { api, type ContinueItem, type Entry, type Library } from '../lib/api'
   import HomeRows from './HomeRows.svelte'
+  import PickSheet from './PickSheet.svelte'
+  import { ASK } from '../lib/nav'
   import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
   import { fraction } from '../lib/progress'
   import { player } from '../lib/player.svelte'
@@ -16,10 +18,13 @@
   import { keptLists } from '../lib/kept'
   import { splitCode } from '../lib/code'
 
-  let { libs, onOpen, onWork, onGo, onOffline }: {
+  let { libs, asking = false, onAsked, onOpen, onWork, onPlay, onGo, onOffline }: {
     libs: Library[]
     onOpen: (c: ContinueItem) => void
     onWork: (e: Entry) => void
+    onPlay: (e: Entry) => void
+    asking?: boolean // "What should I play?" is open
+    onAsked: () => void
     onGo: (loc: string) => void
     onOffline: (location: string) => void
   } = $props()
@@ -49,6 +54,7 @@
 
 <div class="home" data-scroll>
   <div class="top">
+    <button class="btn" onclick={() => onGo(ASK)}>What should I play?</button>
     <button class="btn" onclick={() => (choosing = true)}>Folders</button>
   </div>
   {#if items === null}
@@ -114,6 +120,7 @@
     </section>
   {/if}
 
+  {#if asking}<PickSheet onOpen={onWork} {onPlay} onClose={onAsked} />{/if}
   <HomeRows {libs} bind:choosing onOpen={onWork} {onGo} />
 
   {#if libs.length}

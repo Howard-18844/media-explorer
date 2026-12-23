@@ -11,6 +11,7 @@
   import ListTabs from './ListTabs.svelte'
   import DrivesPage from './DrivesPage.svelte'
   import TrendingPage from './TrendingPage.svelte'
+  import { nameOf } from '../lib/sfw.svelte'
   import ListPage from './ListPage.svelte'
   import PlaylistDialog from './PlaylistDialog.svelte'
   import Home from './Home.svelte'
@@ -329,6 +330,19 @@
     const where = parentOf(e.path) ?? ''
     const title = searching ? 'Search results' : isLibrary(current) ? libName : isFavorites(current) ? 'Favourites' : folderName(where)
     player.play(queue, i, { folder: searching || isLibrary(current) || isFavorites(current) ? '' : where, title })
+  }
+  // closeAsk: the dialog is a place of its own, so the phone's Back button closes it too.
+  function closeAsk() {
+    if (current !== ASK) return // already left, for a work
+    if (nav.canBack) history.back()
+    else void go(HOME, null, true)
+  }
+  // playWork: open a work and start it where it was left.
+  async function playWork(e: Entry) {
+    if (e.kind !== 'dir') return void player.play([e], 0, { folder: parentOf(e.path) ?? '', title: nameOf(e) })
+    if (!(await go(itemLoc(e.path)))) return
+    const t = folderData?.entry.path === e.path ? playable(tracksOf(folderData))[0] : undefined
+    if (t) playFolder(t)
   }
   // openWork: a work offered on another's page; one that is a single file is pointed out in its folder.
   function openWork(e: Entry) {
@@ -1084,8 +1098,8 @@
               onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} onMark={mark} toggles={[watchedToggle]} />
           </div>
         </div>
-      {:else if isHome(current)}
-        {#key blockedTags.changed}<Home {libs} onOpen={openContinue} onWork={openWork} onGo={go} onOffline={offlineToast} />{/key}
+      {:else if isHome(current) || current === ASK}
+        {#key blockedTags.changed}<Home {libs} asking={current === ASK} onAsked={closeAsk} onPlay={playWork} onOpen={openContinue} onWork={openWork} onGo={go} onOffline={offlineToast} />{/key}
       {:else if current === TRENDING}
         <TrendingPage onOpen={openWork} />
       {:else if current === DRIVES}
