@@ -1,6 +1,7 @@
 <script lang="ts">
   import { dirOf, filesApi, nameOf, type Recent } from '../lib/files'
   import { files } from '../lib/files.svelte'
+  import { shown } from '../lib/shown'
   import Icon, { type IconName } from './Icon.svelte'
 
   let list = $state.raw<Recent[] | null>(null)
@@ -12,8 +13,8 @@
   const ICONS: Record<Recent['kind'], IconName> = { rename: 'edit', move: 'up', delete: 'trash', restore: 'undo' }
   const AT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const more = (c: Recent) => (c.count > 1 ? ` and ${c.count - 1} more` : '')
-  const title = (c: Recent) => ({ rename: 'Renamed', move: 'Moved', delete: 'Deleted', restore: 'Put back' })[c.kind] + ` “${nameOf(c.from)}”` + more(c)
-  const detail = (c: Recent) => (c.kind === 'rename' ? `Now “${nameOf(c.to)}”` : c.kind === 'delete' ? `From ${dirOf(c.from)}` : `To ${dirOf(c.to)}`)
+  const title = (c: Recent) => ({ rename: 'Renamed', move: 'Moved', delete: 'Deleted', restore: 'Put back' })[c.kind] + ` “${shown(c.from, nameOf(c.from), c.to)}”` + more(c)
+  const detail = (c: Recent) => (c.kind === 'rename' ? `Now “${shown(c.to, nameOf(c.to), c.from)}”` : c.kind === 'delete' ? `From ${shown(c.from, dirOf(c.from), c.to)}` : `To ${shown(c.to, dirOf(c.to), c.from)}`)
 </script>
 
 <header>
@@ -29,7 +30,7 @@
       {#each list as c (c.batch)}
         <li>
           <span class="ic"><Icon name={ICONS[c.kind]} size={16} /></span>
-          <span class="w"><span class="t" title={c.from}>{title(c)}</span><small title={c.to}>{detail(c)} · {AT.format(c.at)}</small></span>
+          <span class="w"><span class="t" title={shown(c.from, c.from, c.to)}>{title(c)}</span><small title={shown(c.to, c.to, c.from)}>{detail(c)} · {AT.format(c.at)}</small></span>
           <button class="btn" disabled={files.busy} aria-label="Undo: {title(c)}" onclick={() => files.undo(c.batch)}>Undo</button>
         </li>
       {/each}

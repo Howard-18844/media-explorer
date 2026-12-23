@@ -3,6 +3,7 @@
 import { ApiError, type Entry } from './api'
 import type { MenuItem } from '../components/ContextMenu.svelte'
 import { failures, filesApi, nameOf, tasks, told, type Change, type ChangeResult, type Doing } from './files'
+  import { sfw } from './sfw.svelte'
 
 export type Ask = { what: 'rename' | 'names' | 'up' | 'delete'; entries: Entry[] }
 export type Page = 'deleted' | 'dupes' | 'changes'
@@ -43,9 +44,10 @@ class Files {
       this.changed(r.done, true)
       const n = r.done.length
       const first = r.done[0]
-      const name = first ? nameOf((kind === 'rename' ? first.to : first.from) || first.to || '') : ''
+      // SFW mode: the old place was in a list, so it is known whether its name may be said.
+      const name = first && !sfw.hides(first.from || first.to) ? nameOf((kind === 'rename' ? first.to : first.from) || first.to || '') : ''
       const text = !n ? 'Nothing was changed' : kind === 'undo' ? 'Undone' : told(kind, n, name)
-      if (n || r.failed.length || !r.ask?.length) this.say(text, [failures(r.failed), r.note ?? ''].filter(Boolean).join(' '), n && kind !== 'undo' ? r.batch : undefined)
+      if (n || r.failed.length || !r.ask?.length) this.say(text, [failures(r.failed.map((f) => (sfw.hides(f.path) ? { ...f, name: '' } : f))), r.note ?? ''].filter(Boolean).join(' '), n && kind !== 'undo' ? r.batch : undefined)
       return r
     } catch (e) {
       this.last = undone

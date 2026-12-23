@@ -3,6 +3,7 @@
   import type { Entry } from '../lib/api'
   import { filesApi, nameOf, type UpPlan } from '../lib/files'
   import { files } from '../lib/files.svelte'
+  import { shown } from '../lib/shown'
   import Sheet from './Sheet.svelte'
 
   // Moving up one level means one of two things for a folder. Both are shown with what they would do.
@@ -25,12 +26,12 @@
     } catch (e) { error = (e as Error).message }
   })
   const plan = $derived(contents ? inside : self)
-  const numbered = $derived((plan ?? []).flatMap((p) => (p.error ? [] : contents ? (p.renamed ?? []).map((r) => [nameOf(r.path), r.name]) : p.newName ? [[p.name, p.newName]] : [])))
+  const numbered = $derived((plan ?? []).flatMap((p) => (p.error ? [] : contents ? (p.renamed ?? []).map((r) => [shown(r.path), shown(r.path, r.name)]) : p.newName ? [[shown(p.path, p.name), shown(p.path, p.newName)]] : [])))
   const refused = $derived((plan ?? []).filter((p) => p.error))
   const count = $derived((inside ?? []).reduce((s, p) => s + (p.error ? 0 : p.count), 0))
   const target = (l: UpPlan[] | null) => {
     const to = [...new Set((l ?? []).filter((p) => !p.error).map((p) => p.to))]
-    return to.length === 1 ? `“${nameOf(to[0])}”` : `${to.length} folders`
+    return to.length === 1 ? `“${shown(to[0])}”` : `${to.length} folders`
   }
   function go() {
     const p = paths, c = contents
@@ -46,7 +47,7 @@
   </label>
 {/snippet}
 
-<Sheet title="Move up one level" hint={one ? entries[0].name : `${entries.length.toLocaleString()} items`} {onClose}>
+<Sheet title="Move up one level" hint={one ? shown(entries[0].path, entries[0].name) : `${entries.length.toLocaleString()} items`} {onClose}>
   {#if error}<p class="bad" role="alert">{error}</p>
   {:else if folders}
     <div class="choices" role="radiogroup" aria-label="What to move">
@@ -59,10 +60,10 @@
   {#if numbered.length}
     <div class="note">
       <p>{numbered.length === 1 ? 'One name is' : `${numbered.length} names are`} taken there. Nothing is replaced:</p>
-      <ul>{#each numbered.slice(0, 4) as [a, b] (a)}<li>{a} <span>→</span> <b>{b}</b></li>{/each}</ul>
+      <ul>{#each numbered.slice(0, 4) as [a, b], i (i)}<li>{a} <span>→</span> <b>{b}</b></li>{/each}</ul>
     </div>
   {/if}
-  {#if refused.length && can(plan)}<p class="note">{refused.length === 1 ? `“${refused[0].name}” stays: ${refused[0].error}` : `${refused.length} stay where they are. ${refused[0].error}`}</p>{/if}
+  {#if refused.length && can(plan)}<p class="note">{refused.length === 1 ? `“${shown(refused[0].path, refused[0].name)}” stays: ${refused[0].error}` : `${refused.length} stay where they are. ${refused[0].error}`}</p>{/if}
   {#snippet footer(close)}
     <button class="btn" onclick={close}>Cancel</button>
     <button class="btn primary" data-first disabled={!can(plan)} onclick={go}>Move up</button>

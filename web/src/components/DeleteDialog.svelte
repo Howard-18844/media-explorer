@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Entry } from '../lib/api'
   import { files } from '../lib/files.svelte'
+  import { nameOf, tipOf } from '../lib/sfw.svelte'
   import { humanSize } from './Details.svelte'
   import RowThumb from './RowThumb.svelte'
   import Sheet from './Sheet.svelte'
@@ -15,7 +16,7 @@
   hint="They go to the Delete folder of their own drive. You can put them back until you empty it.">
   <ul>
     {#each entries.slice(0, SHOWN) as e (e.path)}
-      <li><RowThumb entry={e} /><span class="w"><span class="t" title={e.name}>{e.label ?? e.name}</span><small>{about(e)}</small></span></li>
+      <li><RowThumb entry={e} /><span class="w"><span class="t" title={tipOf(e)}>{nameOf(e)}</span><small>{about(e)}</small></span></li>
     {/each}
   </ul>
   {#if entries.length > SHOWN}<p>and {(entries.length - SHOWN).toLocaleString()} more</p>{/if}

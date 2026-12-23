@@ -115,7 +115,7 @@ export type Doing = keyof typeof TOLD
 
 // told: what happened, in one line.
 export function told(kind: Doing, n: number, name: string): string {
-  const what = n === 1 ? `“${name}”` : `${n} items`
+  const what = n !== 1 ? `${n} items` : name ? `“${name}”` : '1 item' // no name: it is not to be said
   return kind === 'delete' ? `${what} moved to Delete` : `${TOLD[kind]} ${what}`
 }
 
@@ -123,7 +123,7 @@ export function told(kind: Doing, n: number, name: string): string {
 export function failures(failed: Failure[]): string {
   if (!failed.length) return ''
   if (failed.length === 1) return (failed[0].name ? `“${failed[0].name}”: ` : '') + failed[0].error
-  const same = failed.every((f) => f.error === failed[0].error)
+  const same = !failed[0].name || failed.every((f) => f.error === failed[0].error)
   return `${failed.length} were left as they are. ${same ? failed[0].error : `“${failed[0].name}”: ${failed[0].error}`}`
 }
 

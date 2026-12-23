@@ -1,7 +1,8 @@
 <script lang="ts">
   import { ApiError } from '../lib/api'
-  import { filesApi, nameOf, type Deleted, type Purging } from '../lib/files'
+  import { filesApi, type Deleted, type Purging } from '../lib/files'
   import { files, LOST } from '../lib/files.svelte'
+  import { shown } from '../lib/shown'
   import { humanSize } from './Details.svelte'
   import Icon from './Icon.svelte'
   import KindIcon from './KindIcon.svelte'
@@ -49,7 +50,7 @@
     try {
       const l = (await filesApi.purgePlan(doomed)).items
       const ok = l.filter((p) => !p.error), bad = l.filter((p) => p.error)
-      left = bad.length ? `${bad.length === 1 ? `“${nameOf(bad[0].path)}” stays` : `${bad.length} stay`}: ${bad[0].error}` : ''
+      left = bad.length ? `${bad.length === 1 ? `“${title(bad[0].path)}” stays` : `${bad.length} stay`}: ${bad[0].error}` : ''
       if (ok.length) asked = ok
       else files.say('Nothing can be removed', bad[0]?.error ?? '')
     } catch (e) { files.say('Nothing was removed', (e as Error).message) }
@@ -73,8 +74,14 @@
     picked = new Set()
     void load()
   }
+  // Where it was says what it is, too.
+  const was = (d: Deleted) => (d.from === undefined ? undefined : `${d.from}/${d.name}`)
+  const title = (path: string, words?: string) => {
+    const d = items?.find((x) => x.path === path)
+    return shown(path, words, d && was(d))
+  }
   const about = (d: Deleted) => [
-    d.partial ? 'Partly removed. What is left can only be removed too' : d.from !== undefined ? `From ${d.from}` : 'Not put there by this app, so it is left alone', d.at ? DAY.format(d.at) : '', d.dir && d.id ? `${d.files} ${d.files === 1 ? 'file' : 'files'}` : '',
+    d.partial ? 'Partly removed. What is left can only be removed too' : d.from !== undefined ? `From ${title(d.path, d.from)}` : 'Not put there by this app, so it is left alone', d.at ? DAY.format(d.at) : '', d.dir && d.id ? `${d.files} ${d.files === 1 ? 'file' : 'files'}` : '',
     d.offline ? `${d.drive} is not connected` : '',
   ].filter(Boolean).join(' · ')
 </script>
@@ -94,7 +101,7 @@
           <label>
             <input class="tick" type="checkbox" checked={picked.has(d.path)} disabled={d.offline || !d.id} onchange={() => toggle(d.path)} />
             <span class="ic"><KindIcon kind={d.kind} size={18} /></span>
-            <span class="w"><span class="t" title={d.name}>{d.name}</span><small title={d.path}>{about(d)}</small></span>
+            <span class="w"><span class="t" title={title(d.path, d.name)}>{title(d.path, d.name)}</span><small title={title(d.path, d.path)}>{about(d)}</small></span>
             <span class="s">{d.size || d.id ? humanSize(d.size) : ''}</span>
           </label>
         </li>
@@ -105,7 +112,7 @@
 {#if items?.length}
   <footer class:ask={asked}>
     {#if asked}
-      <p role="alert"><b>Remove {asked.length === 1 ? `“${nameOf(asked[0].path)}”` : `${asked.length.toLocaleString()} items`} for good?</b> {askFiles.toLocaleString()} {askFiles === 1 ? 'file' : 'files'}, {humanSize(askBytes)}. This can't be undone.{#if left} {left}{/if}</p>
+      <p role="alert"><b>Remove {asked.length === 1 ? `“${title(asked[0].path)}”` : `${asked.length.toLocaleString()} items`} for good?</b> {askFiles.toLocaleString()} {askFiles === 1 ? 'file' : 'files'}, {humanSize(askBytes)}. This can't be undone.{#if left} {left}{/if}</p>
       <button class="btn" onclick={() => (asked = null)} disabled={going}>Keep them</button>
       <button class="btn danger" onclick={purge} disabled={going || files.busy}>{going ? 'Removing…' : 'Remove for good'}</button>
     {:else}

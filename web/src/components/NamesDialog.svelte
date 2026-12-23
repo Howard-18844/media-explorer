@@ -3,6 +3,7 @@
   import type { Entry } from '../lib/api'
   import { filesApi, type NamePreview } from '../lib/files'
   import { files } from '../lib/files.svelte'
+  import { shown } from '../lib/shown'
   import Icon from './Icon.svelte'
   import Sheet from './Sheet.svelte'
 
@@ -87,10 +88,10 @@
         {@const ok = fit(p)}
         <li class:off={!ok || left.has(p.path)}>
           <label>
-            <input class="tick" type="checkbox" checked={ok && !left.has(p.path)} disabled={!ok} onchange={() => toggle(p.path)} aria-label="Rename {p.name}" />
+            <input class="tick" type="checkbox" checked={ok && !left.has(p.path)} disabled={!ok} onchange={() => toggle(p.path)} aria-label="Rename {shown(p.path, p.name)}" />
             <span class="w">
-              <span class="new" title={p.newName}>{p.newName || p.name}</span>
-              {#if ok}<span class="was" title={p.name}>{p.name}</span>{/if}
+              <span class="new" title={shown(p.path, p.newName ?? p.name)}>{shown(p.path, p.newName || p.name)}</span>
+              {#if ok}<span class="was" title={shown(p.path, p.name)}>{shown(p.path, p.name)}</span>{/if}
               {#if p.error}<span class="why bad">{p.error}</span>
               {:else if same(p)}<span class="why">Named so already</span>
               {:else if p.missing?.length}<span class="why warn">No {p.missing.map((m) => WORDS[m] ?? m).join(', no ')} known</span>{/if}
@@ -100,7 +101,7 @@
         </li>
       {/each}
     {:else if !error}
-      {#each entries.slice(0, 6) as e (e.path)}<li class="off"><label><input class="tick" type="checkbox" disabled aria-hidden="true" /><span class="w"><span class="new">{e.name}</span><span class="was">&nbsp;</span></span></label></li>{/each}
+      {#each entries.slice(0, 6) as e (e.path)}<li class="off"><label><input class="tick" type="checkbox" disabled aria-hidden="true" /><span class="w"><span class="new">{shown(e.path, e.name)}</span><span class="was">&nbsp;</span></span></label></li>{/each}
     {/if}
   </ul>
   {#snippet footer(close)}

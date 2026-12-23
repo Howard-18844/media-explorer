@@ -3,6 +3,7 @@
   import { canChoose, chosenSize, pick, type Keep } from '../lib/dupes'
   import { dirOf, filesApi, onDrive, nameOf, type DupeGroup, type DupeStatus, type Smaller } from '../lib/files'
   import { files } from '../lib/files.svelte'
+  import { shown } from '../lib/shown'
   import { tr } from '../lib/translate.svelte'
   import { humanSize } from './Details.svelte'
   import Icon from './Icon.svelte'
@@ -109,19 +110,21 @@
     void files.run('delete', () => filesApi.dupesDelete(l.map((a) => a.path), true, l))
   }
   const holds = (n: number, b: number) => `${n.toLocaleString()} ${n === 1 ? 'track or video' : 'tracks and videos'} · ${humanSize(b)}`
-  const headOf = (g: DupeGroup) => (works ? tr(g.title || g.key) : nameOf(g.copies[0].path))
+  // SFW mode: one adult copy says what all of them are.
+  const of = (g: DupeGroup, words: string) => shown(g.copies[0].path, words, ...g.copies.slice(1).map((c) => c.path))
+  const headOf = (g: DupeGroup) => of(g, works ? tr(g.title || g.key) : nameOf(g.copies[0].path))
   const sizeOf = (g: DupeGroup) =>
-    works ? `${g.key} · ${g.copies.length} places` : `${g.copies.length} copies · ${humanSize(g.copies[0].total)} each`
+    works ? `${of(g, g.key)} · ${g.copies.length} places` : `${g.copies.length} copies · ${humanSize(g.copies[0].total)} each`
 </script>
 
 {#if ask.length}
   <Sheet title={ask.length === 1 ? 'The other copy holds less' : 'The other copies hold less'} hint="They may be different editions, or one may not be complete." onClose={() => (ask = [])}>
     <ul class="ask">
       {#each ask as a (a.path)}
-        <li><b title={a.path}>{a.name}</b>
+        <li><b title={shown(a.path, a.path, a.keep)}>{shown(a.path, a.name, a.keep)}</b>
           <span><i>Goes to Delete</i><span>{holds(a.files, a.bytes)}</span></span>
           <span><i>Stays</i><span>{holds(a.keepFiles, a.keepBytes)}</span></span>
-          <small title={a.keep}>{a.keep}</small></li>
+          <small title={shown(a.keep, a.keep, a.path)}>{shown(a.keep, a.keep, a.path)}</small></li>
       {/each}
     </ul>
     {#snippet footer(close)}
@@ -181,10 +184,10 @@
             {@const on = chosen.has(c.path)}
             {@const can = on || canChoose(g, chosen, c.path)}
             <li class:on class:off={c.offline}>
-              <label title={c.offline ? 'Its drive is not connected' : can ? c.path : 'One copy always stays'}>
-                <input class="tick" type="checkbox" checked={on} disabled={!can} onchange={() => toggle(c.path)} aria-label="Delete {c.path}" />
+              <label title={c.offline ? 'Its drive is not connected' : can ? of(g, c.path) : 'One copy always stays'}>
+                <input class="tick" type="checkbox" checked={on} disabled={!can} onchange={() => toggle(c.path)} aria-label="Delete {of(g, c.path)}, on {c.drive}" />
                 <span class="d"><Icon name="drive" size={14} />{c.drive}</span>
-                <span class="p"><bdi>{works ? onDrive(c) : dirOf(onDrive(c)) ? dirOf(onDrive(c)) + '/' : 'Top of the drive'}</bdi>{#if !works && nameOf(c.path) !== headOf(g)}<b>{nameOf(c.path)}</b>{/if}</span>
+                <span class="p"><bdi>{of(g, works ? onDrive(c) : dirOf(onDrive(c)) ? dirOf(onDrive(c)) + '/' : 'Top of the drive')}</bdi>{#if !works && of(g, nameOf(c.path)) !== headOf(g)}<b>{of(g, nameOf(c.path))}</b>{/if}</span>
                 <span class="x">{c.offline ? 'Offline' : on ? 'To Delete' : works ? `${c.files} ${c.files === 1 ? 'file' : 'files'} · ${humanSize(c.total)}` : DAY.format(c.mtime)}</span>
               </label>
             </li>
