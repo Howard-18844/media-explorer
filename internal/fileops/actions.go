@@ -263,8 +263,9 @@ func marked(d *dir, name string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
-// mark makes an empty folder the app's Delete folder.
-func mark(d *dir, name string) error {
+// mark makes an empty folder the app's Delete folder. yours: the user had made
+// it, which is noted in the mark; such a folder is never removed.
+func mark(d *dir, name string, yours bool) error {
 	in, err := enter(d.Root, name)
 	if err != nil {
 		return err
@@ -274,8 +275,15 @@ func mark(d *dir, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString("Media Explorer keeps deleted files in this folder until they are removed for good.\nWithout this file the folder is treated like any other.\n")
-	return errors.Join(err, f.Close())
+	text := "Media Explorer keeps deleted files in this folder until they are removed for good.\nWithout this file the folder is treated like any other.\n"
+	if yours {
+		text += "This folder was yours, and empty, before the app began to use it.\n"
+	}
+	_, err = f.WriteString(text)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = in.Remove(volumes.TrashMark) // half a mark says nothing
+	}
+	return err
 }
 
 // trashDir opens the app's Delete folder of the drive that holds rel. With
@@ -315,8 +323,8 @@ func (s *Service) trashDir(root config.Root, rel string, create bool) (dirRel st
 			if err := t.Mkdir(name, 0o777); err != nil {
 				return "", nil, err
 			}
-			if err := mark(t, name); err != nil {
-				_ = t.Remove(name)
+			if err := mark(t, name, false); err != nil {
+				_ = t.Remove(name) // made just now
 				return "", nil, err
 			}
 		case 1:
@@ -325,7 +333,7 @@ func (s *Service) trashDir(root config.Root, rel string, create bool) (dirRel st
 			if rel == at || below(rel, at) || !empty(t, name) {
 				continue
 			}
-			if err := mark(t, name); err != nil {
+			if err := mark(t, name, true); err != nil {
 				return "", nil, err
 			}
 		default:

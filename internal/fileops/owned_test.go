@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -97,4 +98,23 @@ func TestOwned_AfterRecover(t *testing.T) {
 	if d := e.listedAt("M/Delete/作品"); d.ID == 0 {
 		t.Fatalf("%+v", d)
 	}
+}
+
+// An empty Delete folder of the user's own is used, noted as theirs, and stays.
+func TestOwned_UsersEmptyFolder(t *testing.T) {
+	e := library(t)
+	if err := os.Mkdir(e.abs("M/Delete"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(e.s.Delete(ctx, []string{"M/Film.mkv"}))
+	e.ok(e.s.Delete(ctx, []string{"R/D1/a"}))
+	e.ok(e.purge("M/Delete/Film.mkv", "R/D1/Delete/a"))
+	mine, _ := os.ReadFile(e.abs("M/Delete/.media-explorer-delete"))
+	made, _ := os.ReadFile(e.abs("R/D1/Delete/.media-explorer-delete"))
+	if !strings.Contains(string(mine), "was yours") || strings.Contains(string(made), "was yours") {
+		t.Fatalf("%q %q", mine, made)
+	}
+	e.exists("M/Delete", true)
+	e.refused(e.s.Delete(ctx, []string{"M/Delete"}), "")
+	e.exists("M/Delete", true)
 }
