@@ -122,6 +122,7 @@ export type PlayInfo = {
   durationMs: number
   reason?: string
   video?: string // the picture's codec, when the file is known to have one
+  pieces?: string // where the same stream comes in short pieces (see pieces.ts)
   videoCopy?: boolean // transcode: true when only the audio is converted
   qualities?: string[] // videos: 'original' plus lower heights the server can convert to
 }
@@ -141,6 +142,7 @@ export class ApiError extends Error {
 }
 
 let csrf = ''
+export const csrfToken = () => csrf // for a request that has to outlive the page
 const unauthorizedSubs = new Set<() => void>()
 export function onUnauthorized(fn: () => void): () => void {
   unauthorizedSubs.add(fn)
