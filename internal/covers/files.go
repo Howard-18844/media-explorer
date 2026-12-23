@@ -195,3 +195,6 @@ func plainError(err error) error {
 	}
 	return err
 }
+
+// DriveError sorts what a drive answers for others who write files (ErrReadOnly, ErrFull).
+func DriveError(err error) error { return plainError(err) }
