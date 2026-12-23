@@ -33,6 +33,9 @@ type Service struct {
 	// ASMRNames and JAVNames are lower-case words; a folder whose name
 	// contains one says what is below it.
 	ASMRNames, JAVNames []string
+	// Resting reports a folder on a resting drive, whose picture is not read
+	// now; nil: none does.
+	Resting             func(root, rel string) bool
 	Idle                *idle.Gate // lookups wait until nobody uses the app; nil: they never wait
 	// Readers read what a folder's picture says, in turn; Pages finds pages
 	// showing it (nil: none). Both are asked only when the name found nothing.

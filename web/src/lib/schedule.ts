@@ -2,7 +2,7 @@ import { call } from './api'
 
 // When background work runs (internal/idle, internal/api/schedule.go).
 
-export type Schedule = { chosen: boolean; days: boolean[]; from: number; to: number }
+export type Schedule = { chosen: boolean; days: boolean[]; from: number; to: number; letSleep: boolean }
 export type ScheduleState = Schedule & { zone: string; now: 'closed' | 'busy' | 'working' | 'done'; until?: string; left: number }
 
 export const scheduleApi = {

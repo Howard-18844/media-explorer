@@ -14,6 +14,7 @@ import (
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/idle"
+	"github.com/davidho/media-explorer/internal/power"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -33,6 +34,7 @@ type Watcher struct {
 	RescanInterval time.Duration // interval of the full rescan
 	Warn           func(string)  // called once when watching becomes limited
 	Idle           *idle.Gate    // full scans wait until nobody uses the app; nil: they never wait
+	Power          *power.Monitor // full scans leave resting drives alone; nil: none rests
 
 	// Test hooks; nil means the default.
 	add     func(path string) error
@@ -252,7 +254,18 @@ func (w *Watcher) ScanAll(ctx context.Context) error {
 		defer w.scanMu.Lock()
 		return w.Idle.Wait(ctx)
 	}
-	return w.fullScan(ctx, &s)
+	// A drive not scanned for a week of rest is woken for it once.
+	due := w.Power.Due()
+	s.resting = func(root config.Root, rel string) bool {
+		disk := w.Power.DiskOf(root, rel)
+		return !due[disk] && w.Power.Asleep(disk)
+	}
+	s.reading = func(root config.Root, rel string) func() { return w.Power.Own(w.Power.DiskOf(root, rel)) }
+	if err := w.fullScan(ctx, &s); err != nil {
+		return err
+	}
+	w.Power.Scanned(due)
+	return nil
 }
 
 func (w *Watcher) fullScan(ctx context.Context, s *Scanner) error {

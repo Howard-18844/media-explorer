@@ -40,9 +40,14 @@ func untilText(now, next time.Time) string {
 
 // waiting is how much background work there is.
 func (s *server) waiting() (int, error) {
+	q, args := `SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND priority<=?`, []any{jobs.PrioBackground}
+	// What waits for its drive to wake is not being worked on.
+	if cond, a := s.Power.Filter(s.Roots.List()); cond != "" {
+		q += " AND (state='running' OR target_id NOT IN (SELECT id FROM files WHERE " + cond + "))"
+		args = append(args, a...)
+	}
 	var n int
-	if err := s.Store.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND priority<=?`,
-		jobs.PrioBackground).Scan(&n); err != nil {
+	if err := s.Store.DB.QueryRow(q, args...).Scan(&n); err != nil {
 		return 0, err
 	}
 	if s.Meta != nil {
@@ -92,5 +97,7 @@ func (s *server) putSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Idle.SetSchedule(sch)
+	s.Power.SetEnabled(sch.LetSleep)
+	s.Q.Wake()
 	s.getSchedule(w, r)
 }

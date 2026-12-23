@@ -2,6 +2,8 @@
   import { onMount } from 'svelte'
   import { clock, minutes, scheduleApi, statusLine, WEEKDAYS, type Schedule, type ScheduleState } from '../lib/schedule'
 
+  import Switch from './Switch.svelte'
+
   // The "Background work" block of the settings. Only an admin changes it.
   let { admin }: { admin: boolean } = $props()
 
@@ -17,10 +19,10 @@
 
   async function save(patch: Partial<Schedule>) {
     if (!s) return
-    const { chosen, days, from, to } = { ...s, ...patch }
+    const { chosen, days, from, to, letSleep } = { ...s, ...patch }
     error = ''
     try {
-      s = await scheduleApi.put({ chosen, days, from, to })
+      s = await scheduleApi.put({ chosen, days, from, to, letSleep })
     } catch {
       error = 'Could not save. Try again.'
     }
@@ -68,6 +70,13 @@
       </div>
     {/if}
     <div class="item">
+      <div class="txt">
+        <span class="name">Let drives sleep</span>
+        <span class="hint">Background work leaves a resting drive alone until you use it, and scans it once a week. Needs Linux and a local disk.</span>
+      </div>
+      <Switch label="Let drives sleep" on={s.letSleep} disabled={!admin} onchange={(letSleep) => save({ letSleep })} />
+    </div>
+    <div class="item">
       <span class="name" role="status">{statusLine(s)}</span>
       {#if error}<span class="bad" role="alert">{error}</span>{/if}
     </div>
@@ -79,7 +88,7 @@
   h4 { margin: 0; padding: 12px 16px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
   .item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; }
   .item + .item { border-top: 1px solid var(--border); }
-  .txt { display: grid; gap: 2px; min-width: 0; }
+  .txt { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
   .name { font-size: 14px; font-weight: 600; }
   .hint { color: var(--muted); font-size: 13px; line-height: 1.4; }
   .bad { color: var(--danger); font-weight: 600; font-size: 13px; }

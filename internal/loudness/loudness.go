@@ -46,6 +46,9 @@ type Meter struct {
 	Live  index.Liveness // nil: every drive is there
 	R     execx.Runner
 	Q     *jobs.Queue
+	// Resting reports a file whose drive rests: going through the library
+	// leaves it for later. nil: none does.
+	Resting func(index.FileRow) bool
 }
 
 // measure returns the integrated loudness of the first audio track in LUFS;
@@ -164,7 +167,7 @@ func (m *Meter) next(ctx context.Context, id int64) error {
 	if err != nil || !on {
 		return err
 	}
-	rows, err := m.Store.Select(ctx, unmeasured+` AND f.kind='audio'`, "f.id", []any{id}, 1, m.reachable)
+	rows, err := m.Store.Select(ctx, unmeasured+` AND f.kind='audio'`, "f.id", []any{id}, 1, m.awake)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
@@ -177,6 +180,10 @@ func (m *Meter) reachable(f index.FileRow) bool {
 	}
 	root, _, err := m.Roots.Split(f.Root)
 	return err == nil && m.Live.Online(root.Name, volumes.VolumeOf(root, f.Rel))
+}
+
+func (m *Meter) awake(f index.FileRow) bool {
+	return m.reachable(f) && (m.Resting == nil || !m.Resting(f))
 }
 
 // Kick starts going through the library from its first song, if that is

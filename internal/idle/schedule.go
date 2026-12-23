@@ -19,6 +19,8 @@ type Schedule struct {
 	// day; the range belongs to the day it starts. To equal to From is 24 h.
 	From int `json:"from"`
 	To   int `json:"to"`
+	// LetSleep: background work leaves resting drives alone (internal/power).
+	LetSleep bool `json:"letSleep"`
 }
 
 // Valid says what is wrong with s, or nil.
@@ -66,7 +68,7 @@ const scheduleKey = "schedule"
 // Load reads the schedule kept in app_settings; none kept: any time.
 func Load(db *sql.DB) (Schedule, error) {
 	var v string
-	s := Schedule{From: 60, To: 7 * 60, Days: [7]bool{true, true, true, true, true, true, true}}
+	s := Schedule{LetSleep: true, From: 60, To: 7 * 60, Days: [7]bool{true, true, true, true, true, true, true}}
 	err := db.QueryRow(`SELECT value FROM app_settings WHERE key=?`, scheduleKey).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, nil

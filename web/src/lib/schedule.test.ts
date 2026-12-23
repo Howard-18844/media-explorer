@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { clock, minutes, statusLine, type ScheduleState } from './schedule'
 
-const s: ScheduleState = { chosen: true, days: [], from: 60, to: 420, zone: '', now: 'closed', until: '01:00', left: 12 }
+const s: ScheduleState = { chosen: true, days: [], from: 60, to: 420, zone: '', now: 'closed', until: '01:00', left: 12, letSleep: true }
 
 describe('schedule', () => {
   it('reads and writes times', () => {

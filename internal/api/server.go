@@ -25,6 +25,7 @@ import (
 	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/power"
 	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
@@ -66,6 +67,8 @@ type Deps struct {
 	AdultFolders []string
 	// Idle is told when someone uses the app; nil: nothing waits for that.
 	Idle *idle.Gate
+	// Power knows which drives rest; nil: none does.
+	Power *power.Monitor
 	// Services holds the proxy and the keys of outside services; nil: none.
 	Services *services.Store
 	// Translator translates names; nil: none.

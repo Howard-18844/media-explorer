@@ -34,6 +34,12 @@ type Scanner struct {
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
 
+	// resting and reading are set by Watcher.ScanAll only: a folder on a
+	// resting drive is left as it is in the index, and reading one is marked
+	// as our own use of the drive.
+	resting func(root config.Root, rel string) bool
+	reading func(root config.Root, rel string) (done func())
+
 	// pause, when set, is called between the folders of a full scan, which
 	// holds nothing at that point. Only Watcher.ScanAll sets it.
 	pause func(ctx context.Context) error
@@ -242,6 +248,12 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	}
 	if !s.online(root, rel) {
 		return nil
+	}
+	if s.resting != nil && s.resting(root, rel) {
+		return nil
+	}
+	if s.reading != nil {
+		defer s.reading(root, rel)()
 	}
 	log := slog.Default()
 	guard := s.guarded(root)
