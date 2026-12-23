@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os/exec"
 	"path"
@@ -256,6 +257,9 @@ type playResponse struct {
 	Video string `json:"video,omitempty"`
 	// VideoCopy is set for transcode: true when only the audio is converted.
 	VideoCopy *bool `json:"videoCopy,omitempty"`
+	// Pieces is where the same stream can be had in short pieces, for a player
+	// that puts them together itself; "" when it can't.
+	Pieces string `json:"pieces,omitempty"`
 	// Qualities are the choices for the player's quality menu (videos only).
 	Qualities []string `json:"qualities,omitempty"`
 }
@@ -406,7 +410,18 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		out.URL = u
 		out.VideoCopy = &vcopy
 	}
+	// Asked for the file as it is: a copy that plays directly is better than converting.
+	// force: it was tried and did not show, so the original is converted.
+	if u := s.helperURL(r, row, v, q.Get("hevc") == "1"); u != "" && height == 0 && q.Get("force") != "1" {
+		mode, out.URL, out.VideoCopy = "direct", u, nil
+	}
 	out.Mode = mode
+	if (mode == "remux" || mode == "transcode") && s.Pieces != nil && row.DurationMs > 0 {
+		out.Pieces = "/api/pieces/" + id + "?mode=remux"
+		if mode == "transcode" {
+			out.Pieces = strings.Replace(out.URL, "/api/transcode/", "/api/pieces/", 1)
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -464,7 +479,7 @@ func (s *server) probeNow(ctx context.Context, row index.FileRow) index.FileRow 
 
 // remuxArgs are ffmpeg's arguments to repackage abs (from second t) as
 // fragmented MP4 on stdout without re-encoding.
-func remuxArgs(abs string, t float64, audioOnly bool) []string {
+func remuxArgs(abs string, t float64, audioOnly, adts bool) []string {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
 	if t > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 3, 64))
@@ -475,7 +490,11 @@ func remuxArgs(abs string, t float64, audioOnly bool) []string {
 	} else {
 		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?")
 	}
-	return append(args, "-c", "copy", "-sn", "-dn",
+	args = append(args, "-c", "copy", "-sn", "-dn")
+	if adts {
+		args = append(args, "-bsf:a", "aac_adtstoasc")
+	}
+	return append(args,
 		"-movflags", fragMovflags, "-frag_duration", fragDuration, "-f", "mp4", "pipe:1")
 }
 
@@ -541,7 +560,8 @@ func (s *server) remux(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { <-s.remuxSem }()
-	s.streamFFmpeg(w, r, row, [][]string{remuxArgs(abs, t, row.Kind == media.KindAudio)},
+	_, acodec, _ := s.codecs(row.ID)
+	s.streamFFmpeg(w, r, row, [][]string{remuxArgs(abs, t, row.Kind == media.KindAudio, adts(row, acodec))},
 		"this file could not be repackaged for the browser")
 }
 
@@ -719,6 +739,11 @@ func (s *server) keyframe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
+	if k, ok := s.points(r.Context(), row, abs).Before(int64(math.Round(t * 1000))); ok {
+		writeJSON(w, http.StatusOK, map[string]float64{"t": float64(k) / 1000})
+		return
+	}
+	// The file has no list of them: look near t.
 	// When every probe slot is busy, fall back to t: the shown time may then be a little off.
 	if !acquire(r.Context(), s.probeSem) {
 		writeJSON(w, http.StatusOK, map[string]float64{"t": t})
