@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/idle"
+	"github.com/davidho/media-explorer/internal/power"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -33,12 +35,15 @@ type Watcher struct {
 	RescanInterval time.Duration // interval of the full rescan
 	Warn           func(string)  // called once when watching becomes limited
 	Idle           *idle.Gate    // full scans wait until nobody uses the app; nil: they never wait
+	Power          *power.Monitor // full scans leave resting drives alone; nil: none rests
 
 	// Test hooks; nil means the default.
 	add     func(path string) error
 	scanDir func(ctx context.Context, root config.Root, rel string, recursive bool) error
 	scanAll func(ctx context.Context) error
 	onReady func() // called once the startup walk is done
+
+	skipped atomic.Bool // a rescan left a resting drive out
 
 	treeMu sync.Mutex         // serialises addTree walks; guards addFn
 	addFn  func(string) error // resolved in Run; nil while Run is not active
@@ -64,7 +69,8 @@ type pendEntry struct {
 
 // NewWatcher builds a Watcher; zero durations select the defaults.
 func NewWatcher(s *Scanner, debounce, stableWait, rescan time.Duration, warn func(string)) *Watcher {
-	w := &Watcher{S: s, Debounce: debounce, StableWait: stableWait, RescanInterval: rescan, Warn: warn}
+	w := &Watcher{S: s, Debounce: debounce, StableWait: stableWait, RescanInterval: rescan, Warn: warn,
+		rescanCh: make(chan struct{}, 1)}
 	w.applyDefaults()
 	return w
 }
@@ -112,6 +118,13 @@ func (w *Watcher) kickRescan() {
 	}
 }
 
+// Woke scans again, once a drive has woken, if a rescan left one out.
+func (w *Watcher) Woke() {
+	if w.skipped.Swap(false) {
+		w.kickRescan()
+	}
+}
+
 func (w *Watcher) handleError(err error) {
 	w.setDegraded(err)
 	w.kickRescan()
@@ -127,7 +140,9 @@ func (w *Watcher) Run(ctx context.Context) error {
 	w.inflight = map[dirKey]bool{}
 	w.closed = false
 	w.mu.Unlock()
-	w.rescanCh = make(chan struct{}, 1)
+	if w.rescanCh == nil {
+		w.rescanCh = make(chan struct{}, 1)
+	}
 
 	fsw, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -252,7 +267,22 @@ func (w *Watcher) ScanAll(ctx context.Context) error {
 		defer w.scanMu.Lock()
 		return w.Idle.Wait(ctx)
 	}
-	return w.fullScan(ctx, &s)
+	// A drive not scanned for a week of rest is woken for it once.
+	due := w.Power.Due()
+	s.resting = func(root config.Root, rel string) bool {
+		disk := w.Power.DiskOf(root, rel)
+		rests := !due[disk] && w.Power.Asleep(disk)
+		if rests {
+			w.skipped.Store(true)
+		}
+		return rests
+	}
+	s.reading = func(root config.Root, rel string) func() { return w.Power.Own(w.Power.DiskOf(root, rel)) }
+	if err := w.fullScan(ctx, &s); err != nil {
+		return err
+	}
+	w.Power.Scanned(due)
+	return nil
 }
 
 func (w *Watcher) fullScan(ctx context.Context, s *Scanner) error {

@@ -34,6 +34,7 @@ import (
 	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/power"
 	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/subs"
 	"github.com/davidho/media-explorer/internal/thumbs"
@@ -104,8 +105,32 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	q := jobs.New(database, cfg.ThumbWorkers)
 	q.BackgroundLimit = cfg.BackgroundWorkers
 	gate := idle.New(cfg.IdleWait)
+	drives := power.New()
+	if schedule, err := idle.Load(database); err != nil {
+		slog.Warn("background work runs at any time", "err", err)
+	} else {
+		gate.SetSchedule(schedule)
+		drives.SetEnabled(schedule.LetSleep)
+	}
 	q.Hold = gate.Left
-	registerJobs(q, store, roots, runner, gen, bus)
+	// Resting drives: their background jobs stay queued, and the reads of the
+	// jobs that do run are marked as our own.
+	q.Skip = func() (string, []any) { return drives.Filter(roots.List()) }
+	q.Reading = func(j jobs.Job) func() {
+		if row, err := store.Get(j.TargetID); err == nil {
+			if root, _, err := roots.Split(row.Root); err == nil {
+				return drives.Own(drives.DiskOf(root, row.Rel))
+			}
+		}
+		return func() {}
+	}
+	resting := func(name, rel string) bool {
+		root, _, err := roots.Split(name)
+		return err == nil && drives.Asleep(drives.DiskOf(root, rel))
+	}
+	meter := &loudness.Meter{Store: store, Roots: roots, Live: gen.Live, R: runner, Q: q,
+		Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) }}
+	registerJobs(q, store, roots, runner, gen, bus, meter)
 	q.Start(ctx)
 
 	// Drive state must be known before the first scan so an unplugged drive
@@ -117,6 +142,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor}
 	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	watcher.Idle = gate
+	watcher.Power = drives
 	var wg sync.WaitGroup
 	wg.Add(4)
 	// Registered after the first Check: drives already online are covered by
@@ -170,12 +196,33 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 			ReadFile: func(root, rel string) ([]byte, error) { return readIndexed(roots, root, rel) }}
 		svc.OnChange(func() { meta.C.SetProxy(svc.Proxy()) })
 		art.C, meta.Then = meta.C, art.Pass
+		meta.Resting = resting
+		meta.Reading = func(name, rel string) func() {
+			if root, _, err := roots.Split(name); err == nil {
+				return drives.Own(drives.DiskOf(root, rel))
+			}
+			return func() {}
+		}
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.Run(ctx) }()
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.RunRankings(ctx) }()
 	}
 
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		drives.Run(ctx, func() {
+			q.Wake()
+			watcher.Woke()
+			if meta != nil {
+				meta.Wake()
+			}
+			if err := meter.Kick(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("could not queue measuring the loudness", "err", err)
+			}
+		})
+	}()
 	ui, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return fmt.Errorf("ui fs: %w", err)
@@ -187,7 +234,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		UI:   ui,
 		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
-		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate,
+		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate, Power: drives,
 		Covers: art, Rescan: watcher.RescanDir, DataDir: dataDir,
 		AdultFolders: append(append([]string{}, cfg.ASMRFolders...), cfg.JAVFolders...),
 		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients,
@@ -237,14 +284,14 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 // the file's thumbnails at the probe's own priority (never below background),
 // so a probe run for a visible tile is followed at once by its thumbnail, and
 // announces the parent folder on bus so open listings refresh.
-func registerJobs(q *jobs.Queue, store index.Store, roots pathsafe.Roots, runner execx.Runner, gen *thumbs.Gen, bus *events.Bus) {
+func registerJobs(q *jobs.Queue, store index.Store, roots pathsafe.Roots, runner execx.Runner, gen *thumbs.Gen, bus *events.Bus, meter *loudness.Meter) {
 	q.Handle("probe", index.ProbeHandler(store, roots, gen.Live, runner, bus, func(f index.FileRow, prio int) {
 		if err := thumbs.EnqueueFor(q, f, prio); err != nil {
 			slog.Warn("enqueue thumbnails failed", "id", f.ID, "err", err)
 		}
 	}))
 	q.Handle("thumb", thumbs.Handler(gen))
-	q.Handle(loudness.Job, (&loudness.Meter{Store: store, Roots: roots, Live: gen.Live, R: runner, Q: q}).Handler())
+	q.Handle(loudness.Job, meter.Handler())
 }
 
 // watchState exposes only "" or "limited" publicly; the reason may contain

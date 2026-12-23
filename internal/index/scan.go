@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -33,6 +34,12 @@ type Scanner struct {
 	// Gate, when set, keeps offline volumes out of scans. nil means every
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
+
+	// resting and reading are set by Watcher.ScanAll only: a folder on a
+	// resting drive is left as it is in the index, and reading one is marked
+	// as our own use of the drive.
+	resting func(root config.Root, rel string) bool
+	reading func(root config.Root, rel string) (done func())
 
 	// pause, when set, is called between the folders of a full scan, which
 	// holds nothing at that point. Only Watcher.ScanAll sets it.
@@ -243,6 +250,16 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	if !s.online(root, rel) {
 		return nil
 	}
+	if s.resting != nil && s.resting(root, rel) {
+		return nil
+	}
+	// Our own reading of this folder is over before its subfolders are gone
+	// into: pause may wait there for days, and use of the drive must count.
+	read := func() {}
+	if s.reading != nil {
+		read = sync.OnceFunc(s.reading(root, rel))
+		defer read()
+	}
 	log := slog.Default()
 	guard := s.guarded(root)
 	volTop := guard && isVolumeTop(root, rel)
@@ -436,6 +453,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		s.Bus.Publish(events.Event{Type: "dir", Data: eventData(root, rel)})
 	}
 
+	read()
 	if recursive {
 		for _, sub := range subdirs {
 			if s.pause != nil {

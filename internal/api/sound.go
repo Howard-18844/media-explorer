@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 )
@@ -154,6 +155,10 @@ func (s *server) meter() *loudness.Meter {
 	m := &loudness.Meter{Store: s.Store, Roots: s.Roots, Q: s.Q}
 	if s.Vols != nil {
 		m.Live = s.Vols
+	}
+	m.Resting = func(f index.FileRow) bool {
+		root, _, err := s.Roots.Split(f.Root)
+		return err == nil && s.Power.Asleep(s.Power.DiskOf(root, f.Rel))
 	}
 	return m
 }

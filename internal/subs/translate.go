@@ -142,7 +142,7 @@ func (t *Translator) next(ctx context.Context) (*task, time.Duration, error) {
 			continue
 		}
 		if left := t.Idle.Left(); !k.direct && left > 0 {
-			wait = min(wait, left)
+			wait = min(wait, left, idle.Recheck) // the times chosen may change
 			continue
 		}
 		return &k, 0, nil
