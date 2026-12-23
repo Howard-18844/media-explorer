@@ -1,9 +1,11 @@
 package dupes
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/fileops"
 )
 
 // One root inside another: a folder, or a file in it, seen through the other
@@ -31,5 +33,26 @@ func TestWorks_NotItsOwnCopyAcrossRoots(t *testing.T) {
 		if err != nil || len(r.Done) != 0 || !e.there("a/x/RJ1/RJ1.mp3") {
 			t.Fatalf("%s deleted: %+v %v", inner, r, err)
 		}
+	}
+}
+
+// Pictures and texts count too: a copy without them holds less.
+func TestDelete_WorkWithMorePictures(t *testing.T) {
+	e := newEnv(t)
+	e.write("a/RJ1/1.mp3", "x")
+	e.write("a/RJ1/booklet.jpg", "pictures")
+	e.write("a/RJ1/script.txt", "text")
+	e.write("b/RJ1/1.mp3", "x")
+	e.scan.ScanAll(ctx)
+	for _, root := range []string{"A", "B"} {
+		e.db.Exec(`INSERT INTO works(root, rel, state, code, title, checked_at) VALUES(?,'RJ1','ok','RJ1','T',1)`, root)
+	}
+	r, err := e.s.Delete(ctx, []string{"A/RJ1"}, true, nil)
+	want := fileops.Smaller{Path: "A/RJ1", Name: "RJ1", Files: 3, Bytes: 13, Keep: "B/RJ1", KeepFiles: 1, KeepBytes: 1}
+	if err != nil || len(r.Done) != 0 || !reflect.DeepEqual(r.Ask, []fileops.Smaller{want}) || !e.there("a/RJ1/booklet.jpg") {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err = e.s.Delete(ctx, []string{"A/RJ1"}, true, r.Ask); err != nil || len(r.Done) != 1 {
+		t.Fatalf("%+v %v", r, err)
 	}
 }

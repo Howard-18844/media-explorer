@@ -201,8 +201,8 @@ const (
 // another copy that is not being deleted is there right then: on a connected
 // drive, not in a Delete folder, unchanged since it was compared, and really
 // another file. Works are not compared byte for byte, so one goes only if a
-// copy that stays has as many media files and bytes, or the user has accepted
-// just that difference.
+// copy that stays has as many files and bytes, media and all of them, or the
+// user has accepted just that difference.
 func (s *Service) Delete(ctx context.Context, paths []string, works bool, accepted []fileops.Smaller) (*fileops.Result, error) {
 	var list []Group
 	var err error
@@ -258,10 +258,15 @@ func (s *Service) Delete(ctx context.Context, paths []string, works bool, accept
 			if err != nil || os.SameFile(mine.fi, other.fi) || mine.quick != other.quick || within(mine.at, other.at) || within(other.at, mine.at) {
 				continue
 			}
-			if !works || (other.files >= mine.files && other.bytes >= mine.bytes) {
+			media := other.files >= mine.files && other.bytes >= mine.bytes
+			if !works || (media && other.all >= mine.all && other.allBytes >= mine.allBytes) {
 				return nil
 			}
+			// The media are told where those are less, else everything.
 			ask := fileops.Smaller{Path: p, Name: m.Row.Name, Files: mine.files, Bytes: mine.bytes, Keep: o.path(), KeepFiles: other.files, KeepBytes: other.bytes}
+			if media {
+				ask.Files, ask.Bytes, ask.KeepFiles, ask.KeepBytes = mine.all, mine.allBytes, other.all, other.allBytes
+			}
 			if slices.Contains(accepted, ask) {
 				return nil
 			}
@@ -285,11 +290,14 @@ type seen struct {
 	quick string
 	files int // media of a work
 	bytes int64
+	// Everything in it, pictures and texts too.
+	all      int
+	allBytes int64
 }
 
 // look checks a copy on the disk: there, and unless it is a work, the very
 // bytes at its start, middle and end that were compared. Of a work it counts
-// the media.
+// the media and everything.
 func (s *Service) look(m Member, works bool) (seen, error) {
 	for _, r := range s.Roots.List() {
 		if r.Name != m.Row.Root {
@@ -321,12 +329,17 @@ func (s *Service) look(m Member, works bool) (seen, error) {
 				if d.IsDir() && volumes.IsTrash(p) {
 					return filepath.SkipDir
 				}
-				if k := media.KindOf(d.Name()); !d.Type().IsRegular() || (k != media.KindVideo && k != media.KindAudio) {
+				if d.IsDir() || !d.Type().IsRegular() {
 					return nil
 				}
 				fi, err := d.Info()
 				if err != nil {
 					return err
+				}
+				out.all++
+				out.allBytes += fi.Size()
+				if k := media.KindOf(d.Name()); k != media.KindVideo && k != media.KindAudio {
+					return nil
 				}
 				out.files++
 				out.bytes += fi.Size()
