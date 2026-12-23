@@ -52,6 +52,8 @@ type Translator struct {
 	mu    sync.Mutex
 	wake  chan struct{}
 	later map[int64]retry
+	// paused: a service did not answer, so no task goes to it for a while.
+	paused retry
 }
 
 type retry struct {
@@ -74,6 +76,7 @@ func (t *Translator) Wake() {
 	ch := t.woken()
 	t.mu.Lock()
 	clear(t.later)
+	t.paused = retry{}
 	t.mu.Unlock()
 	select {
 	case ch <- struct{}{}:
@@ -113,6 +116,12 @@ type task struct {
 
 // next is the task whose turn it is, or how long until there may be one.
 func (t *Translator) next(ctx context.Context) (*task, time.Duration, error) {
+	t.mu.Lock()
+	paused := time.Until(t.paused.at)
+	t.mu.Unlock()
+	if paused > 0 {
+		return nil, paused, nil
+	}
 	rows, err := t.DB.QueryContext(ctx, `SELECT id, root, rel, track, lang, direct FROM subtitle_tasks
 		WHERE state='waiting' ORDER BY direct DESC, at, id`)
 	if err != nil {
@@ -201,10 +210,16 @@ func (t *Translator) Step(ctx context.Context) (time.Duration, error) {
 	case ctx.Err() != nil:
 		return 0, ctx.Err()
 	case askErr != nil:
-		return 0, t.putOff(k, why(askErr))
+		// The next task would meet the same: a request that fails is counted too.
+		t.mu.Lock()
+		wait := min(max(2*t.paused.wait, retryFirst), retryMost)
+		t.paused = retry{time.Now().Add(wait), wait}
+		t.mu.Unlock()
+		return 0, t.set(k, `problem=?`, why(askErr))
 	}
 	t.mu.Lock()
 	delete(t.later, k.id)
+	t.paused = retry{}
 	t.mu.Unlock()
 	if missing == len(batch) {
 		return 0, t.set(k, `state='done', problem=''`)
@@ -217,8 +232,8 @@ func (t *Translator) set(k *task, set string, args ...any) error {
 	return err
 }
 
-// putOff leaves a task waiting and tries it again later, less and less often:
-// a request that fails is counted too.
+// putOff leaves a task whose file can't be read waiting and tries it again
+// later, less and less often.
 func (t *Translator) putOff(k *task, problem string) error {
 	t.mu.Lock()
 	if t.later == nil {

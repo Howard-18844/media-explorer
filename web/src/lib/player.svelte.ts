@@ -532,19 +532,29 @@ class Player {
     this.subCharset = c
     this.refreshCues()
   }
-  // reloadSubs: the list again after a file was added, linked or removed; pick: the one to show.
-  async reloadSubs(pick?: string) {
+  // reloadSubs: the list again after a file was added, linked or removed. pick: the one to
+  // show; added: show the one that was not there before. What the user chose for later files
+  // is not touched.
+  async reloadSubs(pick?: string, added = false) {
     const e = this.current
     if (!e) return
     const seq = this.subSeq
+    const had = new Set(this.subs.map((t) => t.id))
     const tracks = await api.subtitles(e.id)
     if (seq !== this.subSeq) return
     this.subsFor = e.id
     this.subs = tracks
-    const want = tracks.find((t) => t.id === (pick ?? this.subId))
-    if (!want) return this.setSub(null)
-    if (want.id === this.subId) this.refreshCues()
-    else this.setSub(want.id)
+    const was = this.subId
+    let want = tracks.find((t) => t.id === pick) ?? (added ? tracks.find((t) => !had.has(t.id)) : undefined) ?? tracks.find((t) => t.id === was)
+    // The one showing is gone: another, as when the file starts.
+    if (!want && was) want = pickTrack(tracks, readPref(this.isLyrics ? 'me.lyrics' : 'me.subLang'), this.isLyrics) ?? undefined
+    if (want) void this.fetchCues(want, seq, want.id === was)
+    else {
+      this.subAbort?.abort()
+      this.subId = null
+      this.cues = []
+      this.subError = ''
+    }
   }
 
   // setQuality: remember the choice and, for a playing video, reload it at the same spot.
@@ -766,7 +776,7 @@ class Player {
   subDelay = $state(0) // seconds the subtitles or lyrics come later (negative: sooner); kept per file
   private offsetTimers = new Map<string, ReturnType<typeof setTimeout>>()
   setSubDelay(s: number) {
-    this.subDelay = Math.max(-60, Math.min(60, Math.round(s * 10) / 10))
+    this.subDelay = Math.max(-600, Math.min(600, Math.round(s * 10) / 10))
     const e = this.current
     if (!e) return
     const all = subDelays()

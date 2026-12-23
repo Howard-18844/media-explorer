@@ -25,6 +25,8 @@
 
   const where = (t: SubTrack) =>
     t.from === 'inside' ? say('In the video') : t.from === 'added' ? say('Added') : t.from === 'found' ? say('Found in your folders') : say('Beside the file')
+  // Names of files are hidden in SFW mode like any others.
+  const label = (t: SubTrack) => (t.from === 'found' || t.from === 'added' ? sfw.name(t.path ?? path, t.label) : sayTrack(t.label))
   const signed = (s: number) => (s > 0 ? '+' : '') + s.toFixed(1) + ' s'
   const shift = (d: number) => player.setSubDelay(player.subDelay + d)
 
@@ -107,9 +109,12 @@
   $effect(() => { if (open) void subsApi.isAdmin().then((a) => (isAdmin = a)) })
   let picker: HTMLInputElement | undefined = $state()
   const add = (file: File | undefined) => file && run(async () => {
-    const r = await subsApi.add(path, file, beside)
-    await player.reloadSubs(r.id)
-    if (picker) picker.value = ''
+    try {
+      const r = await subsApi.add(path, file, beside)
+      await player.reloadSubs(r.id, true)
+    } finally {
+      if (picker) picker.value = '' // the same file can be chosen again
+    }
   })
   const drop = (t: SubTrack) => run(async () => {
     if (t.from === 'added') await subsApi.remove(t.id)
@@ -131,9 +136,7 @@
     await subsApi.link(path, m.path, use)
     matches = (matches ?? []).filter((x) => x !== m)
     if (!use) return
-    await player.reloadSubs()
-    const t = player.subs.find((x) => x.from === 'found' && x.label === m.name)
-    if (t) player.setSub(t.id)
+    await player.reloadSubs(undefined, true)
     view = 'main'
   })
 
@@ -177,10 +180,10 @@
       {#each player.subs as t (t.id)}
         <div class="row">
           <button class="track" role="radio" aria-checked={player.subId === t.id} onclick={() => player.setSub(t.id)}>
-            <span>{t.from === 'found' ? sfw.name(t.path, t.label) : sayTrack(t.label)}</span><small>{where(t)}</small>
+            <span>{label(t)}</span><small>{where(t)}</small>
           </button>
           {#if t.removable || t.from === 'found'}
-            <button class="iconbtn" disabled={busy} aria-label="{say('Remove')} {t.label}" title={say('Remove')} onclick={() => drop(t)}><Icon name="close" /></button>
+            <button class="iconbtn" disabled={busy} aria-label="{say('Remove')} {label(t)}" title={say('Remove')} onclick={() => drop(t)}><Icon name="close" /></button>
           {/if}
         </div>
       {/each}

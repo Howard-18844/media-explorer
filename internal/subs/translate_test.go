@@ -3,6 +3,7 @@ package subs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -16,10 +17,12 @@ import (
 type fake struct {
 	asked  []int // lines per request
 	err    error
+	calls  int
 	mangle func(lines map[string]string)
 }
 
 func (f *fake) Text(_ context.Context, prompt string, _ int) (string, error) {
+	f.calls++
 	if f.err != nil {
 		return "", f.err
 	}
@@ -132,5 +135,19 @@ func TestSecondServiceWhenTheFirstFails(t *testing.T) {
 	tr := newTranslator(t, 3, &fake{err: services.ErrLimit}, second)
 	if state, _, kept, _ := run(t, tr); state != "done" || kept != 3 || len(second.asked) != 1 {
 		t.Fatal(state, kept, second.asked)
+	}
+}
+
+func TestAnOutageCostsOneRequest(t *testing.T) {
+	f := &fake{err: errors.New("could not be reached")}
+	tr := newTranslator(t, 3, f)
+	if _, err := tr.DB.Exec(`INSERT INTO subtitle_tasks(root,rel,track,lang,state,direct,at) VALUES('r','b','','en','waiting',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	state, _, kept, _ := run(t, tr)
+	var waiting int
+	tr.DB.QueryRow(`SELECT COUNT(*) FROM subtitle_tasks WHERE state='waiting'`).Scan(&waiting)
+	if f.calls != 1 || waiting != 2 || state != "waiting" || kept != 0 {
+		t.Fatal(f.calls, waiting, state, kept)
 	}
 }
