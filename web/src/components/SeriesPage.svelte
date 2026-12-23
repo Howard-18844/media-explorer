@@ -142,7 +142,7 @@
             <button class="row" aria-expanded={narrow ? sel === i : undefined} aria-current={!narrow && sel === i}
               onclick={() => (narrow ? (sel = sel === i ? -1 : i) : play(i))} onkeydown={(ev) => key(ev, i)}
               onpointerenter={(ev) => { if (!narrow && ev.pointerType === 'mouse') sel = i }} onfocus={() => { if (!narrow) sel = i }}>
-              <RowThumb entry={e.entry} poster={e.entry.item?.tile} />
+              <RowThumb entry={e.entry} />
               <span class="num">{e.number}</span>
               <span class="what">
                 <span class="name">{nameOf(e.entry)}</span>

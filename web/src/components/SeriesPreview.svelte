@@ -12,7 +12,7 @@
   // silent and looping. There is one of these at a time, so never two play. Key it by episode.
   let { episode }: { episode: Episode } = $props()
 
-  const still = $derived(episode.entry.item?.tile || rowPicture(episode.entry, ''))
+  const still = $derived(rowPicture(episode.entry))
   let video: HTMLVideoElement | undefined = $state()
   let src = $state('')
   let playing = $state(false)

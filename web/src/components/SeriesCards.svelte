@@ -28,7 +28,7 @@
       {#each shown as s (s.id)}
         <li>
           <button onclick={() => onGo(seriesLoc(s.id))}>
-            {#if s.cover}<RowThumb entry={s.cover} poster={s.cover.item?.tile} />{/if}
+            {#if s.cover}<RowThumb entry={s.cover} />{/if}
             <span class="what"><span class="name">{s.cover ? sfw.name(s.cover.path, s.name) : s.name}</span><small>{s.count} episodes</small></span>
           </button>
         </li>
