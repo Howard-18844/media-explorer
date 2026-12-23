@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t as tx } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { coverApi, type CoverState, type CoverView } from '../lib/covers'
   import { setOverlay } from '../lib/overlay'
@@ -19,7 +20,7 @@
     onClose: () => void
   } = $props()
 
-  const TABS: { v: CoverView; label: string }[] = [{ v: 'cover', label: 'Cover' }, { v: 'position', label: 'Position' }, { v: 'pv', label: 'PV' }]
+  const TABS: { v: CoverView; label: string }[] = [{ v: 'cover', label: msg('Cover') }, { v: 'position', label: msg('Position') }, { v: 'pv', label: 'PV' }]
   // svelte-ignore state_referenced_locally
   let tab = $state<CoverView>(view)
   let now = $state.raw<CoverState | null>(null)
@@ -45,7 +46,7 @@
   }
   function done(s: CoverState) {
     changed(s)
-    onToast('Cover changed.')
+    onToast(tx('Cover changed.'))
     dlg?.close()
   }
   async function askDlsite() {
@@ -76,21 +77,21 @@
   onclick={(e) => { if (e.target === dlg && !stop) dlg.close() }} ondragover={(e) => e.preventDefault()} ondrop={drop}>
   <div class="win">
     <header>
-      <div class="ttl"><h2 id="cover-title">Cover and PV</h2><p title={sfw.name(path, name)}>{sfw.name(path, tr(name))}</p></div>
-      <button class="iconbtn" aria-label="Close" onclick={() => dlg.close()}><Icon name="close" /></button>
+      <div class="ttl"><h2 id="cover-title">{tx('Cover and PV')}</h2><p title={sfw.name(path, name)}>{sfw.name(path, tr(name))}</p></div>
+      <button class="iconbtn" aria-label={tx('Close')} onclick={() => dlg.close()}><Icon name="close" /></button>
     </header>
     <div class="tabs" role="tablist" tabindex="-1" onkeydown={tabKey}>
       {#each TABS as t (t.v)}
-        <button role="tab" id="cover-tab-{t.v}" aria-controls="cover-pane" aria-selected={tab === t.v} tabindex={tab === t.v ? 0 : -1} disabled={!!stop && tab !== t.v} onclick={() => (tab = t.v)}>{t.label}</button>
+        <button role="tab" id="cover-tab-{t.v}" aria-controls="cover-pane" aria-selected={tab === t.v} tabindex={tab === t.v ? 0 : -1} disabled={!!stop && tab !== t.v} onclick={() => (tab = t.v)}>{tx(t.label)}</button>
       {/each}
     </div>
     <div class="pane" id="cover-pane" role="tabpanel" aria-labelledby="cover-tab-{tab}" aria-busy={!now && !err}>
       {#if now}
         {#if tab === 'cover'}<CoverPick {path} {now} {dropped} onTaken={() => (dropped = null)} onChanged={changed} onDone={done} onDlsite={askDlsite} onBusy={(s) => (stop = s)} />
-        {:else if tab === 'position'}{#key now.cover}<CoverMove {path} {now} onChanged={(s) => { changed(s); onToast('Position saved.') }} />{/key}
+        {:else if tab === 'position'}{#key now.cover}<CoverMove {path} {now} onChanged={(s) => { changed(s); onToast(tx('Position saved.')) }} />{/key}
         {:else}<PvPick {path} {now} onChanged={changed} onDlsite={askDlsite} />{/if}
       {:else if err}
-        <div class="fail"><p role="alert">{err}</p><button class="btn" onclick={load}>Try again</button></div>
+        <div class="fail"><p role="alert">{err}</p><button class="btn" onclick={load}>{tx('Try again')}</button></div>
       {/if}
     </div>
   </div>

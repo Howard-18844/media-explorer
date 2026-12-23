@@ -1,12 +1,13 @@
 <script lang="ts">
+  import { msg, t } from '../lib/i18n.svelte'
   // Switches a folder between its tracks page and the plain list of every file.
   let { mode, onPick }: { mode: 'tracks' | 'files'; onPick: (m: 'tracks' | 'files') => void } = $props()
-  const OPTS = [{ v: 'tracks', label: 'Tracks' }, { v: 'files', label: 'All files' }] as const
+  const OPTS = [{ v: 'tracks', label: msg('Tracks') }, { v: 'files', label: msg('All files') }] as const
 </script>
 
-<div class="seg" role="group" aria-label="Show">
+<div class="seg" role="group" aria-label={t('Show')}>
   {#each OPTS as o (o.v)}
-    <button aria-pressed={mode === o.v} onclick={() => { if (mode !== o.v) onPick(o.v) }}>{o.label}</button>
+    <button aria-pressed={mode === o.v} onclick={() => { if (mode !== o.v) onPick(o.v) }}>{t(o.label)}</button>
   {/each}
 </div>
 

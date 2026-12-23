@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
   import { applied, opened, savedSearches, type Filters, type SavedSearch } from '../lib/search'
@@ -14,12 +15,12 @@
   let list = $state.raw<SavedSearch[] | null>(null)
   let name = $state('')
   let error = $state('')
-  const load = () => savedSearches.list().then((l) => { list = l; error = '' }, () => (error = 'The saved searches did not load. Open this again to retry.'))
+  const load = () => savedSearches.list().then((l) => { list = l; error = '' }, () => (error = t('The saved searches did not load. Open this again to retry.')))
   onMount(load)
 
   const says = (s: SavedSearch) => {
     const o = opened(s.search)
-    return [o.q && `“${o.q}”`, ...applied(o.filters).map((a) => (a.out ? 'Not ' : '') + a.label)].filter(Boolean).join(', ')
+    return [o.q && `“${o.q}”`, ...applied(o.filters).map((a) => (a.out ? t('Not ') : '') + a.label)].filter(Boolean).join(', ')
   }
   const same = $derived(!!list?.some((s) => s.name.toLowerCase() === name.trim().toLowerCase()))
   async function save(e: SubmitEvent) {
@@ -28,12 +29,12 @@
       const s = await savedSearches.save(name, q.trim(), filters)
       list = [...(list ?? []).filter((x) => x.id !== s.id), s].sort((a, b) => a.name.localeCompare(b.name))
       name = error = ''
-    } catch (err) { error = (err as Error).message || 'It was not saved. Try again.' }
+    } catch (err) { error = (err as Error).message || t('It was not saved. Try again.') }
   }
   async function remove(s: SavedSearch) {
     const before = list
     list = (list ?? []).filter((x) => x.id !== s.id)
-    try { await savedSearches.remove(s.id) } catch { list = before; error = 'It was not deleted. Try again.' }
+    try { await savedSearches.remove(s.id) } catch { list = before; error = t('It was not deleted. Try again.') }
   }
   function open(s: SavedSearch) {
     const o = opened(s.search)
@@ -43,8 +44,8 @@
 
 {#if on}
   <form onsubmit={save}>
-    <input class="field" aria-label="Name for this search" placeholder="Name this search" maxlength="100" autocomplete="off" bind:value={name} />
-    <button class="btn" disabled={!name.trim()}>{same ? 'Replace' : 'Save'}</button>
+    <input class="field" aria-label={t('Name for this search')} placeholder={t('Name this search')} maxlength="100" autocomplete="off" bind:value={name} />
+    <button class="btn" disabled={!name.trim()}>{same ? t('Replace') : t('Save')}</button>
   </form>
 {/if}
 {#if error}<p class="err" role="alert">{error}</p>{/if}
@@ -53,11 +54,11 @@
     {#each list as s (s.id)}
       <li>
         <button class="open" onclick={() => open(s)}><span class="name">{s.name}</span><span class="says">{says(s)}</span></button>
-        <button class="iconbtn" aria-label="Delete {s.name}" title="Delete" onclick={() => remove(s)}><Icon name="close" size={14} /></button>
+        <button class="iconbtn" aria-label={t('Delete {name}', { name: s.name })} title={t('Delete')} onclick={() => remove(s)}><Icon name="close" size={14} /></button>
       </li>
     {/each}
   </ul>
-{:else if list && !on}<p class="none">Nothing saved yet. Search for something, then give it a name here.</p>{/if}
+{:else if list && !on}<p class="none">{t('Nothing saved yet. Search for something, then give it a name here.')}</p>{/if}
 
 <style>
   form { flex: none; display: flex; gap: 8px; }

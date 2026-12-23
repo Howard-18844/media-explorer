@@ -1,8 +1,9 @@
 <script lang="ts" module>
-  export type MenuItem = { label: string; key?: string; rule?: boolean; touch?: boolean; hidden?: boolean; disabled?: boolean; sub?: MenuItem[]; action?: () => void }
+  export type MenuItem = { label: string; key?: string; rule?: boolean; touch?: boolean; hidden?: boolean; disabled?: boolean; sub?: MenuItem[]; action?: () => void; slot?: 'open' | 'mark' | 'series' | 'get' | 'file' }
 </script>
 
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount, tick } from 'svelte'
 
   let { x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void } = $props()

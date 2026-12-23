@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import FilterSection from './FilterSection.svelte'
   import { onMount } from 'svelte'
@@ -26,9 +27,9 @@
   } = $props()
 
   const SECTIONS: { v: Section; label: string }[] = [
-    { v: 'tag', label: 'Tags' }, { v: 'actor', label: 'Voices' }, { v: 'maker', label: 'Circles' }, { v: 'rating', label: 'Rating' },
-    { v: 'age', label: 'Age' }, { v: 'lang', label: 'Language' }, { v: 'progress', label: 'Progress' }, { v: 'length', label: 'Length' },
-    { v: 'kind', label: 'Type' }, { v: 'more', label: 'More' },
+    { v: 'tag', label: tx('Tags') }, { v: 'actor', label: tx('Voices') }, { v: 'maker', label: tx('Circles') }, { v: 'rating', label: tx('Rating') },
+    { v: 'age', label: tx('Age') }, { v: 'lang', label: tx('Language') }, { v: 'progress', label: tx('Progress') }, { v: 'length', label: tx('Length') },
+    { v: 'kind', label: tx('Type') }, { v: 'more', label: tx('More') },
   ]
   let terms = $state.raw<AllTerms | null>(null)
   let forms = $state(0) // the character list has arrived
@@ -136,54 +137,54 @@
 </script>
 
 <div class="head">
-  <h2>{q.trim() ? `Results for “${q.trim()}”` : 'Search'}</h2>
+  <h2>{q.trim() ? tx('Results for “{q}”', { q: q.trim() }) : tx('Search')}</h2>
   <span class="meta" class:busy={loading && on && !error} role="status" aria-live="polite">
     {#if error}<span class="err">{error}</span>
-    {:else if !on}Type above, or choose filters.
-    {:else if loading && !total}Searching…
-    {:else}{total.toLocaleString()} {total === 1 ? 'result' : 'results'}{#if total > count}<span class="cut">, the first {count} shown</span>{/if}{/if}
+    {:else if !on}{tx('Type above, or choose filters.')}
+    {:else if loading && !total}{tx('Searching…')}
+    {:else}{tx(total === 1 ? '{n} result' : '{n} results', { n: total.toLocaleString() })}{#if total > count}<span class="cut">{tx(', the first {n} shown', { n: count })}</span>{/if}{/if}
   </span>
-  {#if !phone}<button class="tab saved" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>Saved</button>{/if}
-  <button class="iconbtn close" aria-label="Close search" title="Close search" onclick={onClose}><Icon name="close" size={17} /></button>
+  {#if !phone}<button class="tab saved" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>{tx('Saved')}</button>{/if}
+  <button class="iconbtn close" aria-label={tx('Close search')} title={tx('Close search')} onclick={onClose}><Icon name="close" size={17} /></button>
   {#if q.trim()}
-    <div class="hints" role="group" aria-label="Suggestions">
+    <div class="hints" role="group" aria-label={tx('Suggestions')}>
       {#each hints as h (h.kind + h.name)}
         <button class="opt" title={h.alt} onclick={() => pickHint(h)}><small>{h.what}</small>{h.name}<i>{h.count}</i></button>
-      {:else}<span class="none">{terms ? 'No tag, voice or circle has this in its name.' : ''}</span>{/each}
+      {:else}<span class="none">{terms ? tx('No tag, voice or circle has this in its name.') : ''}</span>{/each}
     </div>
   {/if}
 </div>
 
 {#if phone}<div class="room" style:height="{resting && open ? sheetH : stripH}px"></div>{/if}
 
-<section class="sheet" class:phone class:held bind:this={sheet} aria-label="Filters"
+<section class="sheet" class:phone class:held bind:this={sheet} aria-label={tx('Filters')}
   style={phone ? `height:${sheetH}px; transform:translate3d(0, ${shift}px, 0)` : undefined}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="top" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onclickcapture={stopClick}>
     <div class="strip" bind:offsetHeight={stripH}>
       {#if phone}
-        <button class="grip" aria-label={open ? 'Hide the filters' : 'Show the filters'} aria-expanded={open} aria-controls="filters" onclick={() => go(!open)} onkeydown={key}><span></span></button>
+        <button class="grip" aria-label={open ? tx('Hide the filters') : tx('Show the filters')} aria-expanded={open} aria-controls="filters" onclick={() => go(!open)} onkeydown={key}><span></span></button>
       {/if}
       <div class="line">
-        <div class="chosen" role="group" aria-label="Filters in use">
+        <div class="chosen" role="group" aria-label={tx('Filters in use')}>
           {#each chosen as a (a.key)}
-            <button class="opt in" class:out={a.out} aria-label="Remove {a.out ? 'not ' : ''}{a.label}" onclick={() => onChange(a.without)}>
-              <span class="what">{a.out ? 'Not ' : ''}{a.label}</span><Icon name="close" size={12} />
+            <button class="opt in" class:out={a.out} aria-label={tx(a.out ? 'Remove not {name}' : 'Remove {name}', { name: a.label })} onclick={() => onChange(a.without)}>
+              <span class="what">{a.out ? tx('Not ') : ''}{a.label}</span><Icon name="close" size={12} />
             </button>
-          {:else}<span class="none">No filters in use</span>{/each}
+          {:else}<span class="none">{tx('No filters in use')}</span>{/each}
         </div>
-        {#if chosen.length > 1}<button class="clear" onclick={clear}>Clear</button>{/if}
+        {#if chosen.length > 1}<button class="clear" onclick={clear}>{tx('Clear')}</button>{/if}
         {#if phone}
-          <button class="iconbtn turn" class:open aria-label={open ? 'Hide the filters' : 'Show the filters'} aria-expanded={open} aria-controls="filters" onclick={() => go(!open)}><Icon name="chevron" size={17} /></button>
+          <button class="iconbtn turn" class:open aria-label={open ? tx('Hide the filters') : tx('Show the filters')} aria-expanded={open} aria-controls="filters" onclick={() => go(!open)}><Icon name="chevron" size={17} /></button>
         {/if}
       </div>
     </div>
-    <div class="tabs" role="group" aria-label="Kinds of filters" inert={phone && !open}>
+    <div class="tabs" role="group" aria-label={tx('Kinds of filters')} inert={phone && !open}>
       {#each SECTIONS as s (s.v)}
         {@const n = used(s.v)}
-        <button class="tab" aria-expanded={section === s.v} aria-controls="filters" onclick={() => pick(s.v)}>{s.label}{#if n}<b>{n}</b>{/if}</button>
+        <button class="tab" aria-expanded={section === s.v} aria-controls="filters" onclick={() => pick(s.v)}>{tx(s.label)}{#if n}<b>{n}</b>{/if}</button>
       {/each}
-      {#if phone}<button class="tab" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>Saved</button>{/if}
+      {#if phone}<button class="tab" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>{tx('Saved')}</button>{/if}
     </div>
   </div>
   <div class="body" id="filters" class:shut={!section} inert={phone && !open}>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import type { Entry } from '../lib/api'
   import { filesApi, nameOf, type UpPlan } from '../lib/files'
@@ -31,7 +32,7 @@
   const count = $derived((inside ?? []).reduce((s, p) => s + (p.error ? 0 : p.count), 0))
   const target = (l: UpPlan[] | null) => {
     const to = [...new Set((l ?? []).filter((p) => !p.error).map((p) => p.to))]
-    return to.length === 1 ? `“${shown(to[0])}”` : `${to.length} folders`
+    return to.length === 1 ? `“${shown(to[0])}”` : t('{n} folders', { n: to.length })
   }
   function go() {
     const p = paths, c = contents
@@ -47,26 +48,26 @@
   </label>
 {/snippet}
 
-<Sheet title="Move up one level" hint={one ? shown(entries[0].path, entries[0].name) : `${entries.length.toLocaleString()} items`} {onClose}>
+<Sheet title={t('Move up one level')} hint={one ? shown(entries[0].path, entries[0].name) : t('{n} items', { n: entries.length.toLocaleString() })} {onClose}>
   {#if error}<p class="bad" role="alert">{error}</p>
   {:else if folders}
-    <div class="choices" role="radiogroup" aria-label="What to move">
-      {@render choice(false, one ? 'The folder itself' : 'The folders themselves', !self ? 'Looking…' : can(self) ? `${one ? 'Goes' : 'Go'} to ${target(self)}, with everything in ${one ? 'it' : 'them'}.` : self[0]?.error ?? '', can(self))}
-      {@render choice(true, one ? 'What is in the folder' : 'What is in the folders', !inside ? 'Looking…' : can(inside) ? (count ? `${count.toLocaleString()} ${count === 1 ? 'item goes' : 'items go'} to ${target(inside)}. ${one ? 'The empty folder goes' : 'The empty folders go'} to Delete.` : `${one ? 'It is empty and goes' : 'They are empty and go'} to Delete.`) : inside[0]?.error ?? '', can(inside))}
+    <div class="choices" role="radiogroup" aria-label={t('What to move')}>
+      {@render choice(false, one ? t('The folder itself') : t('The folders themselves'), !self ? t('Looking…') : can(self) ? t(one ? 'Goes to {to}, with everything in it.' : 'Go to {to}, with everything in them.', { to: target(self) }) : self[0]?.error ?? '', can(self))}
+      {@render choice(true, one ? t('What is in the folder') : t('What is in the folders'), !inside ? t('Looking…') : can(inside) ? (count ? t(count === 1 ? '{n} item goes to {to}.' : '{n} items go to {to}.', { n: count.toLocaleString(), to: target(inside) }) + ' ' + t(one ? 'The empty folder goes to Delete.' : 'The empty folders go to Delete.') : t(one ? 'It is empty and goes to Delete.' : 'They are empty and go to Delete.')) : inside[0]?.error ?? '', can(inside))}
     </div>
   {:else}
-    <p class="say">{!self ? 'Looking…' : can(self) ? `${one ? 'It goes' : 'They go'} to ${target(self)}.` : self[0]?.error}</p>
+    <p class="say">{!self ? t('Looking…') : can(self) ? t(one ? 'It goes to {to}.' : 'They go to {to}.', { to: target(self) }) : self[0]?.error}</p>
   {/if}
   {#if numbered.length}
     <div class="note">
-      <p>{numbered.length === 1 ? 'One name is' : `${numbered.length} names are`} taken there. Nothing is replaced:</p>
+      <p>{t(numbered.length === 1 ? 'One name is taken there. Nothing is replaced:' : '{n} names are taken there. Nothing is replaced:', { n: numbered.length })}</p>
       <ul>{#each numbered.slice(0, 4) as [a, b], i (i)}<li>{a} <span>→</span> <b>{b}</b></li>{/each}</ul>
     </div>
   {/if}
-  {#if refused.length && can(plan)}<p class="note">{refused.length === 1 ? `“${shown(refused[0].path, refused[0].name)}” stays: ${refused[0].error}` : `${refused.length} stay where they are. ${refused[0].error}`}</p>{/if}
+  {#if refused.length && can(plan)}<p class="note">{refused.length === 1 ? `${t('“{name}” stays', { name: shown(refused[0].path, refused[0].name) })}: ${t(refused[0].error ?? '')}` : t('{n} stay where they are. {error}', { n: refused.length, error: t(refused[0].error ?? '') })}</p>{/if}
   {#snippet foot(close)}
-    <button class="btn" onclick={close}>Cancel</button>
-    <button class="btn primary" data-first disabled={!can(plan)} onclick={go}>Move up</button>
+    <button class="btn" onclick={close}>{t('Cancel')}</button>
+    <button class="btn primary" data-first disabled={!can(plan)} onclick={go}>{t('Move up')}</button>
   {/snippet}
 </Sheet>
 

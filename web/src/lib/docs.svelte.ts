@@ -1,4 +1,5 @@
 // Text and PDF files read in the app: which one is open, and the server call for the text.
+import { msg } from './i18n.svelte'
 import { call, type Entry } from './api'
 
 const TEXT = /\.(txt|md|log|lrc|srt|vtt|ass|ssa|nfo|json|csv)$/i
@@ -7,7 +8,7 @@ export const isPdf = (e: Entry) => e.kind !== 'dir' && /\.pdf$/i.test(e.name)
 export const isDoc = (e: Entry) => isText(e) || isPdf(e)
 
 export const CHARSETS = [
-  { value: '', label: 'Auto' }, { value: 'utf-8', label: 'UTF-8' }, { value: 'shift_jis', label: 'Shift JIS' },
+  { value: '', label: msg('Auto') }, { value: 'utf-8', label: 'UTF-8' }, { value: 'shift_jis', label: msg('Shift JIS') },
   { value: 'euc-jp', label: 'EUC-JP' }, { value: 'gbk', label: 'GBK' }, { value: 'big5', label: 'Big5' },
   { value: 'utf-16', label: 'UTF-16' },
 ]

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, msg, locale } from '../lib/i18n.svelte'
   import { ApiError } from '../lib/api'
   import { filesApi, type Deleted, type Purging } from '../lib/files'
   import { files, LOST } from '../lib/files.svelte'
@@ -22,7 +23,7 @@
       error = ''
       picked = new Set([...picked].filter((p) => l.some((d) => d.path === p)))
       if (!going && asked?.some((a) => !l.some((d) => d.path === a.path && a.stamp.startsWith(d.stamp + '.')))) asked = null
-    } catch (e) { error = (e as Error).message || 'The server could not be reached.' }
+    } catch (e) { error = (e as Error).message || t('The server could not be reached.') }
   }
   $effect(() => { void files.changes; void load() })
 
@@ -32,7 +33,7 @@
   // Only what this app put there can go; the rest is somebody else's.
   const doomed = $derived(chosen.length ? chosen : free)
   const size = (l: Deleted[]) => l.reduce((s, d) => s + d.size, 0)
-  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  const DAY = $derived(new Intl.DateTimeFormat(locale(), { year: 'numeric', month: '2-digit', day: '2-digit' }))
 
   function toggle(p: string) {
     const n = new Set(picked)
@@ -50,10 +51,10 @@
     try {
       const l = (await filesApi.purgePlan(doomed)).items
       const ok = l.filter((p) => !p.error), bad = l.filter((p) => p.error)
-      left = bad.length ? `${bad.length === 1 ? `“${title(bad[0].path)}” stays` : `${bad.length} stay`}: ${bad[0].error}` : ''
+      left = bad.length ? `${bad.length === 1 ? t('“{name}” stays', { name: title(bad[0].path) }) : t('{n} stay', { n: bad.length })}: ${t(bad[0].error ?? '')}` : ''
       if (ok.length) asked = ok
-      else files.say('Nothing can be removed', bad[0]?.error ?? '')
-    } catch (e) { files.say('Nothing was removed', (e as Error).message) }
+      else files.say(msg('Nothing can be removed'), bad[0]?.error ?? '')
+    } catch (e) { files.say(msg('Nothing was removed'), (e as Error).message) }
     counting = false
   }
   const askFiles = $derived((asked ?? []).reduce((s, p) => s + p.files, 0))
@@ -65,9 +66,9 @@
     try {
       const r = await filesApi.purge(list)
       const bad = r.failed.length
-      files.say(r.done.length ? `Removed ${r.done.length === 1 ? '1 item' : r.done.length + ' items'} for good` : 'Nothing was removed',
-        bad ? `${bad} of ${n} could not be removed. ${r.failed[0].error}` : bytes ? `${humanSize(bytes)} freed.` : '')
-    } catch (e) { files.say(e instanceof ApiError ? 'Nothing was removed' : 'No answer from the server', e instanceof ApiError ? e.message : LOST) }
+      files.say(r.done.length ? t(r.done.length === 1 ? 'Removed {n} item for good' : 'Removed {n} items for good', { n: r.done.length }) : msg('Nothing was removed'),
+        bad ? t('{bad} of {n} could not be removed. {error}', { bad, n, error: t(r.failed[0].error) }) : bytes ? t('{size} freed.', { size: humanSize(bytes) }) : '')
+    } catch (e) { files.say(e instanceof ApiError ? msg('Nothing was removed') : msg('No answer from the server'), e instanceof ApiError ? e.message : LOST) }
     going = false
     files.working = null
     asked = null
@@ -81,19 +82,19 @@
     return shown(path, words, d && was(d))
   }
   const about = (d: Deleted) => [
-    d.partial ? 'Partly removed. What is left can only be removed too' : d.from !== undefined ? `From ${title(d.path, d.from)}` : 'Not put there by this app, so it is left alone', d.at ? DAY.format(d.at) : '', d.dir && d.id ? `${d.files} ${d.files === 1 ? 'file' : 'files'}` : '',
-    d.offline ? `${d.drive} is not connected` : '',
+    d.partial ? t('Partly removed. What is left can only be removed too') : d.from !== undefined ? t('From {name}', { name: title(d.path, d.from) }) : t('Not put there by this app, so it is left alone'), d.at ? DAY.format(d.at) : '', d.dir && d.id ? t(d.files === 1 ? '{n} file' : '{n} files', { n: d.files }) : '',
+    d.offline ? t('{drive} is not connected', { drive: d.drive }) : '',
   ].filter(Boolean).join(' · ')
 </script>
 
 <header>
-  <h3>Deleted files</h3>
-  <p>They stay in the Delete folder of their drive until you remove them for good.</p>
+  <h3>{t('Deleted files')}</h3>
+  <p>{t('They stay in the Delete folder of their drive until you remove them for good.')}</p>
 </header>
 <div class="list" aria-busy={items === null}>
-  {#if error}<p class="empty bad" role="alert">{error} <button class="btn" onclick={load}>Try again</button></p>
+  {#if error}<p class="empty bad" role="alert">{error} <button class="btn" onclick={load}>{t('Try again')}</button></p>
   {:else if items === null}{#each [1, 2, 3, 4] as i (i)}<div class="ghost"></div>{/each}
-  {:else if !items.length}<div class="empty"><Icon name="trash" size={28} /><b>Nothing here</b><span>Select files in a list and press Delete. They wait here in case you want them back.</span></div>
+  {:else if !items.length}<div class="empty"><Icon name="trash" size={28} /><b>{t('Nothing here')}</b><span>{t('Select files in a list and press Delete. They wait here in case you want them back.')}</span></div>
   {:else}
     <ul>
       {#each items as d (d.path)}
@@ -112,13 +113,13 @@
 {#if items?.length}
   <footer class:ask={asked}>
     {#if asked}
-      <p role="alert"><b>Remove {asked.length === 1 ? `“${title(asked[0].path)}”` : `${asked.length.toLocaleString()} items`} for good?</b> {askFiles.toLocaleString()} {askFiles === 1 ? 'file' : 'files'}, {humanSize(askBytes)}. This can't be undone.{#if left} {left}{/if}</p>
-      <button class="btn" onclick={() => (asked = null)} disabled={going}>Keep them</button>
-      <button class="btn danger" onclick={purge} disabled={going || files.busy}>{going ? 'Removing…' : 'Remove for good'}</button>
+      <p role="alert"><b>{asked.length === 1 ? t('Remove “{name}” for good?', { name: title(asked[0].path) }) : t('Remove {n} items for good?', { n: asked.length.toLocaleString() })}</b> {t(askFiles === 1 ? '{n} file, {size}. This can\'t be undone.' : '{n} files, {size}. This can\'t be undone.', { n: askFiles.toLocaleString(), size: humanSize(askBytes) })}{#if left} {left}{/if}</p>
+      <button class="btn" onclick={() => (asked = null)} disabled={going}>{t('Keep them')}</button>
+      <button class="btn danger" onclick={purge} disabled={going || files.busy}>{going ? t('Removing…') : t('Remove for good')}</button>
     {:else}
-      <span class="sum">{chosen.length ? `${chosen.length.toLocaleString()} chosen · ${humanSize(size(chosen))}` : `${items.length.toLocaleString()} ${items.length === 1 ? 'item' : 'items'} · ${humanSize(size(items))}`}</span>
-      <button class="btn" disabled={!doomed.length || files.busy || counting} onclick={ask}>{counting ? 'Counting…' : chosen.length ? 'Remove for good…' : 'Empty Delete…'}</button>
-      <button class="btn primary" disabled={!back.length || files.busy} onclick={restore}>Put back</button>
+      <span class="sum">{chosen.length ? t('{n} chosen · {size}', { n: chosen.length.toLocaleString(), size: humanSize(size(chosen)) }) : t(items.length === 1 ? '{n} item · {size}' : '{n} items · {size}', { n: items.length.toLocaleString(), size: humanSize(size(items)) })}</span>
+      <button class="btn" disabled={!doomed.length || files.busy || counting} onclick={ask}>{counting ? t('Counting…') : chosen.length ? t('Remove for good…') : t('Empty Delete…')}</button>
+      <button class="btn primary" disabled={!back.length || files.busy} onclick={restore}>{t('Put back')}</button>
     {/if}
   </footer>
 {/if}

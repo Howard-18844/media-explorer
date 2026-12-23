@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
+  import { msg, t as tx } from '../lib/i18n.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import { onMount } from 'svelte'
@@ -123,7 +125,7 @@
   // The page can't change the phone's brightness, so in a browser it dims the picture instead.
   let dim = $state(1)
   const FITS = ['contain', 'cover', 'fill'] as const
-  const FIT_LABEL = { contain: 'Fit', cover: 'Crop', fill: 'Stretch' }
+  const FIT_LABEL = { contain: msg('Fit'), cover: msg('Crop'), fill: msg('Stretch') }
   let fit = $state<(typeof FITS)[number]>('contain')
   let lockTimer: ReturnType<typeof setTimeout> | undefined
   function showUnlock() {
@@ -227,7 +229,7 @@
       <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
     </button>
     <div class="titles">
-      <span class="title" title={cur && tipOf(cur)}>{cur ? nameOf(cur) : ''}</span>
+      <span class="title" lang={jaLang(cur ? nameOf(cur) : '')} title={cur && tipOf(cur)}>{cur ? nameOf(cur) : ''}</span>
       {#if sfw.beside(cur?.path, player.source.title)}<span class="from">{player.source.title}</span>{/if}
     </div>
     {#if cur && !isAudio}
@@ -236,7 +238,7 @@
     {#if native && cur && !isAudio && player.fullscreen}<button class="fit" title={say('Turn the picture')} aria-pressed={player.vertical} onclick={() => player.rotate()}>{say('Rotate')}</button>{/if}
     {#if cur && player.canMx}<button class="fit" title={say('Continue in MX Player Pro')} onclick={() => player.openMx()}>MX</button>{/if}
     <!-- It names the language it changes to, in that language. -->
-    <button class="fit" lang={playerText.lang === 'zh' ? 'en' : 'zh-Hant'} title={playerText.lang === 'zh' ? 'Show the player in English' : '播放器改用繁體中文'} onclick={() => playerText.toggle()}>{playerText.lang === 'zh' ? 'EN' : '中文'}</button>
+    <button class="fit" lang={playerText.lang === 'zh' ? 'en' : 'zh-Hant'} title={playerText.lang === 'zh' ? 'Show the site in English' : '改用繁體中文'} onclick={() => playerText.toggle()}>{playerText.lang === 'zh' ? 'EN' : '中文'}</button>
     {#if cur}<div class="topmarks"><MarkButtons entry={cur} {onMark} {say} compact /></div>{/if}
   </div>
 

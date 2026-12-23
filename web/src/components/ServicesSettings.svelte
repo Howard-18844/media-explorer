@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, locale } from '../lib/i18n.svelte'
   import { untrack } from 'svelte'
   import { api, type ServiceChange, type ServiceSettings, type ServiceUsage } from '../lib/api'
 
@@ -64,7 +65,7 @@
       const s = await api.saveServices(c)
       fill(s)
       onSaved(s)
-      msg = 'Saved'
+      msg = t('Saved')
       bad = false
     } catch (e) {
       msg = (e as Error).message
@@ -107,13 +108,13 @@
     await Promise.all(all.filter((s) => s === 'proxy' ? st.proxy.host || st.proxy.fromEnv : usage(s).ready || (s === 'nvidia' ? st.nvidia.hasKey : s === 'gemini' ? st.gemini.hasKey : st.vision.hasKey)).map(check))
   }
 
-  const when = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const when = (ms: number) => new Date(ms).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   const usage = (svc: ServiceUsage['service']) => st.usage.find((u) => u.service === svc)!
   function status(u: ServiceUsage): { text: string; tone: 'off' | 'ok' | 'rest' } {
-    if (!u.ready) return { text: u.service === 'nvidia' ? 'No key' : st.proxy.host || st.proxy.fromEnv ? 'No key' : 'Needs a key and the proxy', tone: 'off' }
-    if (u.restUntil) return { text: 'Resting until ' + when(u.restUntil), tone: 'rest' }
-    if (u.used >= u.limit) return { text: 'Used up until ' + when(u.resetsAt), tone: 'rest' }
-    return { text: 'Ready', tone: 'ok' }
+    if (!u.ready) return { text: u.service === 'nvidia' ? t('No key') : st.proxy.host || st.proxy.fromEnv ? t('No key') : t('Needs a key and the proxy'), tone: 'off' }
+    if (u.restUntil) return { text: t('Resting until ') + when(u.restUntil), tone: 'rest' }
+    if (u.used >= u.limit) return { text: t('Used up until ') + when(u.resetsAt), tone: 'rest' }
+    return { text: t('Ready'), tone: 'ok' }
   }
 </script>
 
@@ -121,7 +122,7 @@
   {@const s = status(u)}
   <div class="meter">
     <span class="pill {s.tone}">{s.text}</span>
-    <span class="count">{u.used} of {u.limit} {u.per === 'day' ? 'today' : 'this month'}</span>
+    <span class="count">{t(u.per === 'day' ? '{n} of {total} today' : '{n} of {total} this month', { n: u.used, total: u.limit })}</span>
     <span class="bar" aria-hidden="true"><span style:width="{Math.min(100, (u.used / Math.max(1, u.limit)) * 100)}%"></span></span>
   </div>
   {#if u.error}<p class="bad">{u.error}</p>{/if}
@@ -130,10 +131,10 @@
 {#snippet checker(svc: Svc, what: string)}
   {@const c = checks[svc]}
   <div class="check">
-    <button class="btn" disabled={c === 'busy' || saving} onclick={() => check(svc)}>{c === 'busy' ? 'Testing…' : 'Test ' + what}</button>
+    <button class="btn" disabled={c === 'busy' || saving} onclick={() => check(svc)}>{c === 'busy' ? t('Testing…') : t('Test ') + what}</button>
     {#if c && c !== 'busy'}
       <span class="result" class:ok={c.ok} role="status">
-        {#if c.ok}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg><b>Working</b>{:else}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg><b>Not working</b>{/if}
+        {#if c.ok}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg><b>{t('Working')}</b>{:else}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg><b>{t('Not working')}</b>{/if}
         <span>{c.detail}</span>
       </span>
     {/if}
@@ -141,79 +142,79 @@
 {/snippet}
 
 {#snippet keyField(id: string, has: boolean, ph: string, onRemove: () => void)}
-  <label for={id}>API key</label>
+  <label for={id}>{t('API key')}</label>
   <div class="keyrow">
-    <input {id} class="f" type="password" placeholder={has ? 'Saved. Type a new one to replace it' : ph} autocomplete="off"
+    <input {id} class="f" type="password" placeholder={has ? t('Saved. Type a new one to replace it') : ph} autocomplete="off"
       value={id === 'nv-key' ? nvKey : id === 'gm-key' ? gmKey : vsKey}
       oninput={(e) => { const v = e.currentTarget.value; if (id === 'nv-key') nvKey = v; else if (id === 'gm-key') gmKey = v; else vsKey = v }} />
-    {#if has}<button class="link" disabled={saving} onclick={onRemove}>Remove</button>{/if}
+    {#if has}<button class="link" disabled={saving} onclick={onRemove}>{t('Remove')}</button>{/if}
   </div>
 {/snippet}
 
 <div class="block">
-  <div class="head"><h4>Proxy</h4>
-    {#if st.proxy.host}<button class="link" disabled={saving} onclick={clearProxy}>Remove the proxy</button>{/if}</div>
-  <p class="hint">DLsite, Gemini and Google Vision are asked through it; Google's services never without it.
-    {#if st.proxy.fromEnv}The server's own proxy (from .env) is used until you set one here.{/if}</p>
+  <div class="head"><h4>{t('Proxy')}</h4>
+    {#if st.proxy.host}<button class="link" disabled={saving} onclick={clearProxy}>{t('Remove the proxy')}</button>{/if}</div>
+  <p class="hint">{t('DLsite, Gemini and Google Vision are asked through it; Google\'s services never without it.')}
+    {#if st.proxy.fromEnv}{t('The server\'s own proxy (from .env) is used until you set one here.')}{/if}</p>
   <div class="grid two">
-    <div class="fld"><label for="px-host">IP or host</label><input id="px-host" class="f" placeholder="203.0.113.5" bind:value={host} autocomplete="off" spellcheck="false" /></div>
-    <div class="fld"><label for="px-port">Port</label><input id="px-port" class="f" inputmode="numeric" placeholder="8080" bind:value={port} autocomplete="off" /></div>
-    <div class="fld"><label for="px-user">User name</label><input id="px-user" class="f" bind:value={user} autocomplete="off" spellcheck="false" /></div>
-    <div class="fld"><label for="px-pass">Password</label><input id="px-pass" class="f" type="password" placeholder={st.proxy.hasPassword ? 'Saved' : ''} bind:value={password} autocomplete="new-password" /></div>
+    <div class="fld"><label for="px-host">{t('IP or host')}</label><input id="px-host" class="f" placeholder="203.0.113.5" bind:value={host} autocomplete="off" spellcheck="false" /></div>
+    <div class="fld"><label for="px-port">{t('Port')}</label><input id="px-port" class="f" inputmode="numeric" placeholder="8080" bind:value={port} autocomplete="off" /></div>
+    <div class="fld"><label for="px-user">{t('User name')}</label><input id="px-user" class="f" bind:value={user} autocomplete="off" spellcheck="false" /></div>
+    <div class="fld"><label for="px-pass">{t('Password')}</label><input id="px-pass" class="f" type="password" placeholder={st.proxy.hasPassword ? t('Saved') : ''} bind:value={password} autocomplete="new-password" /></div>
   </div>
-  {@render checker('proxy', 'the proxy')}
+  {@render checker('proxy', t('the proxy'))}
 </div>
 
-<p class="lead">When a folder's name finds nothing, its picture is read by NVIDIA, then Gemini, then searched with Google Vision. Each stops at the number you set, so nothing past the free allowance is sent.</p>
+<p class="lead">{t('When a folder\'s name finds nothing, its picture is read by NVIDIA, then Gemini, then searched with Google Vision. Each stops at the number you set, so nothing past the free allowance is sent.')}</p>
 
 <div class="block">
-  <div class="head"><h4>NVIDIA</h4><span class="tag">Reads covers and translates names</span></div>
+  <div class="head"><h4>NVIDIA</h4><span class="tag">{t('Reads covers and translates names')}</span></div>
   {@render meter(usage('nvidia'))}
   <div class="grid">
     {@render keyField('nv-key', st.nvidia.hasKey, 'nvapi-…', () => save({ nvidiaKey: '' }))}
-    <label for="nv-daily">Most a day</label><input id="nv-daily" class="f short" inputmode="numeric" bind:value={nvDaily} />
+    <label for="nv-daily">{t('Most a day')}</label><input id="nv-daily" class="f short" inputmode="numeric" bind:value={nvDaily} />
   </div>
   <details>
-    <summary>Models</summary>
+    <summary>{t('Models')}</summary>
     <div class="grid">
-      <label for="nv-vision">Reads pictures</label><input id="nv-vision" class="f" bind:value={nvVision} spellcheck="false" />
-      <label for="nv-text">Translates</label><input id="nv-text" class="f" bind:value={nvText} spellcheck="false" />
+      <label for="nv-vision">{t('Reads pictures')}</label><input id="nv-vision" class="f" bind:value={nvVision} spellcheck="false" />
+      <label for="nv-text">{t('Translates')}</label><input id="nv-text" class="f" bind:value={nvText} spellcheck="false" />
     </div>
   </details>
-  <p class="hint">Free from build.nvidia.com, no card needed. The test uses 1 request.</p>
+  <p class="hint">{t('Free from build.nvidia.com, no card needed. The test uses 1 request.')}</p>
   {@render checker('nvidia', 'NVIDIA')}
 </div>
 
 <div class="block">
-  <div class="head"><h4>Gemini</h4><span class="tag">Reads covers</span></div>
+  <div class="head"><h4>Gemini</h4><span class="tag">{t('Reads covers')}</span></div>
   {@render meter(usage('gemini'))}
   <div class="grid">
     {@render keyField('gm-key', st.gemini.hasKey, 'AIza…', () => save({ geminiKey: '' }))}
-    <label for="gm-daily">Most a day</label><input id="gm-daily" class="f short" inputmode="numeric" bind:value={gmDaily} />
+    <label for="gm-daily">{t('Most a day')}</label><input id="gm-daily" class="f short" inputmode="numeric" bind:value={gmDaily} />
   </div>
   <details>
-    <summary>Model</summary>
-    <div class="grid"><label for="gm-model">Model</label><input id="gm-model" class="f" bind:value={gmModel} spellcheck="false" /></div>
+    <summary>{t('Model')}</summary>
+    <div class="grid"><label for="gm-model">{t('Model')}</label><input id="gm-model" class="f" bind:value={gmModel} spellcheck="false" /></div>
   </details>
-  <p class="hint">Make the key in Google AI Studio in a project with no billing account: it then stays free and can't charge you. Google may use free requests to improve its products. The test is free.</p>
+  <p class="hint">{t('Make the key in Google AI Studio in a project with no billing account: it then stays free and can\'t charge you. Google may use free requests to improve its products. The test is free.')}</p>
   {@render checker('gemini', 'Gemini')}
 </div>
 
 <div class="block">
-  <div class="head"><h4>Google Vision</h4><span class="tag">Finds pages showing the picture</span></div>
+  <div class="head"><h4>Google Vision</h4><span class="tag">{t('Finds pages showing the picture')}</span></div>
   {@render meter(usage('vision'))}
   <div class="grid">
     {@render keyField('vs-key', st.vision.hasKey, 'AIza…', () => save({ visionKey: '' }))}
-    <label for="vs-month">Most a month</label><input id="vs-month" class="f short" inputmode="numeric" bind:value={vsMonthly} />
+    <label for="vs-month">{t('Most a month')}</label><input id="vs-month" class="f short" inputmode="numeric" bind:value={vsMonthly} />
   </div>
-  <p class="hint">Needs billing turned on in Google Cloud. The first 1,000 a month are free; the app never sends more than {st.vision.max}, counted in Pacific time as Google does. Use this key for this app only. The test sends no picture, so it is free.</p>
+  <p class="hint">{t('Needs billing turned on in Google Cloud. The first 1,000 a month are free; the app never sends more than {n}, counted in Pacific time as Google does. Use this key for this app only. The test sends no picture, so it is free.', { n: st.vision.max })}</p>
   {@render checker('vision', 'Google Vision')}
 </div>
 
 <div class="savebar">
-  <button class="btn all" disabled={saving} onclick={checkAll}>Test everything</button>
-  {#if msg}<span class:bad class="msg" role="status">{msg}</span>{:else if dirty}<span class="msg">Unsaved changes</span>{/if}
-  <button class="primary" disabled={saving || !dirty} onclick={() => save()}>{saving ? 'Saving…' : 'Save'}</button>
+  <button class="btn all" disabled={saving} onclick={checkAll}>{t('Test everything')}</button>
+  {#if msg}<span class:bad class="msg" role="status">{msg}</span>{:else if dirty}<span class="msg">{t('Unsaved changes')}</span>{/if}
+  <button class="primary" disabled={saving || !dirty} onclick={() => save()}>{saving ? t('Saving…') : t('Save')}</button>
 </div>
 
 <style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { tr } from '../lib/translate.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { blockedTags } from '../lib/blocked.svelte'
@@ -55,10 +56,10 @@
   <!-- With nothing to resume this one line is all the head the page needs. -->
   <div class="top" class:idle={items !== null && !first}>
     {#if items !== null && !first}
-      <p>{failed ? 'Your history did not load. Reload to try again.' : 'Nothing in progress'}</p>
+      <p>{failed ? t('Your history did not load. Reload to try again.') : t('Nothing in progress')}</p>
     {/if}
-    <button class="btn" onclick={() => onGo(ASK)}>What should I play?</button>
-    <button class="btn folders" aria-label="Folders" onclick={() => (choosing = true)}><Icon name="folder" /><span>Folders</span></button>
+    <button class="btn" onclick={() => onGo(ASK)}>{t('What should I play?')}</button>
+    <button class="btn folders" aria-label={t('Folders')} onclick={() => (choosing = true)}><Icon name="folder" /><span>{t('Folders')}</span></button>
   </div>
   {#if items === null}
     <div class="lead" aria-hidden="true"><div class="cover wait"></div></div>
@@ -66,7 +67,7 @@
     {@const c = first}
     <!-- What was playing last, as large as it deserves; its cover lights the page. -->
     {#if c.entry.thumb}<div class="glow" aria-hidden="true"><ThumbImg url={c.entry.thumb + '&v=512'} quiet fade /></div>{/if}
-    <section class="lead" class:offline={c.entry.offline} aria-label="Continue">
+    <section class="lead" class:offline={c.entry.offline} aria-label={t('Continue')}>
       <button class="cover" data-cover={c.folder} class:wide={c.entry.kind === 'video'} tabindex="-1" aria-hidden="true" onclick={() => open(c)}>
         {#if c.entry.thumb}<ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={56} />{:else}<KindIcon kind={c.entry.kind} size={56} />{/if}
       </button>
@@ -75,8 +76,8 @@
         <p class="sub">{sfw.beside(c.entry.path, nameOf(c.entry))}</p>
         <div class="line" aria-hidden="true"><span style="width:{fraction(c) * 100}%"></span></div>
         <div class="act">
-          <button class="btn primary" onclick={() => open(c)}><Icon name="play" fill />Resume</button>
-          <span class="where">{c.entry.offline ? 'Drive offline' : `${left(c)} left of ${fmtTime(c.durationMs)}`}</span>
+          <button class="btn primary" onclick={() => open(c)}><Icon name="play" fill />{t('Resume')}</button>
+          <span class="where">{c.entry.offline ? t('Drive offline') : t('{left} left of {total}', { left: left(c), total: fmtTime(c.durationMs) })}</span>
         </div>
       </div>
     </section>
@@ -85,12 +86,12 @@
 
   {#if rest.length}
     <section aria-labelledby="cw-title">
-      <h2 id="cw-title">Also in progress</h2>
+      <h2 id="cw-title">{t('Also in progress')}</h2>
       <ul class="row">
         {#each rest as c (c.entry.path)}
           <li>
             <button class="card" class:offline={c.entry.offline}
-              aria-label="{nameOf(c.entry)}, stopped at {fmtPair(c.positionMs, c.durationMs)}" onclick={() => open(c)}>
+              aria-label={t('{name}, stopped at {time}', { name: nameOf(c.entry), time: fmtPair(c.positionMs, c.durationMs) })} onclick={() => open(c)}>
               <div class="thumb" data-cover={c.folder}>
                 {#if c.entry.thumb}
                   <ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={40} />
@@ -103,7 +104,7 @@
               <div class="meta">
                 <span class="title" title={sfw.beside(c.entry.path, c.folder)}>{splitCode(sfw.name(c.entry.path, tr(c.folderName))).title}</span>
                 <span class="where" title={tipOf(c.entry)}>{sfw.beside(c.entry.path, nameOf(c.entry))}</span>
-                <span class="where">{c.entry.offline ? 'Drive offline' : left(c) + ' left'}</span>
+                <span class="where">{c.entry.offline ? t('Drive offline') : left(c) + t(' left')}</span>
               </div>
             </button>
           </li>
@@ -117,14 +118,14 @@
 
   {#if libs.length}
     <section aria-labelledby="lib-title">
-      <h2 id="lib-title">Libraries</h2>
+      <h2 id="lib-title">{t('Libraries')}</h2>
       <ul class="libs">
         {#each libs as l (l.id)}
           <li>
             <button class="lib" data-go={'lib:' + l.id} onclick={() => onGo('lib:' + l.id)}>
               <span class="icon" aria-hidden="true">{#if l.icon}{l.icon}{:else}<Icon name={l.type} size={22} />{/if}</span>
               <span class="lname">{l.name}</span>
-              <span class="lcount">{l.folders.length} {l.folders.length === 1 ? 'folder' : 'folders'}</span>
+              <span class="lcount">{l.folders.length} {l.folders.length === 1 ? t('folder') : t('folders')}</span>
               <Icon name="chevron" />
             </button>
           </li>

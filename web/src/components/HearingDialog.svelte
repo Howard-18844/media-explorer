@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { msg } from '../lib/i18n.svelte'
   import { onDestroy, onMount } from 'svelte'
   import { player } from '../lib/player.svelte'
   import { fill } from '../lib/soundWords'
-  import { playerText, say } from '../lib/playerText.svelte'
+  import { say } from '../lib/playerText.svelte'
+  import { locale } from '../lib/i18n.svelte'
   import { setOverlay } from '../lib/overlay'
   import { soundStore } from '../lib/soundStore.svelte'
   import { activeProfile, LIMIT_DEFAULT, LIMIT_MAX, PROFILES_MAX, type Profile, type SoundSettings } from '../lib/soundSettings'
@@ -131,10 +133,10 @@
   const canCompare = $derived(!!player.info && player.info.mode !== 'unsupported' && !!saved && !player.paused)
   const compare = $derived(player.compare ?? (s.hearing.on ? 'with' : 'without'))
   const kind = (p: Profile) => {
-    const day = new Date(p.at).toLocaleDateString(playerText.lang === 'zh' ? 'zh-Hant' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    const day = new Date(p.at).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })
     return `${say(Object.keys(p.left).length ? 'Full test' : 'Centred')}, ${day}`
   }
-  const TITLES: Record<Step, string> = { home: 'Hearing', new: 'New earphones', check: 'Before you start', tones: 'Listen for the tones', doubt: 'Not quite sure', centre: 'Centre the sound', quiet: 'Quietest you hear clearly', loud: 'Loudest that is comfortable' }
+  const TITLES: Record<Step, string> = { home: msg('Hearing'), new: msg('New earphones'), check: msg('Before you start'), tones: msg('Listen for the tones'), doubt: msg('Not quite sure'), centre: msg('Centre the sound'), quiet: msg('Quietest you hear clearly'), loud: msg('Loudest that is comfortable') }
 </script>
 
 {#snippet starting()}
@@ -180,8 +182,8 @@
           {#if unheard.length}<p class="hint">{say('One ear did not hear every tone. Those tones are left out of the correction; a hearing check is a good idea.')}</p>{/if}
           <div class="compare">
             <div class="seg" role="group" aria-label={say('Compare')}>
-              <button aria-pressed={compare === 'with'} disabled={!canCompare} onclick={() => player.setCompare('with')}>{say('With')}</button>
-              <button aria-pressed={compare === 'without'} disabled={!canCompare} onclick={() => player.setCompare('without')}>{say('Without')}</button>
+              <button aria-pressed={compare === 'with'} disabled={!canCompare} onclick={() => player.setCompare('with')}>{say('With|hearing')}</button>
+              <button aria-pressed={compare === 'without'} disabled={!canCompare} onclick={() => player.setCompare('without')}>{say('Without|hearing')}</button>
             </div>
             <span class="hint">{say(canCompare ? 'Both are equally loud, so you hear only the difference.' : 'Play something to compare with and without.')}</span>
           </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg } from '../lib/i18n.svelte'
   import { player } from '../lib/player.svelte'
   import { say } from '../lib/playerText.svelte'
   import { actions } from '../lib/actions.svelte'
@@ -16,7 +17,7 @@
   let look = $state(false) // one level down: how subtitles look
   const cur = $derived(player.current)
   const SLEEP = [15, 30, 45, 60, 90]
-  const REPEAT: { v: Repeat; label: string }[] = [{ v: 'off', label: 'Off' }, { v: 'all', label: 'All' }, { v: 'one', label: 'This one' }]
+  const REPEAT: { v: Repeat; label: string }[] = [{ v: 'off', label: msg('Off') }, { v: 'all', label: msg('All') }, { v: 'one', label: msg('This one') }]
   const sleeping = $derived(player.sleepTrack || player.sleepLeft > 0)
   const sign = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(1) + ' ' + say('s')
   $effect(() => { if (!open) look = false })

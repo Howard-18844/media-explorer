@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
   import { api, type TreeNode, type Volume } from '../lib/api'
@@ -47,7 +48,7 @@
   function driveInfo(n: TreeNode): string {
     const v = volumes.find((x) => (x.rel ? x.root + '/' + x.rel : x.root) === n.path)
     if (!v || !v.total) return ''
-    return ` · ${formatBytes(v.free ?? 0) || '0 B'} free of ${formatBytes(v.total)}`
+    return ' · ' + t('{free} free of {total}', { free: formatBytes(v.free ?? 0) || '0 B', total: formatBytes(v.total) })
   }
   function closed() {
     opener?.focus?.()
@@ -66,7 +67,7 @@
       <li>
         <div class="row">
           {#if n.hasChildren && !isOffline(n)}
-            <button class="twisty" aria-label={(open[n.path] ? 'Collapse ' : 'Expand ') + n.name}
+            <button class="twisty" aria-label={(open[n.path] ? t('Collapse ') : t('Expand ')) + n.name}
               aria-expanded={!!open[n.path]} onclick={() => toggleOpen(n)}><span class="chev" class:down={open[n.path]}><Icon name="chevron" size={12} /></span></button>
           {:else}
             <span class="twisty"></span>
@@ -85,17 +86,17 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dlg} aria-label="Choose folders" onclose={closed}
+<dialog bind:this={dlg} aria-label={t('Choose folders')} onclose={closed}
   onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="body">
-    <h2>Choose folders</h2>
+    <h2>{t('Choose folders')}</h2>
     <div class="tree">
-      {#if children[''] === undefined && !errors['']}<p class="muted">Loading…</p>{/if}
+      {#if children[''] === undefined && !errors['']}<p class="muted">{t('Loading…')}</p>{/if}
       {@render list('')}
     </div>
     <div class="actions">
-      <button onclick={() => dlg.close()}>Cancel</button>
-      <button class="primary" disabled={sel.length === 0} onclick={add}>Add {sel.length} {sel.length === 1 ? 'folder' : 'folders'}</button>
+      <button onclick={() => dlg.close()}>{t('Cancel')}</button>
+      <button class="primary" disabled={sel.length === 0} onclick={add}>{t(sel.length === 1 ? 'Add {n} folder' : 'Add {n} folders', { n: sel.length })}</button>
     </div>
   </div>
 </dialog>

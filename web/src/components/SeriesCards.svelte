@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { actions } from '../lib/actions.svelte'
   import { seriesLoc } from '../lib/nav'
   import { sfw } from '../lib/sfw.svelte'
@@ -29,14 +31,14 @@
 </script>
 
 {#if shown.length}
-  <section aria-label="Series">
-    <h2>Series</h2>
+  <section aria-label={t('Series')}>
+    <h2>{t('Series')}</h2>
     <ul>
       {#each shown as s (s.id)}
         <li>
           <button onclick={() => onGo(seriesLoc(s.id))}>
             {#if s.cover}<RowThumb entry={s.cover} />{/if}
-            <span class="what"><span class="name">{s.cover ? sfw.name(s.cover.path, s.name) : s.name}</span><small>{s.count} episodes</small></span>
+            <span class="what"><span class="name" lang={jaLang(s.name)}>{s.cover ? sfw.name(s.cover.path, s.name) : s.name}</span><small>{t('{n} episodes', { n: s.count })}</small></span>
           </button>
         </li>
       {/each}

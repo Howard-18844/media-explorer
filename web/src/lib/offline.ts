@@ -1,4 +1,5 @@
 // Keeping things on the phone, which only the Android app can do.
+import { t } from './i18n.svelte'
 import { native } from './native'
 
 export const canKeep = !!native?.keepOffline
@@ -18,7 +19,7 @@ export function keptState(path: string): '' | 'queued' | 'paused' | 'failed' | '
 export function keepItem(path: string, hidden = false) {
   const state = canKeep ? keptState(path) : ''
   return {
-    label: state === 'done' ? 'On this phone\u2026' : state === 'queued' ? 'Downloading\u2026' : 'Keep on this phone',
+    label: state === 'done' ? t('On this phone\u2026') : state === 'queued' ? t('Downloading\u2026') : t('Keep on this phone'),
     hidden: hidden || !canKeep,
     // Asking again for a kept work fetches what has changed since.
     action: () => (state === 'queued' ? openKept() : native?.keepOffline?.(path)),

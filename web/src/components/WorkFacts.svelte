@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { TermKind, Work } from '../lib/api'
   import Icon from './Icon.svelte'
   import Rating from './Rating.svelte'
@@ -11,10 +12,10 @@
 
 <div class="facts">
   {#if work.rating}<Rating rating={work.rating} votes={work.votes} />{/if}
-  {#if playMs}<span title="Playing time">{fmtTime(playMs)}</span>{/if}
-  {#if work.age}<span class="age" title={AGE[work.age].label}>{work.age === 'all' ? AGE.all.label : AGE[work.age].short}</span>{/if}
-  {#if work.released}<button title="Released on this day. Show everything from this month" onclick={() => onTerm('month', work.released!.slice(0, 7))}>{work.released}</button>{/if}
-  {#if !secret}<a href={workLink(work)} target="_blank" rel="noopener noreferrer">{work.source === 'dlsite' ? 'DLsite' : 'r18.dev'}<Icon name="out" size={12} /><span class="say"> opens in a new tab</span></a>{/if}
+  {#if playMs}<span title={t('Playing time')}>{fmtTime(playMs)}</span>{/if}
+  {#if work.age}<span class="age" title={t(AGE[work.age].label)}>{t(work.age === 'all' ? AGE.all.label : AGE[work.age].short)}</span>{/if}
+  {#if work.released}<button title={t('Released on this day. Show everything from this month')} onclick={() => onTerm('month', work.released!.slice(0, 7))}>{work.released}</button>{/if}
+  {#if !secret}<a href={workLink(work)} target="_blank" rel="noopener noreferrer">{work.source === 'dlsite' ? 'DLsite' : t('r18.dev')}<Icon name="out" size={12} /><span class="say"> {t('opens in a new tab')}</span></a>{/if}
 </div>
 
 <style>

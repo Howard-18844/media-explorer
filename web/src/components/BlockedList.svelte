@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
   import { blockedTags } from '../lib/blocked.svelte'
@@ -15,7 +16,7 @@
   })
   async function set(tag: string, on: boolean) {
     error = ''
-    try { await blockedTags.set(tag, on) } catch (e) { error = (e as Error).message || 'That was not saved. Try again.' }
+    try { await blockedTags.set(tag, on) } catch (e) { error = (e as Error).message || tx('That was not saved. Try again.') }
   }
   function add(e: SubmitEvent) {
     e.preventDefault()
@@ -27,17 +28,17 @@
 </script>
 
 <div class="wrap">
-  <span class="name">Tags never to show</span>
-  <span class="hint">Works with one of these are left out of lists, searches and suggestions. A list says how many it leaves out and can show them.</span>
+  <span class="name">{tx('Tags never to show')}</span>
+  <span class="hint">{tx('Works with one of these are left out of lists, searches and suggestions. A list says how many it leaves out and can show them.')}</span>
   <form onsubmit={add}>
-    <input class="field" list="blocked-known" placeholder="Add a tag" aria-label="Tag never to show" autocomplete="off" bind:value={text} />
+    <input class="field" list="blocked-known" placeholder={tx('Add a tag')} aria-label={tx('Tag never to show')} autocomplete="off" bind:value={text} />
     <datalist id="blocked-known">{#each known as t (t.name)}<option value={t.name}>{t.alt ?? ''}</option>{/each}</datalist>
-    <button class="btn" disabled={!text.trim()}>Add</button>
+    <button class="btn" disabled={!text.trim()}>{tx('Add')}</button>
   </form>
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if blockedTags.names.length}
     <div class="tags">
-      {#each blockedTags.names as t (t)}<button class="tag" aria-label="Show {t} again" title="Show it again" onclick={() => set(t, false)}>{t}<Icon name="close" size={12} /></button>{/each}
+      {#each blockedTags.names as t (t)}<button class="tag" aria-label={tx('Show {name} again', { name: t })} title={tx('Show it again')} onclick={() => set(t, false)}>{t}<Icon name="close" size={12} /></button>{/each}
     </div>
   {/if}
 </div>

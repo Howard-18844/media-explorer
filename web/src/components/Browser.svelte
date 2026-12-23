@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { keepItem } from '../lib/offline'
   import { docs, isDoc } from '../lib/docs.svelte'
   import { downloadOf } from '../lib/zip.svelte'
@@ -41,7 +42,7 @@
   import { keysBlocked } from '../lib/overlay'
 
   let {
-    path, entries: given, left = 0, onSort = null, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = 'This folder is empty',
+    path, entries: given, left = 0, onSort = null, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = tx('This folder is empty'),
     onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags,
     onMark, toggles = [], onTracks = null,
   }: {
@@ -278,47 +279,47 @@
   // A folder's menu is grouped and at most nine lines. Whatever is not named here is under More,
   // so no line can get lost.
   function folderItems(all: MenuItem[]): MenuItem[] {
-    const groups = [[/^Open$/, /^Play$/], [/watched$/, /favourites$/], [], [/^Download/], [/^Rename/, /^Delete$/]]
-    const series = all.filter((i) => /series|^Cover/i.test(i.label))
+    const slots = ['open', 'mark', 'series', 'get', 'file'] as const
+    const series = all.filter((i) => i.slot === 'series')
     const taken = new Set(series)
-    const out = groups.map((g) => g.flatMap((l) => all.filter((i) => l.test(i.label))))
+    const out = slots.map((s) => (s === 'series' ? [] : all.filter((i) => i.slot === s)))
     out.flat().forEach((i) => taken.add(i))
-    out[2] = [{ label: 'Cover and series…', sub: series.map((i) => ({ ...i, rule: false })) }]
+    out[2] = [{ label: tx('Cover and series…'), sub: series.map((i) => ({ ...i, rule: false })) }]
     const more = all.filter((i) => !taken.has(i)).map((i) => ({ ...i, rule: false }))
-    return [...out.flatMap((g) => g.map((i, n) => ({ ...i, rule: n === 0 }))), { label: 'More…', sub: more }]
+    return [...out.flatMap((g) => g.map((i, n) => ({ ...i, rule: n === 0 }))), { label: tx('More…'), sub: more }]
   }
   const menuItems = $derived.by(() => {
     const all: MenuItem[] = menu
       ? [
-          { label: 'Open', action: () => open(menu!.entry, false) },
+          { slot: 'open', label: tx('Open'), action: () => open(menu!.entry, false) },
           {
-            label: 'Play', hidden: !(menu.entry.kind === 'video' || menu.entry.kind === 'audio' || menu.entry.item),
+            slot: 'open', label: tx('Play'), hidden: !(menu.entry.kind === 'video' || menu.entry.kind === 'audio' || menu.entry.item),
             disabled: !!menu.entry.offline, action: () => open(menu!.entry, false),
           },
-          { label: 'Open folder', hidden: menu.entry.kind !== 'dir', action: () => open(menu!.entry, true) },
+          { label: tx('Open folder'), hidden: menu.entry.kind !== 'dir', action: () => open(menu!.entry, true) },
           keepItem(menu.entry.path, !!menu.entry.offline || !['dir', 'video', 'audio'].includes(menu.entry.kind)),
           {
-            label: 'Open in new tab', hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
+            label: tx('Open in new tab'), hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
             action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
           },
           downloadOf(marked()),
-          { label: 'Open file location', hidden: !inLibrary, action: () => onOpenLocation(menu!.entry) },
+          { label: tx('Open file location'), hidden: !inLibrary, action: () => onOpenLocation(menu!.entry) },
           {
-            label: menu.entry.watched ? 'Mark as not watched' : 'Mark as watched', hidden: !watchable(menu.entry),
+            slot: 'mark', label: menu.entry.watched ? tx('Mark as not watched') : tx('Mark as watched'), hidden: !watchable(menu.entry),
             action: () => onMark('watched', marked().filter(watchable), !menu!.entry.watched),
           },
           {
-            label: menu.entry.favorite ? 'Remove from favourites' : 'Add to favourites',
+            slot: 'mark', label: menu.entry.favorite ? tx('Remove from favourites') : tx('Add to favourites'),
             action: () => onMark('favorite', marked(), !menu!.entry.favorite),
           },
-          { label: 'Make a series', hidden: marked().filter(isFolder).length < 2, action: () => (actions.series = { kind: 'make', entries: marked().filter(isFolder) }) },
-          { label: 'Add to series…', hidden: !isFolder(menu.entry), action: () => (actions.series = { kind: 'add', entries: marked().filter(isFolder) }) },
-          { label: 'Show as series', hidden: !isFolder(menu.entry) || !!menu.entry.item || marked().length > 1, action: () => { const p = menu!.entry.path; void seriesApi.show(p, true).then(() => onNavigate(p), () => {}) } },
-          { label: 'Add to playlist…', hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
-          { label: 'Select several', touch: true, action: () => { picking = true } },
-          { label: 'Cover and PV…', hidden: menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
-          { label: 'Tags…', disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
-          { label: 'Properties', action: () => onPreview(menu!.entry) },
+          { slot: 'series', label: tx('Make a series'), hidden: marked().filter(isFolder).length < 2, action: () => (actions.series = { kind: 'make', entries: marked().filter(isFolder) }) },
+          { slot: 'series', label: tx('Add to series…'), hidden: !isFolder(menu.entry), action: () => (actions.series = { kind: 'add', entries: marked().filter(isFolder) }) },
+          { slot: 'series', label: tx('Show as series'), hidden: !isFolder(menu.entry) || !!menu.entry.item || marked().length > 1, action: () => { const p = menu!.entry.path; void seriesApi.show(p, true).then(() => onNavigate(p), () => {}) } },
+          { label: tx('Add to playlist…'), hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
+          { label: tx('Select several'), touch: true, action: () => { picking = true } },
+          { slot: 'series', label: tx('Cover and PV…'), hidden: menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
+          { label: tx('Tags…'), disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
+          { label: tx('Properties'), action: () => onPreview(menu!.entry) },
           ...files.items(marked()),
         ]
       : []
@@ -327,8 +328,8 @@
 
   const barOpen = $derived(picking || (picked.length > 0 && (files.allowed || picked.length > 1)))
   const status = $derived(
-    `${sorted.length.toLocaleString()} ${sorted.length === 1 ? 'item' : 'items'}` +
-      (sorted.length < entries.length ? ` · ${(entries.length - sorted.length).toLocaleString()} hidden by kind` : ''),
+    tx(sorted.length === 1 ? '{n} item' : '{n} items', { n: sorted.length.toLocaleString() }) +
+      (sorted.length < entries.length ? ' · ' + tx('{n} hidden by kind', { n: (entries.length - sorted.length).toLocaleString() }) : ''),
   )
 </script>
 
@@ -345,13 +346,13 @@
     <BlockedNote count={leftOut} />
     <span class="count"></span>
     <div class="sorts"><label class="sortby">
-      <span>Sort by</span>
-      <select class="field" aria-label="Sort by" value={sortBy} onchange={(e) => { const by = e.currentTarget.value as SortBy; setSort(by, firstOrder(by)) }}>
-        {#each SORT_LABELS as o (o.by)}<option value={o.by}>{o.label}</option>{/each}
+      <span>{tx('Sort by')}</span>
+      <select class="field" aria-label={tx('Sort by')} value={sortBy} onchange={(e) => { const by = e.currentTarget.value as SortBy; setSort(by, firstOrder(by)) }}>
+        {#each SORT_LABELS as o (o.by)}<option value={o.by}>{tx(o.label)}</option>{/each}
       </select>
     </label>
-    {#if sortBy === 'random'}<button class="iconbtn" aria-label="Shuffle again" title="Shuffle again" onclick={shuffle}><Icon name="shuffle" size={17} /></button>
-    {:else}<button class="iconbtn" aria-label={order === 'asc' ? 'Ascending' : 'Descending'} title={order === 'asc' ? 'Ascending' : 'Descending'}
+    {#if sortBy === 'random'}<button class="iconbtn" aria-label={tx('Shuffle again')} title={tx('Shuffle again')} onclick={shuffle}><Icon name="shuffle" size={17} /></button>
+    {:else}<button class="iconbtn" aria-label={order === 'asc' ? tx('Ascending') : tx('Descending')} title={order === 'asc' ? tx('Ascending') : tx('Descending')}
       onclick={() => setSort(sortBy, order === 'asc' ? 'desc' : 'asc')}>
       {#if order === 'asc'}
         <svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></svg>
@@ -360,12 +361,12 @@
       {/if}
     </button>{/if}</div>
   </div>
-  {#if entries.length === 0}<p class="empty">{leftOut && emptyText ? 'Everything here has a tag you never want to see.' : emptyText}</p>
+  {#if entries.length === 0}<p class="empty">{leftOut && emptyText ? tx('Everything here has a tag you never want to see.') : emptyText}</p>
   {:else if sorted.length === 0}
-    <div class="empty act"><p>None of the {entries.length.toLocaleString()} items here are of the kinds you chose to see.</p><button class="btn" onclick={() => setHidden([])}>Show all kinds</button></div>
+    <div class="empty act"><p>{tx('None of the {n} items here are of the kinds you chose to see.', { n: entries.length.toLocaleString() })}</p><button class="btn" onclick={() => setHidden([])}>{tx('Show all kinds')}</button></div>
   {/if}
   {#if view === 'grid'}
-    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {picking} tail={barOpen ? 64 : 0} {tileSize} labelH={full ? 106 : 44} label="Files" onOpen={open}
+    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {picking} tail={barOpen ? 64 : 0} {tileSize} labelH={full ? 106 : 44} label={tx('Files')} onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
       {#snippet tile(e: Entry, size: number)}
         <Tile entry={e} {size} {inLibrary} hovering={hoverId === e.id} hoverSound={settings.hoverSound}

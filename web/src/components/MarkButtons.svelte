@@ -5,8 +5,9 @@
 </script>
 
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   // The watched and favourite toggles of one entry.
-  let { entry, onMark, compact = false, say = (s) => s }: { entry: Entry; onMark: OnMark; compact?: boolean; say?: (s: string) => string } = $props()
+  let { entry, onMark, compact = false, say = t }: { entry: Entry; onMark: OnMark; compact?: boolean; say?: (s: string) => string } = $props()
   const canWatch = $derived(entry.kind === 'dir' || entry.kind === 'video' || entry.kind === 'audio')
   const partly = $derived(entry.kind === 'dir' && !entry.watched && !!entry.watchedCount)
 </script>
@@ -16,13 +17,13 @@
     <button class="m" aria-pressed={!!entry.watched} title={say(entry.watched ? 'Mark as not watched' : 'Mark as watched')}
       aria-label={say(entry.watched ? 'Watched. Mark as not watched' : 'Mark as watched')} onclick={() => onMark('watched', [entry], !entry.watched)}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg>
-      {#if !compact}<span>{entry.watched ? 'Watched' : partly ? `Watched ${entry.watchedCount}/${entry.mediaCount}` : 'Mark watched'}</span>{/if}
+      {#if !compact}<span>{entry.watched ? t('Watched') : partly ? t('Watched {n}/{total}', { n: entry.watchedCount ?? 0, total: entry.mediaCount ?? 0 }) : t('Mark watched')}</span>{/if}
     </button>
   {/if}
   <button class="m fav" aria-pressed={!!entry.favorite} title={say(entry.favorite ? 'Remove from favourites' : 'Add to favourites')}
     aria-label={say(entry.favorite ? 'Favourite. Remove from favourites' : 'Add to favourites')} onclick={() => onMark('favorite', [entry], !entry.favorite)}>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5S2.5 10.2 2.5 6.3A2.8 2.8 0 018 5a2.8 2.8 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z" /></svg>
-    {#if !compact}<span>Favourite</span>{/if}
+    {#if !compact}<span>{t('Favourite')}</span>{/if}
   </button>
 </div>
 

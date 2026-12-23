@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { Entry, WorkEdition } from '../lib/api'
   import { sfw } from '../lib/sfw.svelte'
   import Icon from './Icon.svelte'
@@ -22,13 +23,13 @@
     {#if e.current}<span class="ed now" aria-current="true" title={secret ? undefined : e.code}>{langName(e)}</span>{/if}
     {#each (e.copies ?? []).filter((c) => !(e.current && inside(c))) as c (c.path)}
       <button class="ed" class:off={c.offline} title={sfw.hides(c.path) ? undefined : `${e.code}: ${c.path}`} onclick={() => onOpen(c)}>
-        <span>{e.current ? 'Another copy' : langName(e)}</span><span class="at">{c.offline ? 'Offline, ' : ''}{sfw.beside(c.path, c.location)}</span>
+        <span>{e.current ? t('Another copy') : langName(e)}</span><span class="at">{c.offline ? t('Offline, ') : ''}{sfw.beside(c.path, c.location)}</span>
       </button>
     {/each}
   {/each}
   {#if missing.length}
-    <span class="not">Not here:
-      {#each missing as e, i (e.code)}{#if secret}{langName(e)}{:else}<a href={workLink({ source: 'dlsite', code: e.code, site })} title="{e.code} on DLsite" target="_blank" rel="noopener noreferrer">{langName(e)}<Icon name="out" size={11} /><span class="say"> on DLsite, opens in a new tab</span></a>{/if}{i < missing.length - 1 ? ', ' : ''}{/each}
+    <span class="not">{t('Not here:')}
+      {#each missing as e, i (e.code)}{#if secret}{langName(e)}{:else}<a href={workLink({ source: 'dlsite', code: e.code, site })} title={t('{code} on DLsite', { code: e.code })} target="_blank" rel="noopener noreferrer">{langName(e)}<Icon name="out" size={11} /><span class="say"> {t('on DLsite, opens in a new tab')}</span></a>{/if}{i < missing.length - 1 ? ', ' : ''}{/each}
     </span>
   {/if}
 </div>

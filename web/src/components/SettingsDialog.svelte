@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx, i18n } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { api, type Health, type MetadataStatus, type ServiceSettings, type UserSettings } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
@@ -8,6 +9,8 @@
   import { files } from '../lib/files.svelte'
   import { cards } from '../lib/cards.svelte'
   import ServicesSettings from './ServicesSettings.svelte'
+  import Segmented from './Segmented.svelte'
+  import { theme } from '../lib/theme.svelte'
   import BlockedList from './BlockedList.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import SoundSettings from './SoundSettings.svelte'
@@ -38,13 +41,13 @@
 
   const tabs = $derived(
     ([
-      { v: 'browse', label: 'Browsing', hint: matchMedia('(hover: hover)').matches ? 'Hover previews, privacy and what lists show.' : 'Privacy and what lists show.' },
-      { v: 'sound', label: 'Sound and subtitles', hint: 'These follow you to every device you sign in on.' },
-      native && { v: 'phone', label: 'This phone', hint: 'Playing in MX Player and the server this app uses.' },
-      { v: 'details', label: 'Titles and tags', hint: 'What has been looked up on DLsite and r18.dev.' },
-      services && { v: 'services', label: 'Proxy and keys', hint: 'Used to find works by their picture and to translate names. Admins only.' },
-      { v: 'account', label: 'Account', hint: 'For the account you are signed in with.' },
-      { v: 'about', label: 'About', hint: 'How this server is doing.' },
+      { v: 'browse', label: tx('Browsing'), hint: matchMedia('(hover: hover)').matches ? tx('Hover previews, privacy and what lists show.') : tx('Privacy and what lists show.') },
+      { v: 'sound', label: tx('Sound and subtitles'), hint: tx('These follow you to every device you sign in on.') },
+      native && { v: 'phone', label: tx('This phone'), hint: tx('Playing in MX Player and the server this app uses.') },
+      { v: 'details', label: tx('Titles and tags'), hint: tx('What has been looked up on DLsite and r18.dev.') },
+      services && { v: 'services', label: tx('Proxy and keys'), hint: tx('Used to find works by their picture and to translate names. Admins only.') },
+      { v: 'account', label: tx('Account'), hint: tx('For the account you are signed in with.') },
+      { v: 'about', label: tx('About'), hint: tx('How this server is doing.') },
     ] as const).filter(Boolean) as { v: Tab; label: string; hint: string }[],
   )
   const current = $derived(tabs.find((t) => t.v === tab) ?? tabs[0])
@@ -97,14 +100,14 @@
   onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="win">
     <nav class="side">
-      <h2 id="settings-title">Settings</h2>
+      <h2 id="settings-title">{tx('Settings')}</h2>
       <div class="tabs" use:fadeEdges role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={tabKey}>
         {#each tabs as t (t.v)}
           <button role="tab" id="tab-{t.v}" aria-controls="pane" aria-selected={t.v === current.v} tabindex={t.v === current.v ? 0 : -1}
             onclick={() => (tab = t.v)}>{t.label}</button>
         {/each}
       </div>
-      <button class="close" aria-label="Close settings" onclick={() => dlg.close()}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
+      <button class="close" aria-label={tx('Close settings')} onclick={() => dlg.close()}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
     </nav>
 
     <div class="pane" id="pane" role="tabpanel" aria-labelledby="tab-{current.v}">
@@ -114,19 +117,32 @@
       </header>
 
       {#if current.v === 'browse'}
+        <div class="group">
+          <h4>{tx('Appearance')}</h4>
+          <div class="item">
+            <div class="txt"><span class="name">{tx('Theme')}</span><span class="hint">{tx('Black is for OLED screens. For this device.')}</span></div>
+            <div class="ctl choice"><Segmented label={tx('Theme')} value={theme.choice} onPick={(v) => theme.set(v)}
+              options={[{ v: 'system', label: tx('System') }, { v: 'dark', label: tx('Dark') }, { v: 'light', label: tx('Light') }, { v: 'black', label: tx('Black') }]} /></div>
+          </div>
+          <div class="item">
+            <div class="txt"><span class="name">{tx('Language')}</span><span class="hint">{tx('Names of works and tags stay as they are.')}</span></div>
+            <div class="ctl choice"><Segmented label={tx('Language')} value={i18n.choice} onPick={(v) => void i18n.set(v)}
+              options={[{ v: 'system', label: tx('System') }, { v: 'en', label: 'English' }, { v: 'zh', label: '繁體中文' }]} /></div>
+          </div>
+        </div>
         {#if canHover}
         <div class="group">
-          <h4>Hover previews</h4>
-          {@render toggle('s-sound', settings.hoverSound, 'Sound', 'Play a preview with sound when the pointer rests on a video or song.', (v) => onChange({ hoverSound: v }))}
+          <h4>{tx('Hover previews')}</h4>
+          {@render toggle('s-sound', settings.hoverSound, tx('Sound'), tx('Play a preview with sound when the pointer rests on a video or song.'), (v) => onChange({ hoverSound: v }))}
           <div class="item">
-            <label class="txt" for="s-delay"><span class="name">Wait before playing</span><span class="hint">How long the pointer rests first.</span></label>
+            <label class="txt" for="s-delay"><span class="name">{tx('Wait before playing')}</span><span class="hint">{tx('How long the pointer rests first.')}</span></label>
             <div class="ctl">
-              <input type="range" min="0" max="2000" step="50" aria-label="Wait before playing" style="--pct:{settings.hoverDelayMs / 20}%" value={settings.hoverDelayMs} oninput={(e) => setDelay(e.currentTarget.value)} />
+              <input type="range" min="0" max="2000" step="50" aria-label={tx('Wait before playing')} style="--pct:{settings.hoverDelayMs / 20}%" value={settings.hoverDelayMs} oninput={(e) => setDelay(e.currentTarget.value)} />
               <span class="unit"><input id="s-delay" class="num" type="number" min="0" max="2000" step="50" value={settings.hoverDelayMs} onchange={(e) => setDelay(e.currentTarget.value)} /> ms</span>
             </div>
           </div>
           <div class="item">
-            <label class="txt" for="s-vol"><span class="name">Preview volume</span></label>
+            <label class="txt" for="s-vol"><span class="name">{tx('Preview volume')}</span></label>
             <div class="ctl">
               <input id="s-vol" type="range" style="--pct:{settings.hoverVolume * 100}%" min="0" max="1" step="0.05" value={settings.hoverVolume} oninput={(e) => setVolume(e.currentTarget.value)} />
               <span class="unit">{Math.round(settings.hoverVolume * 100)}%</span>
@@ -135,19 +151,19 @@
         </div>
         {/if}
         <div class="group">
-          <h4>Privacy and lists</h4>
-          {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
-          {@render toggle('s-click', clicks.single, 'Open with one click', 'A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.', (v) => clicks.set(v))}
-          {@render toggle('s-sfw', sfw.on, 'SFW mode', 'Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.', (v) => sfw.set(v))}
-          {@render toggle('s-cards', !cards.compact, 'Full work cards', 'Circle, voices and tags under each work in the grid. Off: only the title.', (v) => cards.setCompact(!v))}
-          {@render toggle('s-off', hideOffline, 'Hide offline items', 'Leave out what is on drives that are not plugged in.', onHideOffline)}
+          <h4>{tx('Privacy and lists')}</h4>
+          {@render toggle('s-priv', player.privacy, tx('Blur covers'), tx('Also hides what plays from the notification.'), (v) => player.setPrivacy(v))}
+          {#if canHover}{@render toggle('s-click', clicks.single, tx('Open with one click'), tx('A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.'), (v) => clicks.set(v))}{/if}
+          {@render toggle('s-sfw', sfw.on, tx('SFW mode'), tx('Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.'), (v) => sfw.set(v))}
+          {@render toggle('s-cards', !cards.compact, tx('Full work cards'), tx('Circle, voices and tags under each work in the grid. Off: only the title.'), (v) => cards.setCompact(!v))}
+          {@render toggle('s-off', hideOffline, tx('Hide offline items'), tx('Leave out what is on drives that are not plugged in.'), onHideOffline)}
           <BlockedList />
         </div>
         {#if files.allowed}
           <div class="group">
             <div class="item">
-              <div class="txt"><span class="name">Deleted files and duplicates</span><span class="hint">Put files back, empty Delete, find copies on all drives.</span></div>
-              <button class="btn" onclick={() => { dlg.close(); files.page = 'deleted' }}>Open</button>
+              <div class="txt"><span class="name">{tx('Deleted files and duplicates')}</span><span class="hint">{tx('Put files back, empty Delete, find copies on all drives.')}</span></div>
+              <button class="btn" onclick={() => { dlg.close(); files.page = 'deleted' }}>{tx('Open')}</button>
             </div>
           </div>
         {/if}
@@ -158,25 +174,25 @@
 
       {:else if current.v === 'phone'}
         <div class="group">
-          {@render toggle('s-mx', player.useMx, 'Open videos in MX Player Pro', player.canMx ? 'Starts where you stopped, and your place comes back here when you leave it.' : 'MX Player Pro is not installed on this phone.', (v) => player.setUseMx(v), !player.canMx)}
+          {@render toggle('s-mx', player.useMx, tx('Open videos in MX Player Pro'), player.canMx ? tx('Starts where you stopped, and your place comes back here when you leave it.') : tx('MX Player Pro is not installed on this phone.'), (v) => player.setUseMx(v), !player.canMx)}
           <div class="item">
-            <div class="txt"><span class="name">Server</span><span class="hint">{location.host}</span></div>
-            <button class="btn" onclick={() => { dlg.close(); native?.changeServer() }}>Change address</button>
+            <div class="txt"><span class="name">{tx('Server')}</span><span class="hint">{location.host}</span></div>
+            <button class="btn" onclick={() => { dlg.close(); native?.changeServer() }}>{tx('Change address')}</button>
           </div>
         </div>
 
       {:else if current.v === 'details'}
-        {#if !meta}<p class="hint">Loading…</p>
-        {:else if !meta.on}<p class="hint">Looking them up is turned off on this server.</p>
+        {#if !meta}<p class="hint">{tx('Loading…')}</p>
+        {:else if !meta.on}<p class="hint">{tx('Looking them up is turned off on this server.')}</p>
         {:else}
           <div class="stats">
-            <div><b>{meta.found}</b><span>found</span></div>
-            <div><b>{meta.none}</b><span>no sure match</span></div>
-            <div><b>{meta.waiting}</b><span>waiting</span></div>
+            <div><b>{meta.found}</b><span>{tx('found')}</span></div>
+            <div><b>{meta.none}</b><span>{tx('no sure match')}</span></div>
+            <div><b>{meta.waiting}</b><span>{tx('waiting')}</span></div>
           </div>
-          {#if meta.error}<p class="bad">Paused, trying again later: {meta.error}</p>{/if}
-          <p class="hint">ASMR by title, RJ code or the folder's picture on DLsite ({meta.proxy ? 'always through your proxy' : 'directly, no proxy is set'}), JAV by code on r18.dev.
-            {#if meta.whenIdle}Waiting ones are looked up while nobody is using the app.{/if}</p>
+          {#if meta.error}<p class="bad">{tx('Paused, trying again later: {error}', { error: tx(meta.error) })}</p>{/if}
+          <p class="hint">{tx('ASMR by title, RJ code or the folder\'s picture on DLsite ({how}), JAV by code on r18.dev.', { how: meta.proxy ? tx('always through your proxy') : tx('directly, no proxy is set') })}
+            {#if meta.whenIdle}{tx('Waiting ones are looked up while nobody is using the app.')}{/if}</p>
         {/if}
 
       {:else if current.v === 'services' && services}
@@ -184,10 +200,10 @@
 
       {:else if current.v === 'account'}
         <ChangePassword />
-        <button class="btn danger out" onclick={() => { dlg.close(); onLogout() }}>Sign out</button>
+        <button class="btn danger out" onclick={() => { dlg.close(); onLogout() }}>{tx('Sign out')}</button>
         {#if services}
-          <h4 class="sec">Accounts</h4>
-          <p class="hint">Who can sign in. Every account sees all libraries.</p>
+          <h4 class="sec">{tx('Accounts')}</h4>
+          <p class="hint">{tx('Who can sign in. Every account sees all libraries.')}</p>
           <Accounts />
         {/if}
 
@@ -195,22 +211,22 @@
         <BackgroundWork admin={!!services} />
         <div class="group">
           <div class="item">
-            <div class="txt"><span class="name">Hardware video</span><span class="hint">VAAPI, for converting videos quickly.</span></div>
-            {#if health}<span class={health.vaapi ? 'ok' : 'bad'}>{health.vaapi ? 'Available' : 'Not available, using software'}</span>{:else if healthErr}<span class="hint">Unknown</span>{:else}<span class="hint">…</span>{/if}
+            <div class="txt"><span class="name">{tx('Hardware video')}</span><span class="hint">{tx('VAAPI, for converting videos quickly.')}</span></div>
+            {#if health}<span class={health.vaapi ? 'ok' : 'bad'}>{health.vaapi ? tx('Available') : tx('Not available, using software')}</span>{:else if healthErr}<span class="hint">{tx('Unknown')}</span>{:else}<span class="hint">…</span>{/if}
           </div>
           <div class="item">
-            <div class="txt"><span class="name">File watching</span><span class="hint">Seeing new and changed files at once.</span></div>
-            {#if health}<span class={health.watch === 'limited' ? 'bad' : 'ok'}>{health.watch === 'limited' ? 'Limited, rescanning now and then' : 'Working'}</span>{:else}<span class="hint">…</span>{/if}
+            <div class="txt"><span class="name">{tx('File watching')}</span><span class="hint">{tx('Seeing new and changed files at once.')}</span></div>
+            {#if health}<span class={health.watch === 'limited' ? 'bad' : 'ok'}>{health.watch === 'limited' ? tx('Limited, rescanning now and then') : tx('Working')}</span>{:else}<span class="hint">…</span>{/if}
           </div>
           <div class="item">
-            <div class="txt"><span class="name">Version</span><span class="hint">media-explorer{health ? ' ' + health.version : ''}{native ? ', Android app ' + native.version() : ''}</span></div>
+            <div class="txt"><span class="name">{tx('Version')}</span><span class="hint">media-explorer{health ? ' ' + health.version : ''}{native ? tx(', Android app ') + native.version() : ''}</span></div>
           </div>
         </div>
         {#if services}
           <div class="group">
             <div class="item">
-              <div class="txt"><span class="name">Verdicts on picks</span><span class="hint">What everyone said about "What should I play?", users as numbers.</span></div>
-              <a class="btn" href="/api/pick/export" download>Download feedback</a>
+              <div class="txt"><span class="name">{tx('Verdicts on picks')}</span><span class="hint">{tx('What everyone said about "What should I play?", users as numbers.')}</span></div>
+              <a class="btn" href="/api/pick/export" download>{tx('Download feedback')}</a>
             </div>
           </div>
         {/if}
@@ -289,5 +305,6 @@
     .tabs:global(.more-left) { mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent); }
     .tabs:global(.more-left.more-right) { mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
     .ctl input[type='range'] { flex: 1; width: auto; }
+    .ctl.choice :global(.seg) { flex: 1; }
   }
 </style>

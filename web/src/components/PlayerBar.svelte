@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
+  import { t as tx } from '../lib/i18n.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { player } from '../lib/player.svelte'
   import { say } from '../lib/playerText.svelte'
@@ -52,7 +54,7 @@
       <!-- The cover beside it is the button for the keyboard. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <span class="txt open" onclick={() => { if (!player.viewOpen) player.openView() }}>
-        <span class="name" title={tipOf(cur!)}>{nameOf(cur!)}</span>
+        <span class="name" lang={jaLang(nameOf(cur!))} title={tipOf(cur!)}>{nameOf(cur!)}</span>
         <span class="sub" title={sfw.beside(cur!.path, player.source.folder)}>{sfw.beside(cur!.path, player.source.title)}</span>
       </span>
     {/if}
@@ -87,7 +89,7 @@
         aria-label={say('Seek')} aria-valuetext="{fmtTime(shownT * 1000)} / {fmtTime(player.duration * 1000)}" style="--pct:{pct}%"
         oninput={(e) => (dragT = Number(e.currentTarget.value))}
         onchange={(e) => { player.seek(Number(e.currentTarget.value)); dragT = null }} />
-      {#each loopMarks as t, i (i)}<i class="mark" class:off={player.loop?.on === false} style="left:{spot(t)}">{i ? 'B' : 'A'}</i>{/each}
+      {#each loopMarks as t, i (i)}<i class="mark" class:off={player.loop?.on === false} style="left:{spot(t)}">{i ? tx('B') : tx('A')}</i>{/each}
       </span>
       <span class="t">{fmtTime(player.duration * 1000)}</span>
     </div>

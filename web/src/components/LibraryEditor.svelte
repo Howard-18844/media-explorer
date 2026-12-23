@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t as tx } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { onMount, untrack } from 'svelte'
   import { api, ApiError, type Library, type LibraryType } from '../lib/api'
@@ -15,13 +16,13 @@
   } = $props()
 
   const TYPES: { value: LibraryType; label: string }[] = [
-    { value: 'movies', label: 'Movies' },
+    { value: 'movies', label: msg('Movies') },
     { value: 'tv', label: 'TV' },
-    { value: 'music', label: 'Music' },
-    { value: 'photos', label: 'Photos' },
-    { value: 'mixed', label: 'Mixed' },
+    { value: 'music', label: msg('Music') },
+    { value: 'photos', label: msg('Photos') },
+    { value: 'mixed', label: msg('Mixed') },
   ]
-  const BADGES = { ok: 'Online', offline: 'Offline', missing: 'Missing' }
+  const BADGES = { ok: msg('Online'), offline: msg('Offline'), missing: msg('Missing') }
 
   const init = untrack(() => lib) // the form starts from the library as opened
   let dlg: HTMLDialogElement
@@ -91,63 +92,63 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dlg} aria-label={lib ? 'Edit library' : 'Add library'} onclose={closed}
+<dialog bind:this={dlg} aria-label={lib ? tx('Edit library') : tx('Add library')} onclose={closed}
   onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <form class="body" onsubmit={save}>
-    <h2>{lib ? 'Edit library' : 'Add library'}</h2>
+    <h2>{lib ? tx('Edit library') : tx('Add library')}</h2>
 
     <label class="field">
-      <span>Name</span>
+      <span>{tx('Name')}</span>
       <input bind:value={name} required aria-invalid={!!errors.name} />
       {#if errors.name}<small class="err" role="alert">{errors.name}</small>{/if}
     </label>
 
     <label class="field">
-      <span>Type</span>
+      <span>{tx('Type')}</span>
       <select bind:value={type}>
-        {#each TYPES as t}<option value={t.value}>{t.label}</option>{/each}
+        {#each TYPES as t}<option value={t.value}>{tx(t.label)}</option>{/each}
       </select>
       {#if errors.type}<small class="err" role="alert">{errors.type}</small>{/if}
     </label>
 
     <label class="field">
-      <span>Icon (optional emoji)</span>
+      <span>{tx('Icon (optional emoji)')}</span>
       <input class="icon" bind:value={icon} maxlength="8" />
       {#if errors.icon}<small class="err" role="alert">{errors.icon}</small>{/if}
     </label>
 
     <div class="field">
-      <span>Folders</span>
+      <span>{tx('Folders')}</span>
       <ul class="folders">
         {#each folders as p (p)}
           {@const st = states.get(p) ?? 'ok'}
           <li>
             <span class="path" title={p}>{p}</span>
-            <span class="badge {st}">{BADGES[st]}</span>
-            <button type="button" class="rm" aria-label="Remove {p}" onclick={() => (folders = folders.filter((x) => x !== p))}><Icon name="close" size={14} /></button>
+            <span class="badge {st}">{tx(BADGES[st])}</span>
+            <button type="button" class="rm" aria-label={tx('Remove {name}', { name: p })} onclick={() => (folders = folders.filter((x) => x !== p))}><Icon name="close" size={14} /></button>
           </li>
         {/each}
       </ul>
       {#if errors.folders}<small class="err" role="alert">{errors.folders}</small>{/if}
-      <button type="button" class="add" onclick={() => (picking = true)}>＋ Add folder</button>
+      <button type="button" class="add" onclick={() => (picking = true)}>{tx('＋ Add folder')}</button>
     </div>
 
     {#if general}<p class="err" role="alert">{general}</p>{/if}
 
     {#if confirming && lib}
       <div class="confirm" role="alertdialog">
-        <p>Delete library "{lib.name}"? Your files are not touched.</p>
+        <p>{tx('Delete library "{name}"? Your files are not touched.', { name: lib.name })}</p>
         <div class="actions">
-          <button type="button" onclick={() => (confirming = false)}>Cancel</button>
-          <button type="button" class="danger" disabled={busy} onclick={remove}>Delete</button>
+          <button type="button" onclick={() => (confirming = false)}>{tx('Cancel')}</button>
+          <button type="button" class="danger" disabled={busy} onclick={remove}>{tx('Delete')}</button>
         </div>
       </div>
     {:else}
       <div class="actions">
-        {#if lib}<button type="button" class="danger" onclick={() => (confirming = true)}>Delete library</button>{/if}
+        {#if lib}<button type="button" class="danger" onclick={() => (confirming = true)}>{tx('Delete library')}</button>{/if}
         <span class="spacer"></span>
-        <button type="button" onclick={() => dlg.close()}>Cancel</button>
-        <button type="submit" class="primary" disabled={busy}>Save</button>
+        <button type="button" onclick={() => dlg.close()}>{tx('Cancel')}</button>
+        <button type="submit" class="primary" disabled={busy}>{tx('Save')}</button>
       </div>
     {/if}
   </form>

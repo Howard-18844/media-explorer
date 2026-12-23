@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import type { Entry, TermKind, Work, WorkEdition } from '../lib/api'
   import WorkFinder from './WorkFinder.svelte'
   import WorkFacts from './WorkFacts.svelte'
@@ -58,7 +59,7 @@
 {#snippet names(list: ReturnType<typeof rows>)}
   {#each list as r (r.kind)}
     <div class="row">
-      <span class="lab">{kindLabel(r.kind, work)}</span>
+      <span class="lab">{tx(kindLabel(r.kind, work))}</span>
       <span class="terms">{#each r.list as t (t.name)}<TermChip kind={t.kind} name={t.name} alt={t.alt} {onTerm} />{/each}{#if r.kind === 'tag'}<span class="never"><BlockTags tags={r.list.map((t) => t.name)} /></span>{/if}</span>
     </div>
   {/each}
@@ -73,24 +74,24 @@
     {/if}
     {@render names(first)}
     {#if editions.length}
-      <div class="row"><span class="lab">Editions</span><Editions {editions} {path} site={work.site} {onOpen} /></div>
+      <div class="row"><span class="lab">{tx('Editions')}</span><Editions {editions} {path} site={work.site} {onOpen} /></div>
     {/if}
   {/if}
   {#if work && (rest.length || others.length || own)}
     <button class="more" aria-expanded={cards.more} onclick={() => (cards.more = !cards.more)}>
-      {cards.more ? 'Less' : 'More details'}<span class="chev" class:on={cards.more}><Icon name="chevron" size={12} /></span>
+      {cards.more ? tx('Less') : tx('More details')}<span class="chev" class:on={cards.more}><Icon name="chevron" size={12} /></span>
     </button>
     {#if cards.more}
       <div class="rest">
         {#if others.length}
-          <div class="row"><span class="lab">Also titled</span><span class="alts">{#each others as t (t)}<span class="alt" lang={t === work.altTitle ? 'en' : t === work.original || !work.original ? 'ja' : 'zh'}>{t}</span>{/each}</span></div>
+          <div class="row"><span class="lab">{tx('Also titled')}</span><span class="alts">{#each others as t (t)}<span class="alt" lang={t === work.altTitle ? 'en' : t === work.original || !work.original ? 'ja' : 'zh'}>{t}</span>{/each}</span></div>
         {/if}
         {@render names(rest)}
-        {#if own}<button class="btn fix" onclick={() => (finding = true)}>Wrong details? Find the right ones</button>{/if}
+        {#if own}<button class="btn fix" onclick={() => (finding = true)}>{tx('Wrong details? Find the right ones')}</button>{/if}
       </div>
     {/if}
   {:else if !work && own}
-    <button class="btn fix" onclick={() => (finding = true)}>Find details by title or code</button>
+    <button class="btn fix" onclick={() => (finding = true)}>{tx('Find details by title or code')}</button>
   {/if}
   {#if finding}<WorkFinder {path} {work} {onChanged} onClose={() => (finding = false)} />{/if}
 </div>

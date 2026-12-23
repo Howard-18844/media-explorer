@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg } from '../lib/i18n.svelte'
   import { player } from '../lib/player.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import { say } from '../lib/playerText.svelte'
@@ -9,7 +10,7 @@
 
   const look = $derived(soundStore.s.subs)
   const set = (p: Partial<SoundSettings['subs']>) => soundStore.set('subs', { ...look, ...p })
-  const COLORS = [['#ffffff', 'White'], ['#ffe27a', 'Yellow'], ['#9fe3b4', 'Green'], ['#a9d4ff', 'Blue'], ['#c9c9c9', 'Grey']] as const
+  const COLORS = [['#ffffff', msg('White')], ['#ffe27a', msg('Yellow')], ['#9fe3b4', msg('Green')], ['#a9d4ff', msg('Blue')], ['#c9c9c9', msg('Grey')]] as const
   const changed = $derived(JSON.stringify(look) !== JSON.stringify(defaults().subs))
   const picture = $derived(player.isVideo && player.current?.thumb && !player.privacy ? sfw.pic(player.current.thumb + '&v=512') : '')
 </script>

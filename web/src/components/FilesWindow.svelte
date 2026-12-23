@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t as tx } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { files, type Page } from '../lib/files.svelte'
   import { setOverlay } from '../lib/overlay'
@@ -11,9 +12,9 @@
   // Deleted files, copies and what was changed lately, in one window.
   let { onClose }: { onClose: () => void } = $props()
   const TABS: { v: Page; label: string; icon: IconName }[] = [
-    { v: 'deleted', label: 'Deleted files', icon: 'trash' },
-    { v: 'dupes', label: 'Duplicates', icon: 'copies' },
-    { v: 'changes', label: 'Recent changes', icon: 'undo' },
+    { v: 'deleted', label: msg('Deleted files'), icon: 'trash' },
+    { v: 'dupes', label: msg('Duplicates'), icon: 'copies' },
+    { v: 'changes', label: msg('Recent changes'), icon: 'undo' },
   ]
   let dlg: HTMLDialogElement
   let gone = false
@@ -35,12 +36,12 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dlg} aria-label="Clean up" onclose={() => { if (!gone) onClose() }} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
+<dialog bind:this={dlg} aria-label={tx('Clean up')} onclose={() => { if (!gone) onClose() }} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="win">
-    <header class="top"><h2>Clean up</h2><button class="iconbtn" aria-label="Close" onclick={() => dlg.close()}><Icon name="close" /></button></header>
+    <header class="top"><h2>{tx('Clean up')}</h2><button class="iconbtn" aria-label={tx('Close')} onclick={() => dlg.close()}><Icon name="close" /></button></header>
     <div class="tabs" role="tablist" tabindex="-1" onkeydown={tabKey}>
       {#each TABS as t (t.v)}
-        <button role="tab" id="ft-{t.v}" aria-controls="ft-pane" aria-selected={files.page === t.v} tabindex={files.page === t.v ? 0 : -1} onclick={() => (files.page = t.v)}><Icon name={t.icon} size={16} />{t.label}</button>
+        <button role="tab" id="ft-{t.v}" aria-controls="ft-pane" aria-selected={files.page === t.v} tabindex={files.page === t.v ? 0 : -1} onclick={() => (files.page = t.v)}><Icon name={t.icon} size={16} />{tx(t.label)}</button>
       {/each}
     </div>
     <div class="pane" id="ft-pane" role="tabpanel" aria-labelledby="ft-{files.page}">

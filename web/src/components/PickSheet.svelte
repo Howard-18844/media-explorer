@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import type { Entry } from '../lib/api'
   import { homeApi, whyLine, type Answer, type Picked, type Question } from '../lib/home'
@@ -13,8 +14,8 @@
     onClose: () => void
   } = $props()
 
-  const ASK: Record<Question['q'], string> = { length: 'How long have you got?', voice: 'Whose voice?', tags: 'Which sounds better?', familiar: 'Familiar, or something new?', mood: 'Calm or lively?' }
-  const WORDS: Record<string, string> = { short: 'Under 30 minutes', medium: '30 to 90 minutes', long: 'Over 90 minutes', familiar: 'Someone I know', new: 'Something new', calm: 'Calm', lively: 'Lively' }
+  const ASK: Record<Question['q'], string> = { length: msg('How long have you got?'), voice: msg('Whose voice?'), tags: msg('Which sounds better?'), familiar: msg('Familiar, or something new?'), mood: msg('Calm or lively?') }
+  const WORDS: Record<string, string> = { short: msg('Under 30 minutes'), medium: msg('30 to 90 minutes'), long: msg('Over 90 minutes'), familiar: msg('Someone I know'), new: msg('Something new'), calm: msg('Calm'), lively: msg('Lively') }
 
   let answers: Answer[] = [] // all of them, those given for the user too
   let steps = $state<number[]>([]) // how many answers there were before each tap, for Back
@@ -74,15 +75,15 @@
   }
 </script>
 
-<Sheet title="What should I play?" tall {onClose}>
+<Sheet title={t('What should I play?')} tall {onClose}>
   {#if failed}
-    <p role="alert">That did not work.</p>
-    <button class="btn" onclick={ask}>Try again</button>
+    <p role="alert">{t('That did not work.')}</p>
+    <button class="btn" onclick={ask}>{t('Try again')}</button>
   {:else if question}
-    <h3 aria-live="polite">{ASK[question.q]}</h3>
+    <h3 aria-live="polite">{t(ASK[question.q])}</h3>
     <div class="choices">
-      {#each question.choices as c (c)}<button class="btn big" disabled={busy} onclick={() => answer(c)}>{WORDS[c] ?? c}</button>{/each}
-      {#if question.q === 'voice'}<button class="btn big" disabled={busy} onclick={() => answer('')}>Anyone</button>{/if}
+      {#each question.choices as c (c)}<button class="btn big" disabled={busy} onclick={() => answer(c)}>{t(WORDS[c] ?? c)}</button>{/each}
+      {#if question.q === 'voice'}<button class="btn big" disabled={busy} onclick={() => answer('')}>{t('Anyone')}</button>{/if}
     </div>
   {:else if picks?.length}
     <ul>
@@ -90,21 +91,21 @@
         <li>
           <div class="one"><WorkCard entry={p.entry} why={whyLine(p.why)} onOpen={(e) => { onClose(); onOpen(e) }} /></div>
           <div class="acts">
-            <button class="btn primary" disabled={p.entry.offline} onclick={() => onPlay(p.entry)}>Play</button>
-            <button class="btn" class:on={verdicts[p.entry.path] === true} aria-pressed={verdicts[p.entry.path] === true} onclick={() => judge(p, true)}>Good pick</button>
-            <button class="btn" class:on={verdicts[p.entry.path] === false} aria-pressed={verdicts[p.entry.path] === false} onclick={() => judge(p, false)}>Not for me</button>
+            <button class="btn primary" disabled={p.entry.offline} onclick={() => onPlay(p.entry)}>{t('Play')}</button>
+            <button class="btn" class:on={verdicts[p.entry.path] === true} aria-pressed={verdicts[p.entry.path] === true} onclick={() => judge(p, true)}>{t('Good pick')}</button>
+            <button class="btn" class:on={verdicts[p.entry.path] === false} aria-pressed={verdicts[p.entry.path] === false} onclick={() => judge(p, false)}>{t('Not for me')}</button>
           </div>
         </li>
       {/each}
     </ul>
   {:else if picks}
-    <p>Nothing to choose from yet. Works appear here once they are found, in the folders chosen under Folders.</p>
+    <p>{t('Nothing to choose from yet. Works appear here once they are found, in the folders chosen under Folders.')}</p>
   {:else}
-    <p>Looking…</p>
+    <p>{t('Looking…')}</p>
   {/if}
   {#snippet foot()}
-    <button class="btn" disabled={!steps.length || busy} onclick={back}>Back</button>
-    {#if question}<button class="btn" disabled={busy} onclick={() => answer('')}>Skip</button>{:else}<button class="btn" disabled={busy} onclick={again}>Start over</button>{/if}
+    <button class="btn" disabled={!steps.length || busy} onclick={back}>{t('Back')}</button>
+    {#if question}<button class="btn" disabled={busy} onclick={() => answer('')}>{t('Skip')}</button>{:else}<button class="btn" disabled={busy} onclick={again}>{t('Start over')}</button>{/if}
   {/snippet}
 </Sheet>
 

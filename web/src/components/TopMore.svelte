@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import { translations } from '../lib/translate.svelte'
   import Icon from './Icon.svelte'
@@ -15,14 +16,14 @@
   let open = $state(false)
 </script>
 
-<button class="iconbtn" aria-label="More" title="More" aria-haspopup="dialog" onclick={() => (open = true)}><Icon name="dots" size={18} /></button>
+<button class="iconbtn" aria-label={t('More')} title={t('More')} aria-haspopup="dialog" onclick={() => (open = true)}><Icon name="dots" size={18} /></button>
 {#if open}
-  <Sheet title="View" onClose={() => (open = false)}>
-    <label class="item"><span>Hide adult titles and covers<small>SFW mode</small></span><Switch on={sfw.on} label="SFW mode" onchange={(v) => sfw.set(v)} /></label>
-    <label class="item"><span>Japanese names in Chinese<small>{translations.on && translations.problem ? translations.problem : 'Nothing is renamed'}</small></span><Switch on={translations.on} label="Show Japanese names in Chinese" onchange={() => translations.toggle()} /></label>
+  <Sheet title={t('View')} onClose={() => (open = false)}>
+    <label class="item"><span>{t('Hide adult titles and covers')}<small>{t('SFW mode')}</small></span><Switch on={sfw.on} label={t('SFW mode')} onchange={(v) => sfw.set(v)} /></label>
+    <label class="item"><span>{t('Japanese names in Chinese')}<small>{translations.on && translations.problem ? translations.problem : t('Nothing is renamed')}</small></span><Switch on={translations.on} label={t('Show Japanese names in Chinese')} onchange={() => translations.toggle()} /></label>
     {#if listing}
-      <label class="item"><span>Show as a list</span><Switch on={view === 'details'} label="Show as a list" onchange={(v) => onView(v ? 'details' : 'grid')} /></label>
-      <button class="item" onclick={() => { open = false; onPreview() }}><span>Details of the selected file</span><Icon name="chevron" /></button>
+      <label class="item"><span>{t('Show as a list')}</span><Switch on={view === 'details'} label={t('Show as a list')} onchange={(v) => onView(v ? 'details' : 'grid')} /></label>
+      <button class="item" onclick={() => { open = false; onPreview() }}><span>{t('Details of the selected file')}</span><Icon name="chevron" /></button>
     {/if}
   </Sheet>
 {/if}

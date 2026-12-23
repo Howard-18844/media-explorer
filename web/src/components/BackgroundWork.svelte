@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { clock, minutes, scheduleApi, statusLine, WEEKDAYS, type Schedule, type ScheduleState } from '../lib/schedule'
 
@@ -11,7 +12,7 @@
   let error = $state('')
 
   onMount(() => {
-    const load = () => scheduleApi.get().then((v) => (s = v), () => { if (!s) error = 'Could not load. Close and open the settings to try again.' })
+    const load = () => scheduleApi.get().then((v) => (s = v), () => { if (!s) error = tx('Could not load. Close and open the settings to try again.') })
     load()
     const t = setInterval(load, 10000)
     return () => clearInterval(t)
@@ -25,7 +26,7 @@
     try {
       s = await scheduleApi.put({ chosen, days, from, to, letSleep })
     } catch {
-      error = 'Could not save. Try again.'
+      error = tx('Could not save. Try again.')
     }
   }
 
@@ -33,7 +34,7 @@
     if (!s) return
     const days = s.days.map((on, j) => (j === i ? !on : on))
     if (days.some(Boolean)) void save({ days })
-    else error = 'Keep at least one day.'
+    else error = tx('Keep at least one day.')
   }
   function setTime(key: 'from' | 'to', text: string) {
     const v = minutes(text)
@@ -42,40 +43,40 @@
 </script>
 
 <div class="group">
-  <h4>Background work</h4>
+  <h4>{tx('Background work')}</h4>
   {#if !s}
-    <div class="item"><span class="hint">{error || 'Loading…'}</span></div>
+    <div class="item"><span class="hint">{error || tx('Loading…')}</span></div>
   {:else}
     <div class="item">
       <div class="txt">
-        <span class="name">When it may run</span>
-        <span class="hint">Scans, pictures and lookups. What you ask for always runs.</span>
+        <span class="name">{tx('When it may run')}</span>
+        <span class="hint">{tx('Scans, pictures and lookups. What you ask for always runs.')}</span>
       </div>
-      <div class="pick" role="group" aria-label="When background work may run">
-        <button class="btn" aria-pressed={!s.chosen} disabled={!admin} onclick={() => save({ chosen: false })}>Any time</button>
-        <button class="btn" aria-pressed={s.chosen} disabled={!admin} onclick={() => save({ chosen: true })}>Chosen times</button>
+      <div class="pick" role="group" aria-label={tx('When background work may run')}>
+        <button class="btn" aria-pressed={!s.chosen} disabled={!admin} onclick={() => save({ chosen: false })}>{tx('Any time')}</button>
+        <button class="btn" aria-pressed={s.chosen} disabled={!admin} onclick={() => save({ chosen: true })}>{tx('Chosen times')}</button>
       </div>
     </div>
     {#if s.chosen}
       <div class="item">
-        <div class="days" role="group" aria-label="Days">
+        <div class="days" role="group" aria-label={tx('Days')}>
           {#each WEEKDAYS as d (d.i)}
             <button class="btn" aria-label={d.name} aria-pressed={s.days[d.i]} disabled={!admin} onclick={() => setDay(d.i)}>{d.short}</button>
           {/each}
         </div>
         <div class="times">
-          <label>From <input class="field" type="time" value={clock(s.from)} disabled={!admin} onchange={(e) => setTime('from', e.currentTarget.value)} /></label>
-          <label>to <input class="field" type="time" value={clock(s.to)} disabled={!admin} onchange={(e) => setTime('to', e.currentTarget.value)} /></label>
+          <label>{tx('From')} <input class="field" type="time" value={clock(s.from)} disabled={!admin} onchange={(e) => setTime('from', e.currentTarget.value)} /></label>
+          <label>{tx('to')} <input class="field" type="time" value={clock(s.to)} disabled={!admin} onchange={(e) => setTime('to', e.currentTarget.value)} /></label>
         </div>
-        <span class="hint">{s.to <= s.from ? 'Ends the next day. ' : ''}Server time, {s.zone}.</span>
+        <span class="hint">{s.to <= s.from ? tx('Ends the next day. ') : ''}{tx('Server time, {zone}.', { zone: s.zone })}</span>
       </div>
     {/if}
     <div class="item">
       <div class="txt">
-        <span class="name">Let drives sleep</span>
-        <span class="hint">{s.chosen ? 'Drives rest outside the chosen times. Within them, background work may wake them.' : 'Background work leaves a resting drive alone until you use it, and scans it once a week.'} Needs Linux and a local disk.</span>
+        <span class="name">{tx('Let drives sleep')}</span>
+        <span class="hint">{s.chosen ? tx('Drives rest outside the chosen times. Within them, background work may wake them.') : tx('Background work leaves a resting drive alone until you use it, and scans it once a week.')} {tx('Needs Linux and a local disk.')}</span>
       </div>
-      <Switch label="Let drives sleep" on={s.letSleep} disabled={!admin} onchange={(letSleep) => save({ letSleep })} />
+      <Switch label={tx('Let drives sleep')} on={s.letSleep} disabled={!admin} onchange={(letSleep) => save({ letSleep })} />
     </div>
     <div class="item">
       <span class="name" role="status">{statusLine(s)}</span>

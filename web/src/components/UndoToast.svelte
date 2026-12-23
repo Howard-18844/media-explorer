@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { files, type Said } from '../lib/files.svelte'
   import Icon from './Icon.svelte'
 
@@ -14,9 +15,9 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="ut" role="status" onpointerenter={() => (held = true)} onpointerleave={() => (held = false)} onfocusin={() => (held = true)} onfocusout={() => (held = false)}>
-  <span class="w"><span class="m">{said.text}</span>{#if said.bad}<span class="b">{said.bad}</span>{/if}</span>
-  {#if said.batch}<button class="u" onclick={() => { const b = said.batch!; files.said = null; void files.undo(b) }}>Undo</button>{/if}
-  <button class="x" aria-label="Close" onclick={() => (files.said = null)}><Icon name="close" size={13} /></button>
+  <span class="w"><span class="m">{tx(said.text)}</span>{#if said.bad}<span class="b">{tx(said.bad)}</span>{/if}</span>
+  {#if said.batch}<button class="u" onclick={() => { const b = said.batch!; files.said = null; void files.undo(b) }}>{tx('Undo')}</button>{/if}
+  <button class="x" aria-label={tx('Close')} onclick={() => (files.said = null)}><Icon name="close" size={13} /></button>
 </div>
 
 <style>

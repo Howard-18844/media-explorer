@@ -1,9 +1,10 @@
+import { msg } from './i18n.svelte'
 import { ASK, DRIVES, FAVORITES, HOME, TRENDING, isFavorites, isHome, isItemPage, isListPage, seriesId } from './nav'
 
 // The four tabs, in the order they stand in: along the bottom on a phone, down the left elsewhere.
 export type Tab = 'home' | 'drives' | 'search' | 'list'
 export const TABS: { id: Tab; label: string }[] = [
-  { id: 'home', label: 'Home' }, { id: 'drives', label: 'Drives' }, { id: 'search', label: 'Search' }, { id: 'list', label: 'My list' },
+  { id: 'home', label: msg('Home') }, { id: 'drives', label: msg('Drives') }, { id: 'search', label: msg('Search') }, { id: 'list', label: msg('My list') },
 ]
 // Where a tab starts. Search has no location of its own: it lies over the page it was opened on.
 export const TAB_ROOT: Record<Tab, string> = { home: HOME, drives: DRIVES, search: '', list: FAVORITES }

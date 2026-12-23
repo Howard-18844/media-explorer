@@ -1,5 +1,6 @@
 // Series: folders shown as episodes. The server says what they are; here are the calls, the
 // guess at a name, and which episode and file playing starts with.
+import { t } from './i18n.svelte'
 import { call, type Entry } from './api'
 import { playable } from './playlist'
 
@@ -72,7 +73,7 @@ export function leftOut(here: Entry[], eps: Episode[], at: string): string {
     else if (!used.some((p) => p.startsWith(e.path + '/'))) folders++
   }
   const parts: string[] = []
-  if (files) parts.push(`${files} more ${files === 1 ? 'file' : 'files'}`)
-  if (folders) parts.push(`${folders} ${files ? '' : 'more '}${folders === 1 ? 'folder' : 'folders'}`)
-  return parts.length ? parts.join(' and ') + ' here' : ''
+  if (files) parts.push(t(files === 1 ? '{n} more file' : '{n} more files', { n: files }))
+  if (folders) parts.push(files ? t(folders === 1 ? '{n} folder' : '{n} folders', { n: folders }) : t(folders === 1 ? '{n} more folder' : '{n} more folders', { n: folders }))
+  return parts.length ? parts.join(t(' and ')) + t(' here') : ''
 }

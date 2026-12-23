@@ -14,6 +14,7 @@
 </script>
 
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   let { path, tags = [], disabled = false, onChanged = () => {} }: {
     path: string
     tags?: string[]
@@ -59,7 +60,7 @@
       want = null
       if (path === savePath) {
         local = null
-        err = (e as Error).message || 'Could not save tags'
+        err = (e as Error).message || tx('Could not save tags')
       }
     } finally {
       saving = false
@@ -80,17 +81,17 @@
 </script>
 
 <div class="tags">
-  <ul aria-label="Tags">
+  <ul aria-label={tx('Tags')}>
     {#each shown as t (t)}
       <li class="chip">
         <span>{t}</span>
-        {#if !disabled}<button class="x" aria-label="Remove tag {t}" onclick={() => save(shown.filter((x) => x !== t))}>×</button>{/if}
+        {#if !disabled}<button class="x" aria-label={tx('Remove tag {name}', { name: t })} onclick={() => save(shown.filter((x) => x !== t))}>×</button>{/if}
       </li>
     {/each}
   </ul>
   {#if !disabled}
     <input class="field" list={listId} bind:value={text} onkeydown={key} onchange={() => { if (suggestions.some((s) => s.name === text)) add() }}
-      placeholder="Add a tag…" aria-label="Add a tag" maxlength="64" />
+      placeholder={tx('Add a tag…')} aria-label={tx('Add a tag')} maxlength="64" />
     <datalist id={listId}>
       {#each suggestions as s (s.name)}<option value={s.name}></option>{/each}
     </datalist>

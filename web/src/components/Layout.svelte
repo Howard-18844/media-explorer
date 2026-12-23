@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { onMount, tick, untrack } from 'svelte'
   import { Kept, keptLists } from '../lib/kept'
   import { coverOf, fly, look, turnPage } from '../lib/motion'
@@ -265,7 +266,7 @@
   $effect(() => {
     if (sound.needsHint(settings) && matchMedia('(hover: hover)').matches) { // nothing to hover with on touch
       sound.markHintShown()
-      toast = 'Click anywhere once to allow hover sound'
+      toast = tx('Click anywhere once to allow hover sound')
     }
   })
   let selected = $state<Entry[]>([])
@@ -352,7 +353,7 @@
     const e = eps[i].entry
     if (!queue.length) {
       if (e.offline) offlineToast(e.location || e.path.split('/')[0])
-      else toast = 'Nothing to play in this episode.'
+      else toast = tx('Nothing to play in this episode.')
       return
     }
     player.play(queue, start, { folder: e.path, title })
@@ -375,7 +376,7 @@
     const i = queue.findIndex((x) => x.path === e.path)
     if (i < 0) { showEntry(e); return }
     const where = parentOf(e.path) ?? ''
-    const title = searching ? 'Search results' : isLibrary(current) ? libName : isFavorites(current) ? 'Favourites' : folderName(where)
+    const title = searching ? tx('Search results') : isLibrary(current) ? libName : isFavorites(current) ? tx('Favourites') : folderName(where)
     player.play(queue, i, { folder: searching || isLibrary(current) || isFavorites(current) ? '' : where, title })
   }
   // closeAsk: the dialog is a place of its own, so the phone's Back button closes it too.
@@ -480,7 +481,7 @@
       searchErr = ''
     } catch (e) {
       if (seq !== searchSeq) return
-      searchErr = (e as Error).message || 'Search failed'
+      searchErr = (e as Error).message || tx('Search failed')
     } finally {
       if (seq === searchSeq) searchLoading = false
     }
@@ -556,7 +557,7 @@
       try {
         await (kind === 'watched' ? api.setWatched(paths, on) : api.setFavorite(paths, on))
       } catch {
-        toast = 'Could not save that. Try again.'
+        toast = tx('Could not save that. Try again.')
         undoPlayer()
         patchEntries((e) => {
           const b = before.get(e.path)
@@ -573,7 +574,7 @@
     refreshSeq++
     set(stars)
     markQueue = markQueue.then(() => api.setRating(entry.path, stars)).then(() => { if (searching) searchNonce++; scheduleRefresh() }, () => {
-      toast = 'Could not save that. Try again.'
+      toast = tx('Could not save that. Try again.')
       set(before)
     })
   }
@@ -681,16 +682,16 @@
     hideWatched = !hideWatched
     try { localStorage.setItem('me.hideWatched', hideWatched ? '1' : '0') } catch { /* storage unavailable */ }
   }
-  const watchedToggle = $derived({ label: 'Hide watched', on: hideWatched, title: 'Leave out what you have finished', onToggle: toggleHideWatched })
+  const watchedToggle = $derived({ label: tx('Hide watched'), on: hideWatched, title: tx('Leave out what you have finished'), onToggle: toggleHideWatched })
   const toggles = $derived([
     watchedToggle,
     // Only where something is on a drive that is not connected.
-    ...(entries.some((e) => e.offline) ? [{ label: 'Hide offline drives', on: hideOffline, title: 'Leave out what is on drives that are not connected',
+    ...(entries.some((e) => e.offline) ? [{ label: tx('Hide offline drives'), on: hideOffline, title: tx('Leave out what is on drives that are not connected'),
       onToggle: () => setHideOffline(!hideOffline) }] : []),
   ])
   // Every file below the open folder in one list.
   let opening = $state(false)
-  const belowToggle = $derived({ label: 'With subfolders', pill: true, on: isBelow(current) || opening, title: 'List every file below this folder, whatever folder it is in',
+  const belowToggle = $derived({ label: tx('With subfolders'), pill: true, on: isBelow(current) || opening, title: tx('List every file below this folder, whatever folder it is in'),
     onToggle: async () => {
       if (opening) return
       opening = !isBelow(current)
@@ -749,7 +750,7 @@
     const byId = new Map(libs.map((l) => [l.id, l]))
     libs = ids.flatMap((id) => byId.get(id) ?? [])
     api.reorderLibraries(ids).catch(() => {
-      toast = 'Could not re-order libraries'
+      toast = tx('Could not re-order libraries')
       loadLibs()
     })
   }
@@ -1195,15 +1196,15 @@
     filtersOpen={searching} onFilters={() => { if (searching) clearSearch(true); else openSearch() }}
     onTogglePreview={() => (previewOpen = !previewOpen)} />
   <div class="body" style="--tree-w:{treeWidth}px">
-    <aside class="tree" aria-label="Folders">
+    <aside class="tree" aria-label={tx('Folders')}>
       {#if !narrow}<Tabs tab={activeTab} onPick={pickTab} />{/if}
       <Libraries {libs} {current} {isAdmin} onGo={(l) => go(l)} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
-      <div class="section">Folders &amp; drives</div>
+      <div class="section">{tx('Folders & drives')}</div>
       <Tree {current} onGo={(p) => go(p)} onOffline={offlineToast} volume={volumeSignal} {hideOffline} />
-      {#if isAdmin}<button class="navbtn tidy" onclick={() => (files.page = 'deleted')}><Icon name="trash" size={17} />Clean up</button>{/if}
+      {#if isAdmin}<button class="navbtn tidy" onclick={() => (files.page = 'deleted')}><Icon name="trash" size={17} />{tx('Clean up')}</button>{/if}
     </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
+    <div class="split" role="separator" aria-orientation="vertical" aria-label={tx('Resize folder pane')}
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
     <main bind:this={main} use:swipe={swiping}>
@@ -1212,7 +1213,7 @@
           <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {total} loading={searchLoading} error={searchErr}
             onChange={setFilters} onSearch={(q, f) => { searchQ = q; setFilters(f) }} onClose={clearSearch} />
           <div class="grow">
-            <Browser bind:this={searchBrowser} select={searchPlace} path="search" flat entries={shownResults} left={leftOut} onSort={(s) => (searchSort = s)} {view} {tileSize} {settings} emptyText={searchLoading || !searchActive(searchQ, filters) ? '' : results.length ? 'Everything found is hidden by “Hide watched”.' : 'Nothing matches.'}
+            <Browser bind:this={searchBrowser} select={searchPlace} path="search" flat entries={shownResults} left={leftOut} onSort={(s) => (searchSort = s)} {view} {tileSize} {settings} emptyText={searchLoading || !searchActive(searchQ, filters) ? '' : results.length ? tx('Everything found is hidden by “Hide watched”.') : tx('Nothing matches.')}
               onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry}
               onSelectionChange={selectionChanged} onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])}
               onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} onMark={mark} toggles={[watchedToggle]} />
@@ -1246,11 +1247,11 @@
         {#if isFavorites(current)}<SeriesCards parent={null} onGo={go} bind:count={favSeries} />{:else if !isLibrary(current)}<SeriesCards parent={current} onGo={go} />{/if}
         <div class="grow">
         {#if favEmpty}
-          <Empty icon="heart"><p>No favourites yet. Use the heart on a file or folder to add it.</p></Empty>
+          <Empty icon="heart"><p>{tx('No favourites yet. Use the heart on a file or folder to add it.')}</p></Empty>
         {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' || foldersFor === current ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
-          emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
+          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' || foldersFor === current ? [...toggles, { label: tx('Show as series'), on: false, title: tx('Show this folder as a series'), onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+          emptyText={entries.length ? tx('Everything here is hidden by the filters above.') : isFavorites(current) ? tx('No favourites yet. Use the heart on a file or folder to add it.') : tx('This folder is empty')}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
         {/if}
@@ -1259,9 +1260,9 @@
       {/if}
       {#if player.active}<PlayerStage visible={player.viewOpen} onMark={mark} />{/if}
     </main>
-    <aside class="preview" class:shut={paneShut && !player.viewOpen} class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || showsSeries || favEmpty)} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+    <aside class="preview" class:shut={paneShut && !player.viewOpen} class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || showsSeries || favEmpty)} aria-label={player.viewOpen ? tx('Playlist') : tx('Preview')}>
       {#if !player.viewOpen}
-        <button class="iconbtn paneb" aria-label={paneShut ? 'Show the details pane' : 'Hide the details pane'} title={paneShut ? 'Show details' : 'Hide details'} aria-expanded={!paneShut} onclick={() => setPane(!paneShut)}><Icon name={paneShut ? 'left' : 'chevron'} /></button>
+        <button class="iconbtn paneb" aria-label={paneShut ? tx('Show the details pane') : tx('Hide the details pane')} title={paneShut ? tx('Show details') : tx('Hide details')} aria-expanded={!paneShut} onclick={() => setPane(!paneShut)}><Icon name={paneShut ? 'left' : 'chevron'} /></button>
       {/if}
       {#if player.viewOpen}
         <Playlist />

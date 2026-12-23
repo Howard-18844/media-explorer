@@ -1,14 +1,15 @@
 // What kinds of files the lists show. Remembered in this browser.
+import { msg } from './i18n.svelte'
 import type { Entry } from './api'
 
 export type KindGroup = 'dir' | 'video' | 'audio' | 'image' | 'text' | 'other'
 export const KIND_GROUPS: { v: KindGroup; label: string }[] = [
-  { v: 'dir', label: 'Folders' },
-  { v: 'video', label: 'Video' },
-  { v: 'audio', label: 'Audio' },
-  { v: 'image', label: 'Pictures' },
-  { v: 'text', label: 'Subtitles and text' },
-  { v: 'other', label: 'Other files' },
+  { v: 'dir', label: msg('Folders') },
+  { v: 'video', label: msg('Video') },
+  { v: 'audio', label: msg('Audio') },
+  { v: 'image', label: msg('Pictures') },
+  { v: 'text', label: msg('Subtitles and text') },
+  { v: 'other', label: msg('Other files') },
 ]
 
 const TEXT = /\.(txt|md|nfo|log|pdf|doc|docx|rtf|html?|json|xml|csv|ini|cue|epub)$/i

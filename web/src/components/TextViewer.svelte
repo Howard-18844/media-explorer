@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { tick } from 'svelte'
   import { CHARSETS, readText, split, type TextFile } from '../lib/docs.svelte'
   import type { Entry } from '../lib/api'
@@ -35,7 +36,7 @@
     problem = ''
     readText(path, as, stop.signal).then(
       (f) => { file = f; box?.scrollTo(0, 0) },
-      (e) => { if (!stop.signal.aborted) problem = e.status === 409 ? 'This file is on a drive that is not connected. Connect it and try again.' : 'Could not read this file. Check that it is still there.' })
+      (e) => { if (!stop.signal.aborted) problem = e.status === 409 ? t('This file is on a drive that is not connected. Connect it and try again.') : t('Could not read this file. Check that it is still there.') })
     return () => stop.abort()
   })
 
@@ -60,37 +61,37 @@
 <DocShell title={nameOf(entry)} tip={tipOf(entry)} {onClose} {onKey}>
   {#snippet tools()}
     <span class="group find">
-      <input bind:this={input} bind:value={find} class="field" type="search" placeholder="Find in text" aria-label="Find in text"
+      <input bind:this={input} bind:value={find} class="field" type="search" placeholder={t('Find in text')} aria-label={t('Find in text')}
         onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1) } }} />
       {#if find}
-        <span class="num" role="status">{found ? `${at + 1} of ${found}` : 'None'}</span>
-        <button class="iconbtn" aria-label="Previous match" disabled={!found} onclick={() => go(-1)}><Icon name="up" /></button>
-        <button class="iconbtn" aria-label="Next match" disabled={!found} onclick={() => go(1)}><Icon name="down" /></button>
+        <span class="num" role="status">{found ? t('{n} of {total}', { n: at + 1, total: found }) : t('None')}</span>
+        <button class="iconbtn" aria-label={t('Previous match')} disabled={!found} onclick={() => go(-1)}><Icon name="up" /></button>
+        <button class="iconbtn" aria-label={t('Next match')} disabled={!found} onclick={() => go(1)}><Icon name="down" /></button>
       {/if}
     </span>
     <span class="group">
-      <button class="iconbtn" aria-label="Smaller text" title="Smaller text" disabled={size === 0} onclick={() => resize(-1)}>A−</button>
-      <button class="iconbtn" aria-label="Larger text" title="Larger text" disabled={size === SIZES.length - 1} onclick={() => resize(1)}>A+</button>
-      <button class="btn mono" aria-pressed={mono} title="Every character the same width" onclick={face}>Mono</button>
+      <button class="iconbtn" aria-label={t('Smaller text')} title={t('Smaller text')} disabled={size === 0} onclick={() => resize(-1)}>{t('A−')}</button>
+      <button class="iconbtn" aria-label={t('Larger text')} title={t('Larger text')} disabled={size === SIZES.length - 1} onclick={() => resize(1)}>{t('A+')}</button>
+      <button class="btn mono" aria-pressed={mono} title={t('Every character the same width')} onclick={face}>{t('Mono')}</button>
     </span>
-    <select class="field" aria-label="Encoding" bind:value={charset}>
-      {#each CHARSETS as c (c.value)}<option value={c.value}>{c.label}{!c.value && !charset && chosen ? ` (${chosen})` : ''}</option>{/each}
+    <select class="field" aria-label={t('Encoding')} bind:value={charset}>
+      {#each CHARSETS as c (c.value)}<option value={c.value}>{t(c.label)}{!c.value && !charset && chosen ? ` (${chosen})` : ''}</option>{/each}
     </select>
     <DocSteps {place} {onStep} />
   {/snippet}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="page" bind:this={box} tabindex="0" role="region" aria-label="Text">
+  <div class="page" bind:this={box} tabindex="0" role="region" aria-label={t('Text')}>
     {#if problem}
       <p class="note">{problem}</p>
-      <button class="btn" onclick={() => tries++}>Try again</button>
+      <button class="btn" onclick={() => tries++}>{t('Try again')}</button>
     {:else if !file}
-      <p class="note">Loading…</p>
+      <p class="note">{t('Loading…')}</p>
     {:else if !file.text}
-      <p class="note">This file is empty.</p>
+      <p class="note">{t('This file is empty.')}</p>
     {:else}
       <pre class:mono style="font-size:{SIZES[size]}px">{#each parts as p, i}{#if i % 2}<mark class:now={(i - 1) / 2 === at}>{p}</mark>{:else}{p}{/if}{/each}</pre>
-      {#if file.truncated}<p class="note">Only the first 2 MB is shown. Download the file to read the rest.</p>{/if}
-      {#if find && found === 1000}<p class="note">Only the first 1000 matches are marked.</p>{/if}
+      {#if file.truncated}<p class="note">{t('Only the first 2 MB is shown. Download the file to read the rest.')}</p>{/if}
+      {#if find && found === 1000}<p class="note">{t('Only the first 1000 matches are marked.')}</p>{/if}
     {/if}
   </div>
 </DocShell>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
+  import { t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { itemLoc } from '../lib/nav'
   import { fmtTime } from '../lib/time'
@@ -24,9 +26,9 @@
   <span class="pic" data-cover={entry.kind === 'dir' ? entry.path : undefined}>
     {#if art}<ThumbImg url={art} kind={entry.kind} iconSize={40} />{:else}<KindIcon kind={entry.kind} size={40} />{/if}
     {#if card.code}<CoverBadge code={card.code} age={card.age} {small} />{/if}
-    {#if entry.offline}<span class="b">Offline</span>{:else if card.playMs}<span class="b">{fmtTime(card.playMs)}</span>{/if}
+    {#if entry.offline}<span class="b">{t('Offline')}</span>{:else if card.playMs}<span class="b">{fmtTime(card.playMs)}</span>{/if}
   </span>
-  <span class="t">{card.title}</span>
+  <span class="t" lang={jaLang(card.title)}>{card.title}</span>
   <WorkWords {card} why={sfw.beside(entry.path, why)} />
 </button>
 

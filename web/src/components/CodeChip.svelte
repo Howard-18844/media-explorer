@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onDestroy } from 'svelte'
   import Icon from './Icon.svelte'
   import { copyText } from '../lib/copy'
@@ -15,9 +16,9 @@
   onDestroy(() => clearTimeout(timer))
 </script>
 
-<button class="code" class:done={state === 'done'} title={state === 'failed' ? 'Could not copy' : 'Copy the code'} aria-label="{code}, copy the code" onclick={copy}>
+<button class="code" class:done={state === 'done'} title={state === 'failed' ? t('Could not copy') : t('Copy the code')} aria-label={t('{code}, copy the code', { code })} onclick={copy}>
   {code}<Icon name={state === 'done' ? 'check' : state === 'failed' ? 'warn' : 'copy'} size={13} />
-</button><span class="say" role="status">{state === 'done' ? 'Copied' : state === 'failed' ? 'Could not copy' : ''}</span>
+</button><span class="say" role="status">{state === 'done' ? t('Copied') : state === 'failed' ? t('Could not copy') : ''}</span>
 
 <style>
   .code { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--selected); color: var(--muted); font: 500 13px/1 var(--font); letter-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: text; -webkit-user-select: text; }

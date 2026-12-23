@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { sfw } from '../lib/sfw.svelte'
@@ -53,10 +54,10 @@
       <div class="row" class:sel={current === n.path}>
         {#if n.hasChildren}
           <!-- Expanding an offline drive only says so; one already expanded can still collapse. -->
-          <button class="twist" aria-label={(open[n.path] ? 'Collapse ' : 'Expand ') + sfw.name(n.path, n.name)}
+          <button class="twist" aria-label={(open[n.path] ? t('Collapse ') : t('Expand ')) + sfw.name(n.path, n.name)}
             onclick={() => (offline(n) && !open[n.path] ? onOffline(n.name) : (open[n.path] = !open[n.path]))}><span class="chev" class:down={open[n.path]}><Icon name="chevron" size={12} /></span></button>
         {:else}<span class="twist"></span>{/if}
-        <button class="name" class:offline={offline(n)} data-go={offline(n) ? undefined : n.path} title={offline(n) ? 'Drive offline' : undefined}
+        <button class="name" class:offline={offline(n)} data-go={offline(n) ? undefined : n.path} title={offline(n) ? t('Drive offline') : undefined}
           onclick={() => (offline(n) ? onOffline(n.name) : onGo(n.path))}>{#if n.drive}<Icon name="drive" size={15} />{/if}<span>{sfw.name(n.path, n.name)}</span></button>
       </div>
       {#if open[n.path]}<Tree parent={n.path} {current} {onGo} {onOffline} {volume} {hideOffline} />{/if}

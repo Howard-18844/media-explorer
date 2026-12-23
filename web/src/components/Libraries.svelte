@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import type { Library } from '../lib/api'
   import { libraryId } from '../lib/nav'
@@ -36,11 +37,11 @@
   }
 </script>
 
-<nav aria-label="Libraries" class="libs">
+<nav aria-label={t('Libraries')} class="libs">
   <div class="head">
-    <span class="title">Libraries</span>
+    <span class="title">{t('Libraries')}</span>
     {#if isAdmin}
-      <button class="iconbtn add" aria-label="Add library" title="Add library" onclick={() => onEdit(null)}><Icon name="plus" /></button>
+      <button class="iconbtn add" aria-label={t('Add library')} title={t('Add library')} onclick={() => onEdit(null)}><Icon name="plus" /></button>
     {/if}
   </div>
   <ul>
@@ -50,7 +51,7 @@
         ondrop={(e) => { e.preventDefault(); drop(i) }}>
         <div class="row" class:sel={activeId === l.id}>
           {#if isAdmin}
-            <button class="grip" draggable="true" aria-label="Move {l.name}" title="Drag to re-order"
+            <button class="grip" draggable="true" aria-label={t('Move {name}', { name: l.name })} title={t('Drag to re-order')}
               ondragstart={(e) => { dragFrom = i; e.dataTransfer?.setData('text/plain', String(l.id)) }}
               ondragend={() => { dragFrom = null; dropAt = null }}
               onkeydown={(e) => handleKey(e, i)}><Icon name="grip" size={14} /></button>
@@ -59,7 +60,7 @@
             <span class="icon">{#if l.icon}{l.icon}{:else}<Icon name={l.type} size={17} />{/if}</span><span class="lname">{l.name}</span>
           </button>
           {#if isAdmin}
-            <button class="edit" aria-label="Edit {l.name}" title="Edit library" onclick={() => onEdit(l)}><Icon name="edit" size={14} /></button>
+            <button class="edit" aria-label={t('Edit {name}', { name: l.name })} title={t('Edit library')} onclick={() => onEdit(l)}><Icon name="edit" size={14} /></button>
           {/if}
         </div>
       </li>

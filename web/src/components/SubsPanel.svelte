@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t as tx } from '../lib/i18n.svelte'
   import { untrack } from 'svelte'
   import { player } from '../lib/player.svelte'
   import { say, sayTrack } from '../lib/playerText.svelte'
@@ -12,19 +13,19 @@
 
   // Everything about the words of what plays: which track, its timing, translating, adding and
   // finding files, how they look.
-  const TITLES = { find: 'Find in my folders', look: 'Subtitle look' }
+  const TITLES = { find: msg('Find in my folders'), look: msg('Subtitle look') }
 
   let open = $state(false)
   let view = $state<'main' | 'find' | 'look'>('main')
   $effect(() => { if (!open) view = 'main' })
 
   const path = $derived(player.current?.path ?? '')
-  const word = $derived(player.isLyrics && player.subs.every((t) => t.format === 'lrc' || t.untimed) ? 'Lyrics' : 'Subtitles')
+  const word = $derived(player.isLyrics && player.subs.every((t) => t.format === 'lrc' || t.untimed) ? tx('Lyrics') : tx('Subtitles'))
   const track = $derived(player.subTrack)
   const work = $derived(path ? workOf(path) : '')
 
   const where = (t: SubTrack) =>
-    t.from === 'inside' ? say('In the video') : t.from === 'added' ? say('Added') : t.from === 'found' ? say('Found in your folders') : say('Beside the file')
+    t.from === 'inside' ? say('In the video') : t.from === 'added' ? say('Added|sub') : t.from === 'found' ? say('Found in your folders') : say('Beside the file')
   // Names of files are hidden in SFW mode like any others.
   const label = (t: SubTrack) => (t.from === 'found' || t.from === 'added' ? sfw.name(t.path ?? path, t.label) : sayTrack(t.label))
   const signed = (s: number) => (s > 0 ? '+' : '') + s.toFixed(1) + ' s'
@@ -101,7 +102,7 @@
     await subsApi.translate(work, '', player.subLang)
     asked++
   })
-  const SHOWS: { v: Show; label: string }[] = [{ v: 'original', label: 'Original' }, { v: 'translation', label: 'Translation' }, { v: 'both', label: 'Both' }]
+  const SHOWS: { v: Show; label: string }[] = [{ v: 'original', label: msg('Original') }, { v: 'translation', label: msg('Translation') }, { v: 'both', label: 'Both|sub' }]
 
   // ---- adding and finding ----
   let isAdmin = $state(false)
@@ -175,7 +176,7 @@
     </div>
   {:else}
     {#if problem || player.subError}<p class="problem">{say(problem || player.subError)}</p>{/if}
-    <div class="tracks" role="radiogroup" aria-label={say('Track')}>
+    <div class="tracks" role="radiogroup" aria-label={say('Track|sub')}>
       <button class="track" role="radio" aria-checked={!player.subId} onclick={() => player.setSub(null)}><span>{say('Off')}</span></button>
       {#each player.subs as t (t.id)}
         <div class="row">

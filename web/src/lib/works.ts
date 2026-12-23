@@ -1,3 +1,4 @@
+import { msg, t as tx } from './i18n.svelte'
 import { call, type Entry, type Term, type TermKind, type Work } from './api'
 import { splitCode } from './code'
 
@@ -20,9 +21,9 @@ export function hue(name: string): number {
 
 export type Age = NonNullable<Work['age']>
 export const AGE: Record<Age, { short: string; label: string }> = {
-  all: { short: 'All', label: 'All ages' },
-  r15: { short: '15+', label: 'Ages 15 and up' },
-  r18: { short: '18+', label: 'Adults only' },
+  all: { short: msg('All'), label: msg('All ages') },
+  r15: { short: '15+', label: msg('Ages 15 and up') },
+  r18: { short: '18+', label: msg('Adults only') },
 }
 
 export type Card = {
@@ -60,24 +61,24 @@ export function workLink(w: Pick<Work, 'source' | 'code' | 'site'>): string {
 }
 
 const LANGS: Record<string, string> = {
-  JPN: 'Japanese', ENG: 'English', CHI_HANT: 'Traditional Chinese', CHI_HANS: 'Simplified Chinese', KO_KR: 'Korean', SPA: 'Spanish',
-  GER: 'German', FRE: 'French', IND: 'Indonesian', ITA: 'Italian', POR: 'Portuguese', SWE: 'Swedish', THA: 'Thai', VIE: 'Vietnamese',
+  JPN: msg('Japanese'), ENG: msg('English|lang'), CHI_HANT: msg('Traditional Chinese'), CHI_HANS: msg('Simplified Chinese'), KO_KR: msg('Korean'), SPA: msg('Spanish'),
+  GER: msg('German'), FRE: msg('French'), IND: msg('Indonesian'), ITA: msg('Italian'), POR: msg('Portuguese'), SWE: msg('Swedish'), THA: msg('Thai'), VIE: msg('Vietnamese'),
 }
-export const langName = (e: { lang?: string; label?: string; code: string }) => LANGS[e.lang ?? ''] || e.label || e.code
+export const langName = (e: { lang?: string; label?: string; code: string }) => (LANGS[e.lang ?? ''] ? tx(LANGS[e.lang ?? '']) : '') || e.label || e.code
 
 // KIND: what a name on a work stands for.
 export const KIND: Record<TermKind, string> = {
-  maker: 'Circle', series: 'Series', actor: 'Voice', tag: 'Tags', month: 'Released',
-  author: 'Author', scenario: 'Scenario', illust: 'Illustration', music: 'Music',
+  maker: msg('Circle'), series: msg('Series'), actor: msg('Voice'), tag: msg('Tags'), month: msg('Released'),
+  author: msg('Author'), scenario: msg('Scenario'), illust: msg('Illustration'), music: msg('Music'),
 }
-export const kindLabel = (kind: TermKind, w?: Work) => (w?.source === 'r18' && kind === 'maker' ? 'Studio' : w?.source === 'r18' && kind === 'actor' ? 'Cast' : KIND[kind])
+export const kindLabel = (kind: TermKind, w?: Work) => (w?.source === 'r18' && kind === 'maker' ? tx('Studio') : w?.source === 'r18' && kind === 'actor' ? tx('Cast') : KIND[kind])
 
 // whyText: why a work is offered, from the names it shares, most telling first.
 export function whyText(why: Term[] | undefined, w?: Work): string {
   const t = why?.[0]
   if (!t) return ''
-  if (t.kind === 'tag') return 'Same tags: ' + why!.filter((x) => x.kind === 'tag').slice(0, 2).map((x) => x.name).join(', ')
-  return `Same ${kindLabel(t.kind, w).toLowerCase()}: ${t.name}`
+  if (t.kind === 'tag') return tx('Same tags: ') + why!.filter((x) => x.kind === 'tag').slice(0, 2).map((x) => x.name).join(', ')
+  return tx('Same {kind}: {name}', { kind: tx(kindLabel(t.kind, w)).toLowerCase(), name: t.name })
 }
 
 // rowPicture: the small picture of a row in a list of files. poster is the work's cover, for a

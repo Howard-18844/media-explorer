@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import type { Entry, Library, LibraryType } from './api'
 
 export type { Library, LibraryFolder, LibraryType, LibraryView, Volume } from './api'
@@ -32,7 +33,7 @@ export function tileBadges(e: Entry, inLibrary: boolean): { location?: string; o
 }
 
 export function offlineMessage(location: string): string {
-  return `Drive offline: ${location}. Reconnect it to open this.`
+  return t('Drive offline: {location}. Reconnect it to open this.', { location })
 }
 
 // inVolume: path ("<root>/<rel>") is on the volume (root, rel) — the volume's top folder or below.

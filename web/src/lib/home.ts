@@ -1,3 +1,4 @@
+import { msg, t } from './i18n.svelte'
 import { call, type Entry } from './api'
 
 // The rows of Home, and how they are worded.
@@ -24,11 +25,11 @@ export const homeApi = {
   folders: (q: string, top: boolean) => call<{ folders: string[] }>('GET', `/api/home/folders?q=${encodeURIComponent(q)}${top ? '&top=1' : ''}`),
 }
 
-const TERM: Record<string, string> = { actor: 'Voice', tag: 'Tag', maker: 'Circle', series: 'Series' }
+const TERM: Record<string, string> = { actor: msg('Voice'), tag: msg('Tag'), maker: msg('Circle'), series: msg('Series') }
 
 export function whyLine(w: Why | undefined): string {
   if (!w?.name || !TERM[w.kind]) return '' // "well rated", "new" and such say nothing about this work
-  return `${TERM[w.kind]}: ${w.name}`
+  return `${t(TERM[w.kind])}: ${w.name}`
 }
 
 // sharedWhy is the reasons that most of a row gives: under every card they tell nothing apart.
@@ -44,11 +45,11 @@ export function sharedWhy(r: HomeRow): Set<string> {
 // rowTitle: secret leaves the name out (SFW mode); about is the title of the work a row goes by.
 export function rowTitle(r: HomeRow, secret: boolean, about = ''): string {
   switch (r.kind) {
-    case 'for_you': return r.name === 'rated' ? 'Well rated' : 'For you' // 'rated': no history yet
-    case 'trending': return 'Trending on DLsite'
-    case 'new': return 'Added lately'
-    case 'same_cv': return secret ? 'More from a voice you like' : `More with ${r.name}`
-    case 'because': return `Because you enjoyed ${about || 'a work'}`
-    default: return secret ? 'A tag you like' : `Tagged ${r.name}`
+    case 'for_you': return r.name === 'rated' ? t('Well rated') : t('For you') // 'rated': no history yet
+    case 'trending': return t('Trending on DLsite')
+    case 'new': return t('Added lately')
+    case 'same_cv': return secret ? t('More from a voice you like') : t('More with {name}', { name: r.name ?? '' })
+    case 'because': return t('Because you enjoyed {name}', { name: about || t('a work') })
+    default: return secret ? t('A tag you like') : t('Tagged {name}', { name: r.name ?? '' })
   }
 }

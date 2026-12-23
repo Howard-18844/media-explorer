@@ -1,9 +1,10 @@
 <script lang="ts" module>
   export type SoundView = 'main' | 'eq' | 'skip' | 'limits'
-  export const SOUND_TITLES: Record<SoundView, string> = { main: 'Sound', eq: 'Equaliser', skip: 'Skip lengths', limits: 'Boost and limit' }
+  export const SOUND_TITLES: Record<SoundView, string> = { main: msg('Sound'), eq: msg('Equaliser'), skip: msg('Skip lengths'), limits: msg('Boost and limit') }
 </script>
 
 <script lang="ts">
+  import { msg, t } from '../lib/i18n.svelte'
   import { player } from '../lib/player.svelte'
   import { fill, PRESETS } from '../lib/soundWords'
   import { say } from '../lib/playerText.svelte'
@@ -65,8 +66,8 @@
         {#if loop}<button class="clear" aria-label={say('Remove the loop')} onclick={() => player.clearLoop()}><Icon name="close" size={14} /></button><Switch on={loop.on} label={say('A-B loop')} onchange={() => player.toggleLoop()} />{/if}
       </div>
       <div class="ab">
-        <button class:set={!!loop || player.loopFrom !== null} onclick={() => player.setA()}><b>A</b> <span>{loop ? fmtTime(loop.a * 1000) : player.loopFrom !== null ? fmtTime(player.loopFrom * 1000) : say('Start here')}</span></button>
-        <button class:set={!!loop} disabled={!player.canB} onclick={() => player.setB()}><b>B</b> <span>{loop ? fmtTime(loop.b * 1000) : say('End here')}</span></button>
+        <button class:set={!!loop || player.loopFrom !== null} onclick={() => player.setA()}><b>{t('A')}</b> <span>{loop ? fmtTime(loop.a * 1000) : player.loopFrom !== null ? fmtTime(player.loopFrom * 1000) : say('Start here')}</span></button>
+        <button class:set={!!loop} disabled={!player.canB} onclick={() => player.setB()}><b>{t('B')}</b> <span>{loop ? fmtTime(loop.b * 1000) : say('End here')}</span></button>
       </div>
     {/if}
     {@render link(say('Skip lengths'), fill(say('{a} s back, {b} s forward'), { a: s.skip.back, b: s.skip.forward }), () => (view = 'skip'))}
@@ -74,7 +75,7 @@
 {:else if view === 'eq'}
   <EqEditor />
 {:else if view === 'skip'}
-  {#each [['back', 'Skip back'], ['forward', 'Skip forward']] as const as [side, name] (side)}
+  {#each [['back', t('Skip back')], ['forward', t('Skip forward')]] as const as [side, name] (side)}
     <fieldset>
       <legend>{say(name)}</legend>
       <div class="pills">

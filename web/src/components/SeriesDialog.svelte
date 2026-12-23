@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import Sheet from './Sheet.svelte'
   import type { Entry } from '../lib/api'
@@ -20,7 +21,7 @@
   const least = $derived(ask.kind === 'edit' ? 1 : 2)
 
   onMount(() => {
-    if (ask.kind === 'add') seriesApi.list().then((l) => (lists = l), () => { lists = []; error = 'Could not load the series.' })
+    if (ask.kind === 'add') seriesApi.list().then((l) => (lists = l), () => { lists = []; error = t('Could not load the series.') })
   })
 
   function move(from: number, to: number) {
@@ -37,7 +38,7 @@
       onDone(await work())
       onClose()
     } catch (e) {
-      error = (e as Error).message || 'Could not save that. Try again.'
+      error = (e as Error).message || t('Could not save that. Try again.')
     }
     busy = false
   }
@@ -45,41 +46,41 @@
     const paths = entries.map((e) => e.path)
     if (ask.kind === 'edit') await seriesApi.save(ask.id, name, paths)
     else await seriesApi.make(name, paths)
-    return ask.kind === 'edit' ? 'Series saved.' : `Made the series ${name.trim()}. It is in My list.`
+    return ask.kind === 'edit' ? t('Series saved.') : t('Made the series {name}. It is in My list.', { name: name.trim() })
   })
   const add = (to: SeriesCard) => run(async () => {
     const now = await seriesApi.get(to.id)
     await seriesApi.save(to.id, to.name, [...now.episodes.map((e) => e.entry.path), ...entries.map((e) => e.path)])
-    return `Added to ${to.name}.`
+    return t('Added to {name}.', { name: to.name })
   })
 </script>
 
-<Sheet title={ask.kind === 'add' ? 'Add to series' : ask.kind === 'edit' ? 'Edit series' : 'Make a series'} {onClose}>
+<Sheet title={ask.kind === 'add' ? t('Add to series') : ask.kind === 'edit' ? t('Edit series') : t('Make a series')} {onClose}>
   <form id="series" onsubmit={(e) => { e.preventDefault(); if (ask.kind !== 'add' && name.trim() && entries.length >= least) void save() }}>
     {#if ask.kind === 'add'}
-      {#if lists === null}<p class="note">Loading…</p>
-      {:else if !lists.length}<p class="note">No series yet. Select two or more folders and choose “Make a series”.</p>
+      {#if lists === null}<p class="note">{t('Loading…')}</p>
+      {:else if !lists.length}<p class="note">{t('No series yet. Select two or more folders and choose “Make a series”.')}</p>
       {:else}<ul>{#each lists as l (l.id)}<li><button type="button" class="pick" disabled={busy} onclick={() => add(l)}><span>{l.cover ? sfw.name(l.cover.path, l.name) : l.name}</span><small>{l.count}</small></button></li>{/each}</ul>{/if}
     {:else}
-      <input class="field" aria-label="Series name" placeholder="Series name" maxlength="100" bind:value={name} />
+      <input class="field" aria-label={t('Series name')} placeholder={t('Series name')} maxlength="100" bind:value={name} />
       <ul>
         {#each entries as e, i (e.path)}
           <li draggable="true" ondragstart={(ev) => { dragged = i; ev.dataTransfer?.setData('text/plain', e.path) }} ondragover={(ev) => ev.preventDefault()} ondrop={(ev) => { ev.preventDefault(); move(dragged, i); dragged = -1 }}>
             <Icon name="grip" />
             <span>{nameOf(e)}</span>
-            <button type="button" class="iconbtn" aria-label="Move up" disabled={i === 0} onclick={() => move(i, i - 1)}><Icon name="up" /></button>
-            <button type="button" class="iconbtn" aria-label="Move down" disabled={i === entries.length - 1} onclick={() => move(i, i + 1)}><Icon name="down" /></button>
-            <button type="button" class="iconbtn" aria-label="Remove from the series" onclick={() => (entries = entries.filter((x) => x !== e))}><Icon name="close" /></button>
+            <button type="button" class="iconbtn" aria-label={t('Move up')} disabled={i === 0} onclick={() => move(i, i - 1)}><Icon name="up" /></button>
+            <button type="button" class="iconbtn" aria-label={t('Move down')} disabled={i === entries.length - 1} onclick={() => move(i, i + 1)}><Icon name="down" /></button>
+            <button type="button" class="iconbtn" aria-label={t('Remove from the series')} onclick={() => (entries = entries.filter((x) => x !== e))}><Icon name="close" /></button>
           </li>
         {/each}
       </ul>
-      {#if entries.length < least}<p class="note">A series needs at least {least === 1 ? 'one folder' : 'two folders'}.</p>{/if}
+      {#if entries.length < least}<p class="note">{t(least === 1 ? 'A series needs at least one folder.' : 'A series needs at least two folders.')}</p>{/if}
     {/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
   </form>
   {#snippet foot(close)}
-    <button class="btn" onclick={close}>Cancel</button>
-    {#if ask.kind !== 'add'}<button class="btn primary" form="series" disabled={busy || !name.trim() || entries.length < least}>{ask.kind === 'edit' ? 'Save' : 'Make series'}</button>{/if}
+    <button class="btn" onclick={close}>{t('Cancel')}</button>
+    {#if ask.kind !== 'add'}<button class="btn primary" form="series" disabled={busy || !name.trim() || entries.length < least}>{ask.kind === 'edit' ? t('Save') : t('Make series')}</button>{/if}
   {/snippet}
 </Sheet>
 

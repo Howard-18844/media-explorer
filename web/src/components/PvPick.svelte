@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { coverApi, sized, type CoverState } from '../lib/covers'
   import { fmtTime } from '../lib/time'
   import { sfw } from '../lib/sfw.svelte'
@@ -19,7 +20,7 @@
   let picked = $state<{ choice: CoverState['pvChoice']; file: string } | null>(null)
   const choice = $derived(picked?.choice ?? now.pvChoice)
   const file = $derived(picked ? picked.file : now.pvFile ?? '')
-  const auto = $derived(now.pvChoice === 'auto' ? (now.pv?.entry ? sfw.name(now.pv.entry.path, inside(now.pv.entry.path)) : now.pv?.sample ? 'Now: the sample on DLsite' : 'No video here says PV, trailer, sample or 予告') : 'A video whose name says PV, trailer, sample or 予告')
+  const auto = $derived(now.pvChoice === 'auto' ? (now.pv?.entry ? sfw.name(now.pv.entry.path, inside(now.pv.entry.path)) : now.pv?.sample ? t('Now: the sample on DLsite') : t('No video here says PV, trailer, sample or 予告')) : t('A video whose name says PV, trailer, sample or 予告'))
   let err = $state('')
   let asking = $state(false)
   let seq = 0
@@ -56,19 +57,19 @@
 {/snippet}
 
 <div class="scroll">
-  <p class="hint">The PV plays silently in the cover on this folder's page, and opens large with sound.</p>
+  <p class="hint">{t('The PV plays silently in the cover on this folder\'s page, and opens large with sound.')}</p>
   {#if err}<p class="err" role="alert">{err}</p>{/if}
   <ul role="radiogroup" aria-label="PV">
-    {@render row('auto', 'Find it by name', auto)}
-    {@render row('none', 'No PV', '')}
-    {#if now.sample}{@render row('sample', 'Sample video on DLsite', 'Played through this server')}{/if}
+    {@render row('auto', t('Find it by name'), auto)}
+    {@render row('none', t('No PV'), '')}
+    {#if now.sample}{@render row('sample', t('Sample video on DLsite'), t('Played through this server'))}{/if}
     {#each videos as v (v.entry.path)}
       {@render row('file', sfw.name(v.entry.path, v.entry.name), inside(v.entry.path) === v.entry.name ? '' : sfw.beside(v.entry.path, inside(v.entry.path).slice(0, -v.entry.name.length - 1)), v.entry.path, v.entry.thumb, v.entry.durationMs)}
     {/each}
   </ul>
-  {#if !videos.length}<p class="hint">There are no videos in this folder.</p>{/if}
+  {#if !videos.length}<p class="hint">{t('There are no videos in this folder.')}</p>{/if}
   {#if now.dlsite && now.pictures === null}
-    <button class="btn" disabled={asking} onclick={ask}>{asking ? 'Asking DLsite…' : 'Look for a sample on DLsite'}</button>
+    <button class="btn" disabled={asking} onclick={ask}>{asking ? t('Asking DLsite…') : t('Look for a sample on DLsite')}</button>
   {/if}
 </div>
 

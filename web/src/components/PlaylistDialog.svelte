@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { nameOf } from '../lib/sfw.svelte'
   import { onMount } from 'svelte'
   import { api, type Entry, type PlaylistInfo } from '../lib/api'
@@ -16,7 +17,7 @@
   onMount(() => {
     setOverlay(true)
     dlg.showModal()
-    api.playlists().then((l) => (lists = l), () => { lists = []; error = 'Could not load your playlists.' })
+    api.playlists().then((l) => (lists = l), () => { lists = []; error = t('Could not load your playlists.') })
     return () => { setOverlay(false); if (dlg.open) dlg.close() }
   })
   async function add(to: PlaylistInfo | null) {
@@ -28,10 +29,10 @@
       if (!to && made?.name !== name.trim()) made = await api.createPlaylist(name)
       const p = to ?? made!
       await api.addToPlaylist(p.id, entries.map((e) => e.path))
-      onDone(`Added to ${p.name}.`)
+      onDone(t('Added to {name}.', { name: p.name }))
       dlg.close()
     } catch (e) {
-      error = (e as Error).message || 'Could not add that. Try again.'
+      error = (e as Error).message || t('Could not add that. Try again.')
     }
     busy = false
   }
@@ -40,17 +41,17 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dlg} aria-labelledby="pl-title" onclose={() => { opener?.focus?.(); onClose() }} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="body">
-    <h2 id="pl-title">Add to playlist</h2>
-    <p class="name">{entries.length === 1 ? nameOf(entries[0]) : `${entries.length} items`}</p>
+    <h2 id="pl-title">{t('Add to playlist')}</h2>
+    <p class="name">{entries.length === 1 ? nameOf(entries[0]) : t('{n} items', { n: entries.length })}</p>
     <form onsubmit={(e) => { e.preventDefault(); if (name.trim()) void add(null) }}>
-      <input class="field" placeholder="New playlist" aria-label="New playlist name" maxlength="100" bind:value={name} />
-      <button class="btn primary" disabled={busy || !name.trim()}>Create</button>
+      <input class="field" placeholder={t('New playlist')} aria-label={t('New playlist name')} maxlength="100" bind:value={name} />
+      <button class="btn primary" disabled={busy || !name.trim()}>{t('Create')}</button>
     </form>
     {#if lists?.length}
       <ul>{#each lists as l (l.id)}<li><button disabled={busy} onclick={() => add(l)}><span>{l.name}</span><small>{l.count}</small></button></li>{/each}</ul>
     {/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
-    <div class="actions"><button class="btn" onclick={() => dlg.close()}>Cancel</button></div>
+    <div class="actions"><button class="btn" onclick={() => dlg.close()}>{t('Cancel')}</button></div>
   </div>
 </dialog>
 

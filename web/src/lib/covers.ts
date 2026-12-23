@@ -1,3 +1,4 @@
+import { t as tx } from './i18n.svelte'
 import { ApiError, api, call, type Entry } from './api'
 
 // Choosing the cover of a folder, how it lies where it is cut, and the folder's PV.
@@ -52,9 +53,9 @@ export async function upload(path: string, file: File, below: boolean, onProgres
     x.onload = () => {
       const r = x.response as (CoverState & { error?: string; volume?: string }) | null
       if (x.status === 200 && r) resolve(r)
-      else reject(new ApiError(r?.error ?? 'The upload failed. Try again.', x.status, undefined, undefined, r?.volume))
+      else reject(new ApiError(r?.error ?? tx('The upload failed. Try again.'), x.status, undefined, undefined, r?.volume))
     }
-    x.onerror = () => reject(new ApiError('The connection was lost. Try again.', 0))
+    x.onerror = () => reject(new ApiError(tx('The connection was lost. Try again.'), 0))
     x.onabort = () => reject(new DOMException('stopped', 'AbortError'))
     signal.addEventListener('abort', () => x.abort())
     x.send(file)
@@ -66,9 +67,9 @@ const MB = 1024 * 1024
 export function refusal(f: { name: string; size: number }): string {
   const ext = f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()
   const clip = CLIPS.has(ext)
-  if (!clip && !STILLS.has(ext)) return 'Use a JPG, PNG, WebP or GIF picture, or an MP4 or WebM video.'
-  if (!f.size) return 'That file is empty.'
-  if (f.size > (clip ? 512 : 32) * MB) return clip ? 'That video is larger than 512 MB.' : 'That picture is larger than 32 MB.'
+  if (!clip && !STILLS.has(ext)) return tx('Use a JPG, PNG, WebP or GIF picture, or an MP4 or WebM video.')
+  if (!f.size) return tx('That file is empty.')
+  if (f.size > (clip ? 512 : 32) * MB) return clip ? tx('That video is larger than 512 MB.') : tx('That picture is larger than 32 MB.')
   return ''
 }
 const STILLS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif'])

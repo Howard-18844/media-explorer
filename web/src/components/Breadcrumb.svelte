@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { tick } from 'svelte'
   import { sfw } from '../lib/sfw.svelte'
   import { ASK, DRIVES, folderOf, isFavorites, isHome, isLibrary, isListPage, seriesId, TRENDING } from '../lib/nav'
   let { path, error = $bindable(''), libName = '', onGo }: {
     path: string; error?: string; libName?: string; onGo: (p: string) => void
   } = $props()
-  const page = $derived(isHome(path) ? 'Home' : isFavorites(path) || isListPage(path) || seriesId(path) !== null ? 'My list' : { [DRIVES]: 'Drives', [TRENDING]: 'DLsite ranking', [ASK]: 'Help me choose' }[path])
+  const page = $derived(isHome(path) ? t('Home') : isFavorites(path) || isListPage(path) || seriesId(path) !== null ? t('My list') : { [DRIVES]: t('Drives'), [TRENDING]: t('DLsite ranking'), [ASK]: t('Help me choose') }[path])
   let editing = $state(false)
   let text = $state('')
   let input = $state<HTMLInputElement>()
@@ -56,10 +57,10 @@
   {#if page}
     <div class="crumbs lib"><span class="seg">{page}</span></div>
   {:else if isLibrary(path)}
-    <div class="crumbs lib"><span class="seg">Libraries</span><span class="sep">›</span><span class="seg">{libName}</span></div>
+    <div class="crumbs lib"><span class="seg">{t('Libraries')}</span><span class="sep">›</span><span class="seg">{libName}</span></div>
   {:else if editing}
     <input bind:this={input} bind:value={text} onkeydown={key} onblur={() => { editing = false; error = '' }}
-      class="edit" aria-label="Path" aria-invalid={error ? 'true' : 'false'} />
+      class="edit" aria-label={t('Path')} aria-invalid={error ? 'true' : 'false'} />
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="crumbs" bind:this={row} onclick={(e) => { if (e.target === e.currentTarget) edit() }}>

@@ -122,4 +122,4 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 52 | Subtitle import and translation | Not started |
 | 53 | Floating subtitles | Not started |
 | 54 | Extra accounts | Not started |
-| 55 | Theme and language choice | Not started |
+| 55 | Theme and language choice | Done: System, Dark, Light or Black; English or Traditional Chinese for the website. The Android app's own screens follow once a video has opened in its player |

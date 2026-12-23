@@ -1,5 +1,6 @@
 // What the file actions show, wherever they were started: which window is open, and the line that
 // says what was done, with Undo. Layout fills in `changed` and says who may use them.
+import { msg, t } from './i18n.svelte'
 import { ApiError, type Entry } from './api'
 import type { MenuItem } from '../components/ContextMenu.svelte'
 import { failures, filesApi, nameOf, tasks, told, type Change, type ChangeResult, type Doing } from './files'
@@ -10,8 +11,8 @@ export type Page = 'deleted' | 'dupes' | 'changes'
 export type Said = { text: string; bad?: string; batch?: number; seq: number }
 
 // Without an answer the server may still have done it.
-export const LOST = 'The connection was lost, so it may have been done. Look at the list or at Recent changes.'
-const OFF = 'Its drive is not connected. Connect it and try again.'
+export const LOST = msg('The connection was lost, so it may have been done. Look at the list or at Recent changes.')
+const OFF = msg('Its drive is not connected. Connect it and try again.')
 
 class Files {
   allowed = $state(false) // admins
@@ -46,15 +47,15 @@ class Files {
       const first = r.done[0]
       // SFW mode: the old place was in a list, so it is known whether its name may be said.
       const name = first && !sfw.hides(first.from || first.to) ? nameOf((kind === 'rename' ? first.to : first.from) || first.to || '') : ''
-      const text = !n ? 'Nothing was changed' : kind === 'undo' ? 'Undone' : told(kind, n, name)
+      const text = !n ? t('Nothing was changed') : kind === 'undo' ? t('Undone') : told(kind, n, name)
       if (n || r.failed.length || !r.ask?.length) this.say(text, [failures(r.failed.map((f) => (sfw.hides(f.path) ? { ...f, name: '' } : f))), r.note ?? ''].filter(Boolean).join(' '), n && kind !== 'undo' ? r.batch : undefined)
       return r
     } catch (e) {
       this.last = undone
       this.changed([], true)
       const m = (e as Error).message
-      if (!(e instanceof ApiError)) this.say('No answer from the server', LOST)
-      else this.say('Nothing was changed', m === 'offline' ? OFF : m === 'admin' ? 'Only an admin can change files.' : m || 'The server could not be reached. Try again.')
+      if (!(e instanceof ApiError)) this.say(msg('No answer from the server'), LOST)
+      else this.say(msg('Nothing was changed'), m === 'offline' ? OFF : m === 'admin' ? t('Only an admin can change files.') : m || t('The server could not be reached. Try again.'))
       return null
     } finally {
       this.busy = false
@@ -74,10 +75,10 @@ class Files {
   items(entries: Entry[], key = true): MenuItem[] {
     const hidden = !this.allowed, disabled = !entries.some((e) => !e.offline)
     return [
-      { label: entries.length > 1 ? `Rename ${entries.length} items…` : 'Rename…', key: key ? 'F2' : undefined, rule: true, hidden, disabled, action: () => this.start('rename', entries) },
-      { label: 'Name from details…', hidden: hidden || entries.length > 1 || !entries[0]?.work, disabled, action: () => this.start('names', entries) },
-      { label: 'Move up one level…', hidden, disabled, action: () => this.start('up', entries) },
-      { label: 'Delete', key: key ? 'Del' : undefined, hidden, disabled, action: () => this.start('delete', entries) },
+      { slot: 'file', label: entries.length > 1 ? t('Rename {n} items…', { n: entries.length }) : t('Rename…'), key: key ? 'F2' : undefined, rule: true, hidden, disabled, action: () => this.start('rename', entries) },
+      { label: t('Name from details…'), hidden: hidden || entries.length > 1 || !entries[0]?.work, disabled, action: () => this.start('names', entries) },
+      { label: t('Move up one level…'), hidden, disabled, action: () => this.start('up', entries) },
+      { slot: 'file', label: t('Delete'), key: key ? t('Del') : undefined, hidden, disabled, action: () => this.start('delete', entries) },
     ]
   }
 
@@ -85,7 +86,7 @@ class Files {
   start(what: Ask['what'], entries: Entry[]) {
     const list = entries.filter((e) => !e.offline)
     if (!this.allowed || this.busy) return
-    if (!list.length) { this.say('Nothing was changed', OFF); return }
+    if (!list.length) { this.say(msg('Nothing was changed'), OFF); return }
     if (what === 'delete' && list.length === 1 && list[0].kind !== 'dir') { void this.delete(list); return }
     if (what === 'rename' && list.length > 1) what = 'names'
     this.ask = { what, entries: list }

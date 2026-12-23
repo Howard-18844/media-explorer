@@ -1,5 +1,7 @@
 // Renaming, moving and deleting files, and finding copies: the calls, and what a change means for
 // paths a page still knows.
+import { t } from './i18n.svelte'
+import { msg } from './i18n.svelte'
 import { ApiError, call, type Entry, type FolderData } from './api'
 
 export type Change = { from?: string; to?: string; dir?: boolean } // no to: it went to Delete; no from: it came back
@@ -110,13 +112,13 @@ export function canGuess(list: Entry[], done: Change[]): boolean {
   return !list.some((e) => to.has(e.path))
 }
 
-const TOLD = { rename: 'Renamed', move: 'Moved', delete: 'Deleted', restore: 'Put back' }
+const TOLD = { rename: msg('Renamed'), move: msg('Moved'), delete: msg('Deleted'), restore: msg('Put back') }
 export type Doing = keyof typeof TOLD
 
 // told: what happened, in one line.
 export function told(kind: Doing, n: number, name: string): string {
-  const what = n !== 1 ? `${n} items` : name ? `“${name}”` : '1 item' // no name: it is not to be said
-  return kind === 'delete' ? `${what} moved to Delete` : `${TOLD[kind]} ${what}`
+  const what = n !== 1 ? t('{n} items', { n }) : name ? `“${name}”` : t('1 item') // no name: it is not to be said
+  return kind === 'delete' ? t('{what} moved to Delete', { what }) : `${t(TOLD[kind])} ${what}`
 }
 
 // failures: why some were left as they are, in one line.
@@ -124,7 +126,7 @@ export function failures(failed: Failure[]): string {
   if (!failed.length) return ''
   if (failed.length === 1) return (failed[0].name ? `“${failed[0].name}”: ` : '') + failed[0].error
   const same = !failed[0].name || failed.every((f) => f.error === failed[0].error)
-  return `${failed.length} were left as they are. ${same ? failed[0].error : `“${failed[0].name}”: ${failed[0].error}`}`
+  return t('{n} were left as they are. {error}', { n: failed.length, error: same ? t(failed[0].error) : `“${failed[0].name}”: ${t(failed[0].error)}` })
 }
 
 // nameParts: a file's name without its ending, which stays when it is typed over.

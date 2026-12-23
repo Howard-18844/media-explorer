@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tx } from '../lib/i18n.svelte'
   import { onDestroy, tick } from 'svelte'
   import { blockedTags } from '../lib/blocked.svelte'
   import { setOverlay } from '../lib/overlay'
@@ -23,24 +24,24 @@
   onDestroy(() => { if (open) setOverlay(false) })
   async function set(tag: string, on: boolean) {
     error = ''
-    try { await blockedTags.set(tag, on) } catch (e) { error = (e as Error).message || 'That was not saved. Try again.' }
+    try { await blockedTags.set(tag, on) } catch (e) { error = (e as Error).message || tx('That was not saved. Try again.') }
   }
 </script>
 
-<button class="link" onclick={show}>Never show a tag…</button>
+<button class="link" onclick={show}>{tx('Never show a tag…')}</button>
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <dialog bind:this={dlg} aria-labelledby="block-title" onclose={closed} onclick={(e) => { if (e.target === dlg) dlg?.close() }}>
     <div class="in">
-      <h2 id="block-title">Never show a tag</h2>
-      <p>Works with a tag you turn on here are left out of lists, searches and suggestions. Settings has the whole list.</p>
+      <h2 id="block-title">{tx('Never show a tag')}</h2>
+      <p>{tx('Works with a tag you turn on here are left out of lists, searches and suggestions. Settings has the whole list.')}</p>
       <ul>
         {#each tags as t (t)}
           <li><label><span>{t}</span><input type="checkbox" role="switch" checked={blockedTags.has(t)} onchange={(e) => set(t, e.currentTarget.checked)} /></label></li>
         {/each}
       </ul>
       {#if error}<p class="err" role="alert">{error}</p>{/if}
-      <button class="btn primary" onclick={() => dlg?.close()}>Done</button>
+      <button class="btn primary" onclick={() => dlg?.close()}>{tx('Done')}</button>
     </div>
   </dialog>
 {/if}

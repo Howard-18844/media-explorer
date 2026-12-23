@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { api, type Entry } from '../lib/api'
   import { nameOf, tipOf } from '../lib/sfw.svelte'
   import DocShell from './DocShell.svelte'
@@ -24,16 +25,16 @@
 
 <DocShell title={nameOf(entry)} tip={tipOf(entry)} {onClose}>
   {#snippet tools()}
-    {#if here}<a class="btn" href={url} download={entry.name}><Icon name="download" />Download</a>{/if}
+    {#if here}<a class="btn" href={url} download={entry.name}><Icon name="download" />{t('Download')}</a>{/if}
     <DocSteps {place} {onStep} />
   {/snippet}
   {#if here}
     {#key url}<iframe src={url} title={nameOf(entry)}></iframe>{/key}
   {:else}
     <div class="none">
-      <p>{failed ? 'Could not open this file. Try again, or download it.' : 'This app cannot show PDF files itself.'}</p>
-      <button class="btn primary" onclick={elsewhere}><Icon name="out" />Open in another app</button>
-      <a class="btn" href={url} download={entry.name}><Icon name="download" />Download</a>
+      <p>{failed ? t('Could not open this file. Try again, or download it.') : t('This app cannot show PDF files itself.')}</p>
+      <button class="btn primary" onclick={elsewhere}><Icon name="out" />{t('Open in another app')}</button>
+      <a class="btn" href={url} download={entry.name}><Icon name="download" />{t('Download')}</a>
     </div>
   {/if}
 </DocShell>

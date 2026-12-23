@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { onMount, type Snippet } from 'svelte'
   import { setOverlay } from '../lib/overlay'
   import Icon from './Icon.svelte'
@@ -28,7 +29,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dlg} class:tall aria-label={title} style:--w="{width}px" onclose={() => { if (!gone) { opener?.focus?.({ preventScroll: true }); onClose() } }} onclick={(e) => { if (e.target === dlg) close() }}>
   <div class="win">
-    <header><h2>{title}</h2><button class="iconbtn" aria-label="Close" onclick={close}><Icon name="close" /></button></header>
+    <header><h2>{title}</h2><button class="iconbtn" aria-label={t('Close')} onclick={close}><Icon name="close" /></button></header>
     {#if hint}<p class="hint">{hint}</p>{/if}
     <div class="body">{@render children()}</div>
     {#if foot}<footer>{@render foot(close)}</footer>{/if}

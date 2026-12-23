@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import { ApiError, call } from './api'
 
 // Accounts (internal/api/users.go).
@@ -14,7 +15,7 @@ export const usersApi = {
 
 /** What the server said, as a sentence. */
 export function failure(e: unknown): string {
-  if (!(e instanceof ApiError)) return 'Could not reach the server. Try again.'
+  if (!(e instanceof ApiError)) return t('Could not reach the server. Try again.')
   const text = e.message.replace(/^auth: /, '')
   return text.charAt(0).toUpperCase() + text.slice(1) + '.'
 }

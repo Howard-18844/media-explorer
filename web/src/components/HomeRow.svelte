@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { blockedTags } from '../lib/blocked.svelte'
   import { near } from '../lib/near'
@@ -44,7 +45,7 @@
   <section aria-label={title} use:near={() => (seen = true)}>
     <header>
       <h2>{title}</h2>
-      {#if onAll}<button class="btn" onclick={onAll}>See all</button>{/if}
+      {#if onAll}<button class="btn" onclick={onAll}>{t('See all')}</button>{/if}
     </header>
     <div class="strip">
       {#if seen}
@@ -54,8 +55,8 @@
             <li>{#if i < count}<WorkCard entry={e} why={reason(e)} small={width < 768} {onOpen} />{/if}</li>
           {/each}
         </ul>
-        <button class="arrow back" tabindex="-1" aria-label="Scroll back" onclick={() => push(-1)}><Icon name="chevron" /></button>
-        <button class="arrow on" tabindex="-1" aria-label="Scroll on" onclick={() => push(1)}><Icon name="chevron" /></button>
+        <button class="arrow back" tabindex="-1" aria-label={t('Scroll back')} onclick={() => push(-1)}><Icon name="chevron" /></button>
+        <button class="arrow on" tabindex="-1" aria-label={t('Scroll on')} onclick={() => push(1)}><Icon name="chevron" /></button>
       {/if}
     </div>
   </section>

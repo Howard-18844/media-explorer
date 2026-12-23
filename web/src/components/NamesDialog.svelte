@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { msg, t as tx } from '../lib/i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import type { Entry } from '../lib/api'
   import { filesApi, type NamePreview } from '../lib/files'
@@ -13,10 +14,10 @@
 
   const KEY = 'me.nameTemplate'
   const PARTS = [
-    { v: 'rj', label: 'Code' }, { v: 'title', label: 'Title' }, { v: 'circle', label: 'Circle' }, { v: 'cv', label: 'CV' }, { v: 'date', label: 'Date' },
-    { v: 'series', label: 'Series' }, { v: 'author', label: 'Author' }, { v: 'year', label: 'Year' }, { v: 'original title', label: 'Original title' }, { v: 'name', label: 'Name now' }, { v: 'first name', label: 'First name' },
+    { v: 'rj', label: msg('Code') }, { v: 'title', label: msg('Title') }, { v: 'circle', label: msg('Circle') }, { v: 'cv', label: 'CV' }, { v: 'date', label: msg('Date') },
+    { v: 'series', label: msg('Series') }, { v: 'author', label: msg('Author') }, { v: 'year', label: msg('Year') }, { v: msg('original title'), label: msg('Original title') }, { v: 'name', label: msg('Name now') }, { v: msg('first name'), label: msg('First name') },
   ]
-  const WORDS = Object.fromEntries(PARTS.map((p) => [p.v, p.label.toLowerCase()]))
+  const WORDS = Object.fromEntries(PARTS.map((p) => [p.v, p.label]))
   let template = $state(read())
   function read(): string { try { return localStorage.getItem(KEY) || '{rj} {title} [{circle}]' } catch { return '{rj} {title} [{circle}]' } }
   let input: HTMLInputElement
@@ -57,7 +58,7 @@
   const counts = $derived.by(() => {
     const l = list ?? []
     const c = { bad: l.filter((p) => p.error).length, same: l.filter((p) => !p.error && same(p)).length, missing: l.filter((p) => fit(p) && p.missing?.length).length }
-    return [c.missing && `${c.missing} with something missing`, c.same && `${c.same} named so already`, c.bad && `${c.bad} can't be`].filter(Boolean).join(' · ')
+    return [c.missing && tx('{n} with something missing', { n: c.missing }), c.same && tx('{n} named so already', { n: c.same }), c.bad && tx('{n} can\'t be', { n: c.bad })].filter(Boolean).join(' · ')
   })
   function toggle(p: string) {
     const n = new Set(left)
@@ -73,29 +74,29 @@
   }
 </script>
 
-<Sheet title={paths.length === 1 ? 'Name from details' : `Rename ${paths.length.toLocaleString()} items from details`} width={760} {onClose}>
+<Sheet title={paths.length === 1 ? tx('Name from details') : tx('Rename {n} items from details', { n: paths.length.toLocaleString() })} width={760} {onClose}>
   <div class="make">
-    <input bind:this={input} data-first class="field" bind:value={template} oninput={typed} aria-label="How the names are made" aria-invalid={!!error} autocomplete="off" spellcheck="false" />
-    <div class="parts" aria-label="Add to the name" role="group">
-      {#each more ? PARTS : PARTS.slice(0, 5) as p (p.v)}<button class="part" onclick={() => add(p.v)}><Icon name="plus" size={11} />{p.label}</button>{/each}
-      {#if !more}<button class="part plain" onclick={() => (more = true)}>More</button>{/if}
+    <input bind:this={input} data-first class="field" bind:value={template} oninput={typed} aria-label={tx('How the names are made')} aria-invalid={!!error} autocomplete="off" spellcheck="false" />
+    <div class="parts" aria-label={tx('Add to the name')} role="group">
+      {#each more ? PARTS : PARTS.slice(0, 5) as p (p.v)}<button class="part" onclick={() => add(p.v)}><Icon name="plus" size={11} />{tx(p.label)}</button>{/each}
+      {#if !more}<button class="part plain" onclick={() => (more = true)}>{tx('More')}</button>{/if}
     </div>
   </div>
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
-  <ul class:old={!!error} aria-label="New names">
+  <ul class:old={!!error} aria-label={tx('New names')}>
     {#if list}
       {#each list as p (p.path)}
         {@const ok = fit(p)}
         <li class:off={!ok || left.has(p.path)}>
           <label>
-            <input class="tick" type="checkbox" checked={ok && !left.has(p.path)} disabled={!ok} onchange={() => toggle(p.path)} aria-label="Rename {shown(p.path, p.name)}" />
+            <input class="tick" type="checkbox" checked={ok && !left.has(p.path)} disabled={!ok} onchange={() => toggle(p.path)} aria-label={tx('Rename {name}', { name: shown(p.path, p.name) })} />
             <span class="w">
               <span class="new" title={shown(p.path, p.newName ?? p.name)}>{shown(p.path, p.newName || p.name)}</span>
               {#if ok}<span class="was" title={shown(p.path, p.name)}>{shown(p.path, p.name)}</span>{/if}
               {#if p.error}<span class="why bad">{p.error}</span>
-              {:else if same(p)}<span class="why">Named so already</span>
-              {:else if p.missing?.length}<span class="why warn">No {p.missing.map((m) => WORDS[m] ?? m).join(', no ')} known</span>{/if}
-              {#if p.cut && ok}<span class="why">Shortened to fit</span>{/if}
+              {:else if same(p)}<span class="why">{tx('Named so already')}</span>
+              {:else if p.missing?.length}<span class="why warn">{tx('Not known: {list}', { list: p.missing.map((m) => tx(WORDS[m] ?? m).toLowerCase()).join(tx(', ')) })}</span>{/if}
+              {#if p.cut && ok}<span class="why">{tx('Shortened to fit')}</span>{/if}
             </span>
           </label>
         </li>
@@ -106,8 +107,8 @@
   </ul>
   {#snippet foot(close)}
     <span class="sum">{counts}</span>
-    <button class="btn" onclick={close}>Cancel</button>
-    <button class="btn primary" disabled={!chosen.length || !!error} onclick={go}>{chosen.length > 1 ? `Rename ${chosen.length.toLocaleString()}` : 'Rename'}</button>
+    <button class="btn" onclick={close}>{tx('Cancel')}</button>
+    <button class="btn primary" disabled={!chosen.length || !!error} onclick={go}>{chosen.length > 1 ? tx('Rename {n}', { n: chosen.length.toLocaleString() }) : tx('Rename')}</button>
   {/snippet}
 </Sheet>
 
