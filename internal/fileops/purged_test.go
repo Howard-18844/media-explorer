@@ -56,3 +56,21 @@ func TestPurge_NoteFails(t *testing.T) {
 	e.s.Recover()
 	e.same("cleared", []string{}, e.strs(`SELECT rel FROM trash`))
 }
+
+// A drive may say no after it removed the entry: that is gone, not left.
+func TestRemoved_GoneAllTheSame(t *testing.T) {
+	e := library(t)
+	d, err := e.s.open(e.s.Roots.List()[0], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	fi, err := d.Lstat("Film.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n removed
+	if err := n.drop(d, &found{name: "not there", fi: fi}); err != nil || n.all != 1 {
+		t.Fatal(err, n)
+	}
+}

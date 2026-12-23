@@ -361,7 +361,7 @@ func (n *removed) drop(d *dir, f *found) error {
 	if !plain(f.fi) {
 		n.files++
 	}
-	return err
+	return nil
 }
 
 // remove takes away f and what was counted in it, and nothing that came since.

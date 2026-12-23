@@ -493,6 +493,7 @@ func (s *Service) recoverRoot(r config.Root) {
 
 // RecoverDrive does it for one drive, such as one that is back.
 func (s *Service) RecoverDrive(root config.Root, vol string) {
+	s.resolve(root.Path) // it may have been away at the start
 	defer s.lock(volumes.Ref{Root: root, Rel: vol})()
 	if err := errors.Join(s.recover(root, vol), s.clearPurged(root, vol)); err != nil {
 		slog.Error("fileops: recovering a change that was cut off", "err", err)
@@ -577,6 +578,7 @@ func (s *Service) settle(root config.Root, o op) error {
 	slog.Info("fileops: finishing a change that was cut off", "op", o.id, "kind", o.kind)
 	o.in = o.kind == kindDelete || volumes.InTrash(root, o.to)
 	o.out = o.kind == kindRestore || volumes.InTrash(root, o.from)
+	o.what = identity{files: -1, bytes: -1} // unknown, unless it is read below
 	if o.in && same(to) {
 		d, err := s.open(root, parentOf(o.to))
 		if err != nil {
