@@ -73,7 +73,7 @@
     {/each}
   </ul>
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
-  {#if done}<p class="hint" role="status">{done}</p>{/if}
+  {#if done}<p class="hint said" role="status">{done}</p>{/if}
   {#if adding}
     <form class="group add" onsubmit={add}>
       <input class="field" autocomplete="off" placeholder="Name" aria-label="Name" maxlength="64" required bind:value={name} />
@@ -94,6 +94,7 @@
   .name { font-size: 14px; font-weight: 600; }
   .hint { color: var(--muted); font-size: 13px; line-height: 1.4; margin: 0; }
   .bad { color: var(--danger); font-weight: 600; font-size: 13px; }
+  .said { margin-bottom: 10px; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }
   .add { display: grid; gap: 10px; padding: 14px 16px; }
   .add .acts { justify-content: flex-end; }

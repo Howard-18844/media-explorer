@@ -253,7 +253,7 @@
   @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
   @media (max-width: 639px) {
     dialog { width: 100vw; height: 100dvh; max-width: none; border-radius: 0; border: 0; }
-    .win { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .win { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
     .side { gap: 10px; padding: 14px 12px 0; border-right: 0; border-bottom: 1px solid var(--border); }
     .tabs { flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
     [role='tab'] { flex: none; }
