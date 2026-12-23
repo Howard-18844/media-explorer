@@ -9,6 +9,9 @@
   import BlockedList from './BlockedList.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import SoundSettings from './SoundSettings.svelte'
+  import BackgroundWork from './BackgroundWork.svelte'
+  import Accounts from './Accounts.svelte'
+  import ChangePassword from './ChangePassword.svelte'
 
   let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
@@ -19,7 +22,7 @@
     onLogout: () => void
   } = $props()
 
-  type Tab = 'browse' | 'sound' | 'phone' | 'details' | 'services' | 'about'
+  type Tab = 'browse' | 'sound' | 'phone' | 'details' | 'services' | 'accounts' | 'password' | 'about'
   let dlg: HTMLDialogElement
   let tab = $state<Tab>('browse')
   let meta = $state<MetadataStatus | null>(null)
@@ -35,6 +38,8 @@
       native && { v: 'phone', label: 'This phone', hint: 'Playing in MX Player and the server this app uses.' },
       { v: 'details', label: 'Titles and tags', hint: 'What has been looked up on DLsite and r18.dev.' },
       services && { v: 'services', label: 'Proxy and keys', hint: 'Used to find works by their picture and to translate names. Admins only.' },
+      services && { v: 'accounts', label: 'Accounts', hint: 'Who can sign in. Every account sees all libraries.' },
+      { v: 'password', label: 'Change password', hint: 'For the account you are signed in with.' },
       { v: 'about', label: 'About', hint: 'How this server is doing, and signing out.' },
     ] as const).filter(Boolean) as { v: Tab; label: string; hint: string }[],
   )
@@ -161,7 +166,14 @@
       {:else if current.v === 'services' && services}
         <ServicesSettings initial={services} onSaved={(s) => (services = s)} />
 
+      {:else if current.v === 'accounts'}
+        <Accounts />
+
+      {:else if current.v === 'password'}
+        <ChangePassword />
+
       {:else if current.v === 'about'}
+        <BackgroundWork admin={!!services} />
         <div class="group">
           <div class="item">
             <div class="txt"><span class="name">Hardware video</span><span class="hint">VAAPI, for converting videos quickly.</span></div>
@@ -241,7 +253,7 @@
   @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
   @media (max-width: 639px) {
     dialog { width: 100vw; height: 100dvh; max-width: none; border-radius: 0; border: 0; }
-    .win { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .win { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
     .side { gap: 10px; padding: 14px 12px 0; border-right: 0; border-bottom: 1px solid var(--border); }
     .tabs { flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
     [role='tab'] { flex: none; }

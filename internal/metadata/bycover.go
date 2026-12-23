@@ -457,7 +457,15 @@ func (s *Service) coverPass(ctx context.Context) error {
 		if err := s.Idle.Wait(ctx); err != nil {
 			return err
 		}
+		if s.Resting != nil && s.Resting(it.root, it.rel) {
+			continue // asked again when the drive is awake
+		}
+		read := func() {}
+		if s.Reading != nil {
+			read = s.Reading(it.root, it.rel)
+		}
 		pic, err := s.Picture(it.root, it.rel)
+		read()
 		if err == nil {
 			var res CoverResult
 			res, err = s.ByCover(ctx, it.name, pic)

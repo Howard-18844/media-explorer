@@ -10,8 +10,13 @@ import (
 func TestGate(t *testing.T) {
 	var none *Gate
 	none.Touch()
-	if none.Busy() || none.Wait(context.Background()) != nil || New(0) != nil {
+	if none.Busy() || none.Wait(context.Background()) != nil {
 		t.Fatal("no gate holds nothing back")
+	}
+	off := New(0)
+	off.Touch()
+	if off.Busy() {
+		t.Fatal("no quiet time: use holds nothing back")
 	}
 	g := New(80 * time.Millisecond)
 	if g.Busy() {
