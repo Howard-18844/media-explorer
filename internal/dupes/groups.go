@@ -71,7 +71,8 @@ func (s *Service) Groups(ctx context.Context) (list []Group, wasted int64, err e
 		}
 		// One file under two names (a hard link, or a folder that is part of
 		// two roots) takes its space once and is no copy.
-		if k[1] != "" && slices.ContainsFunc(g.Members, func(m Member) bool { return m.disk == k[1] }) {
+		at := s.at(f.Root, f.Rel)
+		if slices.ContainsFunc(g.Members, func(m Member) bool { return (k[1] != "" && m.disk == k[1]) || s.at(m.Row.Root, m.Row.Rel) == at }) {
 			continue
 		}
 		g.Members = append(g.Members, Member{Row: f, Size: f.Size, Files: 1, disk: k[1]})
@@ -154,8 +155,9 @@ func (s *Service) Works(ctx context.Context) ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A folder before what is in it.
-	slices.SortStableFunc(files, func(a, b index.FileRow) int { return strings.Count(a.Rel, "/") - strings.Count(b.Rel, "/") })
+	// A folder before what is in it, whichever root each is seen through.
+	depth := func(f index.FileRow) int { return strings.Count(s.at(f.Root, f.Rel), string(filepath.Separator)) }
+	slices.SortStableFunc(files, func(a, b index.FileRow) int { return depth(a) - depth(b) })
 	groups := map[string]*Group{}
 	var order []string
 	for _, f := range files {
@@ -166,9 +168,8 @@ func (s *Service) Works(ctx context.Context) ([]Group, error) {
 			groups[i.code] = g
 			order = append(order, i.code)
 		}
-		if i.files == 0 || slices.ContainsFunc(g.Members, func(m Member) bool {
-			return m.Row.Root == f.Root && strings.HasPrefix(f.Rel, m.Row.Rel+"/")
-		}) {
+		at := s.at(f.Root, f.Rel)
+		if i.files == 0 || slices.ContainsFunc(g.Members, func(m Member) bool { return within(at, s.at(m.Row.Root, m.Row.Rel)) }) {
 			continue
 		}
 		g.Members = append(g.Members, Member{Row: f, Size: i.size, Files: i.files})
@@ -214,8 +215,11 @@ func (s *Service) Delete(ctx context.Context, paths []string, works bool, accept
 		return nil, err
 	}
 	goes := func(m Member) bool {
-		p := m.path()
-		return slices.ContainsFunc(paths, func(q string) bool { return p == q || strings.HasPrefix(p, q+"/") })
+		at := s.at(m.Row.Root, m.Row.Rel)
+		return slices.ContainsFunc(paths, func(q string) bool {
+			root, rel, _ := strings.Cut(q, "/")
+			return within(at, s.at(root, rel))
+		})
 	}
 	// others are the copies of p that stay.
 	others := func(p string) (mine *Member, stay []Member) {
@@ -250,7 +254,8 @@ func (s *Service) Delete(ctx context.Context, paths []string, works bool, accept
 		var best *fileops.Smaller
 		for _, o := range stay {
 			other, err := s.look(o, works)
-			if err != nil || os.SameFile(mine.fi, other.fi) || mine.quick != other.quick {
+			// One inside the other is the same thing, not a copy of it.
+			if err != nil || os.SameFile(mine.fi, other.fi) || mine.quick != other.quick || within(mine.at, other.at) || within(other.at, mine.at) {
 				continue
 			}
 			if !works || (other.files >= mine.files && other.bytes >= mine.bytes) {
@@ -275,6 +280,7 @@ func (s *Service) Delete(ctx context.Context, paths []string, works bool, accept
 func (m Member) path() string { return m.Row.Root + "/" + m.Row.Rel }
 
 type seen struct {
+	at    string // where it is, links on the way followed
 	fi    os.FileInfo
 	quick string
 	files int // media of a work
@@ -295,12 +301,16 @@ func (s *Service) look(m Member, works bool) (seen, error) {
 		if volumes.InTrash(r, m.Row.Rel) {
 			return seen{}, errChanged
 		}
+		abs, err := s.Roots.Abs(r, m.Row.Rel)
+		if err != nil {
+			return seen{}, err
+		}
+		real := abs
+		if e, err := filepath.EvalSymlinks(abs); err == nil {
+			real = e
+		}
 		if works {
-			abs, err := s.Roots.Abs(r, m.Row.Rel)
-			if err != nil {
-				return seen{}, err
-			}
-			out := seen{}
+			out := seen{at: same(real)}
 			if out.fi, err = os.Lstat(abs); err != nil {
 				return out, err
 			}
@@ -333,7 +343,7 @@ func (s *Service) look(m Member, works bool) (seen, error) {
 		}
 		defer h.Close()
 		q, err := quickSum(h, m.Row.Size)
-		return seen{fi: fi, quick: q}, err
+		return seen{at: same(real), fi: fi, quick: q}, err
 	}
 	return seen{}, errors.New("its drive is not connected")
 }
