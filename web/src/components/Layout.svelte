@@ -3,12 +3,21 @@
   import { Kept, keptLists } from '../lib/kept'
   import { coverOf, fly, look, turnPage } from '../lib/motion'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, HISTORY, PLAYLISTS, isListPage } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, ASK, DRIVES, TRENDING } from '../lib/nav'
   import { actions } from '../lib/actions.svelte'
+  import FloatingLyrics from './FloatingLyrics.svelte'
+  import { TAB_ROOT, beside, isTab, tabOf, tabOrder, type Tab } from '../lib/tabs'
+  import { still, swipe } from '../lib/swipe'
+  import Tabs from './Tabs.svelte'
+  import ListTabs from './ListTabs.svelte'
+  import DrivesPage from './DrivesPage.svelte'
+  import TrendingPage from './TrendingPage.svelte'
+  import { nameOf } from '../lib/sfw.svelte'
   import ListPage from './ListPage.svelte'
   import PlaylistDialog from './PlaylistDialog.svelte'
   import Home from './Home.svelte'
   import FolderPage from './FolderPage.svelte'
+  import CoverDialog from './CoverDialog.svelte'
   import PlayerStage from './PlayerStage.svelte'
   import PlayerBar from './PlayerBar.svelte'
   import Playlist from './Playlist.svelte'
@@ -21,7 +30,11 @@
   import { playable } from '../lib/playlist'
   import { tracksOf } from '../lib/tree'
   import { debounce } from '../lib/debounce'
-  import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, searchActive, searchParams, type Filters } from '../lib/search'
+  import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, search, searchActive, searchQuery, type Filters, type SearchSort } from '../lib/search'
+  import { readSeed, readSort } from '../lib/sort'
+  import { sfw } from '../lib/sfw.svelte'
+  import { blockedTags } from '../lib/blocked.svelte'
+  import { lengths } from '../lib/lengths.svelte'
   import { affectsLibrary, defaultSort, inVolume, libViewKey, offlineMessage, visibleEntries } from '../lib/library'
   import Toolbar from './Toolbar.svelte'
   import Libraries from './Libraries.svelte'
@@ -32,7 +45,7 @@
   import Toast from './Toast.svelte'
   import PreviewPane, { invalidateMains } from './PreviewPane.svelte'
   import ImageViewer from './ImageViewer.svelte'
-  import { keysBlocked } from '../lib/overlay'
+  import { keysBlocked, overlayOpen as keysBlockedNow } from '../lib/overlay'
   import { tracker } from '../lib/thumbs'
   import { sound } from '../lib/sound'
 
@@ -44,7 +57,6 @@
   let canForward = $state(false)
   let entries = $state.raw<Entry[]>([]) // always replaced, never changed in place
   let pathError = $state('')
-  let treeOpen = $state(false)
   let previewOpen = $state(false)
   let treeWidth = $state(readWidth())
   let roots: string[] = []
@@ -68,10 +80,123 @@
   // Where each folder view was scrolled to and which entry was picked, for coming back to it.
   const memo = new Map<string, { scrollTop: number; path: string | null }>()
   let browser: { snapshot: () => { scrollTop: number; path: string | null } } | undefined = $state()
-  const isBrowseLoc = (loc: string) => !isHome(loc) && !isItemPage(loc) && !isListPage(loc)
+  const isBrowseLoc = (loc: string) => !isItemPage(loc) && !loadsItself(loc)
   function remember() {
-    if (current && current !== goneAt && !isHome(current) && !isListPage(current)) pages.put(current, listing())
+    if (current && current !== goneAt && !loadsItself(current)) pages.put(current, listing())
     if (!searching && browser && isBrowseLoc(current)) memo.set(current, browser.snapshot())
+    keepPlace()
+  }
+  // The other pages keep where they and their rows were scrolled to.
+  const places = new Map<string, { y: number; x: [string, number][] }>()
+  const rowsOf = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('[data-row]')]
+  function keepPlace() {
+    const box = searching ? null : main?.querySelector<HTMLElement>('[data-scroll]')
+    if (box) places.set(current, { y: box.scrollTop, x: rowsOf(box).map((r) => [r.dataset.row!, r.scrollLeft]) })
+  }
+  async function backToPlace() {
+    const p = places.get(current), at = current
+    if (!p) return
+    await tick()
+    const box = current === at ? main?.querySelector<HTMLElement>('[data-scroll]') : null
+    if (!box) return
+    box.scrollTop = p.y
+    const x = new Map(p.x)
+    for (const r of rowsOf(box)) r.scrollLeft = x.get(r.dataset.row!) ?? 0
+  }
+
+  // The four tabs. Each remembers the page it was left on; coming back to it finds that page.
+  let tab = $state<Tab>('home')
+  const tabLoc: Record<Tab, string> = { ...TAB_ROOT }
+  const pageOf = () => main?.querySelector<HTMLElement>(':scope > :not(.stage, .still)') ?? null
+  // How each tab looked when it was left, to show it beside the page under a swiping finger.
+  const stills = new Map<Tab, HTMLElement>()
+  $effect(() => { void sfw.on; void blockedTags.changed; void view; stills.clear() })
+  function leaveTab() {
+    const page = narrow ? pageOf() : null
+    if (page) stills.set(activeTab, still(page))
+  }
+  // The last search, for coming back to the tab Search.
+  let lastSearch: { q: string; filters: Filters; results: Entry[]; total: number; leftOut: number; top: number } | null = null
+  let searchBrowser: { snapshot: () => { scrollTop: number } } | undefined = $state()
+  let searchPlace = $state<SelectReq | null>(null)
+  function keepSearch() {
+    if (searching) lastSearch = { q: searchQ, filters, results, total, leftOut, top: searchBrowser?.snapshot().scrollTop ?? 0 }
+  }
+  function openSearch() {
+    const l = lastSearch
+    if (!searching && l) {
+      searchQ = lastQ = l.q
+      filters = { ...l.filters, kinds: filters.kinds }
+      results = l.results
+      total = l.total
+      leftOut = l.leftOut
+      searchPlace = { path: null, scrollTop: l.top, seq: (selectReq?.seq ?? 0) + 1 }
+      selectReq = { path: null, seq: searchPlace.seq }
+    }
+    previewOpen = false
+    filtersOpen = true
+    searchEdits++
+  }
+  let toolbar: { focusSearch: () => void } | undefined = $state()
+  // pickTab: another tab opens where it was left, the one that is open goes to where it starts.
+  async function pickTab(t: Tab, swiped = false) {
+    const from = activeTab, same = t === from
+    if (player.viewOpen) player.closeView()
+    if (!swiped) leaveTab()
+    if (t === 'search' && (same || !tabLoc.search)) {
+      if (searching) { toolbar?.focusSearch(); return }
+      openSearch()
+      if (!swiped) { await tick(); turnPage(pageOf(), 14 * Math.sign(tabOrder(t) - tabOrder(from))) }
+      return
+    }
+    const root = TAB_ROOT[t]
+    const to = same ? root : tabLoc[t]
+    if (same && to === current) {
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+      main?.querySelector('[data-scroll]')?.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' })
+      if (isBrowseLoc(current)) selectReq = { path: null, scrollTop: 0, seq: (selectReq?.seq ?? 0) + 1 }
+      return
+    }
+    const how = { tab: t, side: swiped ? 0 : same ? -1 : Math.sign(tabOrder(t) - tabOrder(from)) }
+    const going = go(to, null, false, how)
+    const mine = loadSeq
+    // The folder it was left in has gone, or its drive has.
+    if (!(await going) && loadSeq === mine && root && to !== root) await go(root, null, false, how)
+  }
+  let shownStill: HTMLElement | null = null
+  const swiping = {
+    can: () => narrow && !player.viewOpen && !player.fullscreen && navLoads === 0 && !keysBlockedNow(),
+    begin(dir: 1 | -1) {
+      const page = pageOf(), to = beside(activeTab, dir)
+      if (!page) return null
+      let next: HTMLElement | null = null
+      if (to) {
+        next = stills.get(to) ?? null
+        if (!next) {
+          next = document.createElement('div')
+          next.className = 'still'
+        }
+        next.style.transform = `translate3d(${dir * 100}%, 0, 0)`
+        main!.append(next)
+        next.dispatchEvent(new Event('placed'))
+        shownStill = next
+      }
+      return { page, next }
+    },
+    async end(dir: 1 | -1, on: boolean) {
+      const to = beside(activeTab, dir)
+      if (on && to) {
+        const page = pageOf()
+        const copy = page ? still(page) : null
+        const was = activeTab
+        await pickTab(to, true)
+        if (copy) stills.set(was, copy)
+        // A list first fits its columns and goes back to where it was scrolled.
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      }
+      shownStill?.remove()
+      shownStill = null
+    },
   }
   // arrive: restore the view of a folder we were in before, or, coming up out of a subfolder,
   // point at the folder we came out of. A new folder starts at the top.
@@ -128,7 +253,6 @@
   function showEntry(e: Entry) {
     previewEntry = e
     previewOpen = true
-    treeOpen = false
   }
 
   // Folder pages: the open page's data, and a track to point out (from Continue watching).
@@ -173,7 +297,7 @@
     const at = current
     if (fromMemory && !(await refresh(true))) return
     const d = folderData
-    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video') playFolder(d.tracks[0])
+    if (current === at && d && e.item.main.length === 1 && d.tracks.length === 1 && d.tracks[0].kind === 'video' && !d.tree?.length && d.tracks[0].path !== d.pv?.entry?.path) playFolder(d.tracks[0])
   }
   // The page of a work was opened: have its drive awake and the first seconds read before play is pressed.
   let warmed = ''
@@ -207,6 +331,19 @@
     const where = parentOf(e.path) ?? ''
     const title = searching ? 'Search results' : isLibrary(current) ? libName : isFavorites(current) ? 'Favourites' : folderName(where)
     player.play(queue, i, { folder: searching || isLibrary(current) || isFavorites(current) ? '' : where, title })
+  }
+  // closeAsk: the dialog is a place of its own, so the phone's Back button closes it too.
+  function closeAsk() {
+    if (current !== ASK) return // already left, for a work
+    if (nav.canBack) history.back()
+    else void go(HOME, null, true)
+  }
+  // playWork: open a work and start it where it was left.
+  async function playWork(e: Entry) {
+    if (e.kind !== 'dir') return void player.play([e], 0, { folder: parentOf(e.path) ?? '', title: nameOf(e) })
+    if (!(await go(itemLoc(e.path)))) return
+    const t = folderData?.entry.path === e.path ? playable(tracksOf(folderData))[0] : undefined
+    if (t) playFolder(t)
   }
   // openWork: a work offered on another's page; one that is a single file is pointed out in its folder.
   function openWork(e: Entry) {
@@ -251,11 +388,15 @@
   }
   let results = $state<Entry[]>([])
   const shownResults = $derived(visibleEntries(results, false, hideWatched))
-  let truncated = $state(false)
+  let total = $state(0)
+  let leftOut = $state(0) // results with a tag the user never wants to see
+  let searchSort = $state<SearchSort>({ by: 'name', order: 'asc', ...readSort('search'), seed: readSeed() })
   let searchLoading = $state(false)
   let searchErr = $state('')
   let searchNonce = $state(0)
   const searching = $derived(filtersOpen || searchActive(searchQ, filters))
+  const activeTab = $derived<Tab>(searching ? 'search' : tab)
+  const atStart = $derived(searching || Object.values(TAB_ROOT).includes(current) || (isListPage(current) && playlistId(current) === null))
   // A search replaces the folder view, so save it just before that happens.
   let wasSearching = false
   $effect.pre(() => {
@@ -265,18 +406,20 @@
   })
   const hereFolder = $derived(folderOf(current))
   let searchSeq = 0
+  let lastQ = ''
   let searchCall: AbortController | undefined // the running request; a newer search calls it off
-  const runSearch = debounce(async (p: ReturnType<typeof searchParams>) => {
+  const runSearch = debounce(async (p: string) => {
     const seq = ++searchSeq
-    searchCall?.abort()
     searchCall = new AbortController()
     try {
-      const r = await api.search(p, searchCall.signal)
+      const r = await search(p, searchCall.signal)
+      await sfw.know(r.entries)
       if (seq !== searchSeq) return
-      results = r.entries ?? []
+      results = r.entries
       const was = previewEntry?.path
       previewEntry = (was && results.find((e) => e.path === was)) || previewEntry
-      truncated = !!r.truncated
+      total = r.total
+      leftOut = r.hidden ?? 0
       searchErr = ''
     } catch (e) {
       if (seq !== searchSeq) return
@@ -287,20 +430,27 @@
   }, SEARCH_DEBOUNCE_MS)
   $effect(() => {
     void searchNonce
-    const p = searchParams(searchQ, filters, hereFolder)
+    const p = searchQuery(searchQ, filters, hereFolder, searchSort, blockedTags.show)
+    // A newer search calls the running one off at once, and only typing is waited for.
+    searchSeq++
+    searchCall?.abort()
+    const typed = searchQ !== lastQ
+    lastQ = searchQ
     if (!searchActive(searchQ, filters)) {
       runSearch.cancel()
-      searchSeq++
-      searchCall?.abort()
       results = []
+      total = leftOut = 0
       searchLoading = false
       searchErr = ''
       return
     }
     searchLoading = true
     runSearch(p)
+    if (!typed) runSearch.flush()
   })
-  function clearSearch() {
+  function clearSearch(keep = false) {
+    if (keep) keepSearch()
+    else lastSearch = null
     searchQ = ''
     filters = { ...NO_FILTERS, kinds: filters.kinds }
     filtersOpen = false
@@ -365,12 +515,22 @@
     const set = (n: number | undefined) => patchEntries((e) => (e.path === entry.path ? { ...e, stars: n || undefined } : e))
     refreshSeq++
     set(stars)
-    markQueue = markQueue.then(() => api.setRating(entry.path, stars)).then(() => { if (searching && filters.stars) searchNonce++; scheduleRefresh() }, () => {
+    markQueue = markQueue.then(() => api.setRating(entry.path, stars)).then(() => { if (searching) searchNonce++; scheduleRefresh() }, () => {
       toast = 'Could not save that. Try again.'
       set(before)
     })
   }
   $effect(() => { document.documentElement.classList.toggle('private', player.privacy) })
+  $effect(() => { void sfw.hides(player.current?.path); untrack(() => player.retell()) })
+  onMount(() => void blockedTags.load())
+  // Another list of blocked tags: what is remembered was marked by the old one.
+  $effect(() => {
+    if (!blockedTags.changed) return
+    pages.clear()
+    coming.clear()
+    keptLists.clear()
+    untrack(() => { searchNonce++; scheduleRefresh() })
+  })
   // A file played to its end: the server marks it, so only the shown copies change.
   player.onWatched = (path) => {
     refreshSeq++
@@ -379,8 +539,25 @@
   }
   // Details were corrected: fetch what is shown again.
   function workChanged() {
+    sfw.refresh()
     if (searching) searchNonce++
     scheduleRefresh()
+  }
+  // coversChanged: another cover, position or PV for a folder. Any remembered page may show it, and
+  // so does the player when it plays from there.
+  async function coversChanged(path: string) {
+    pages.clear()
+    keptLists.clear()
+    coming.clear()
+    workChanged()
+    listPage?.reload()
+    const from = player.source.folder
+    if (!player.active || !(from === path || from.startsWith(path + '/') || path.startsWith(from + '/'))) return
+    const d = await fetchListing(itemLoc(from)).then((l) => l.folder, () => undefined)
+    if (!d || player.source.folder !== from) return
+    if (player.source.poster !== undefined) player.source = { ...player.source, poster: d.poster, backdrop: d.backdrop, coverVideo: d.coverVideo }
+    const now = new Map(tracksOf(d).map((t) => [t.path, t]))
+    player.patchAll((e) => { const t = now.get(e.path); return t ? { ...e, thumb: t.thumb, coverVideo: t.coverVideo, coverStill: t.coverStill } : e })
   }
   function openImage(e: Entry, images: Entry[]) {
     viewer = { images, startId: e.id }
@@ -482,7 +659,13 @@
   // 'home' has no listing; a folder page ('item:<path>') loads its page data instead.
   type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView; folder?: FolderData }
   async function fetchListing(path: string): Promise<Listing> {
-    if (isHome(path) || isListPage(path)) return { entries: [], lib: null, view: 'items' }
+    const l = await fetchPage(path)
+    const f = l.folder
+    await sfw.know(f ? [f.entry, ...f.tracks, ...(f.folders ?? [])] : l.entries, [folderOf(path)].filter(Boolean))
+    return l
+  }
+  async function fetchPage(path: string): Promise<Listing> {
+    if (loadsItself(path)) return { entries: [], lib: null, view: 'items' }
     if (isFavorites(path)) return { entries: (await api.favorites()).entries, lib: null, view: 'items' }
     if (isItemPage(path)) {
       const folder = await api.folder(folderOf(path))
@@ -519,7 +702,7 @@
   let recheckError = false // the message shown is recheck's
   let recheckTimer: ReturnType<typeof setTimeout> | undefined
   function ahead(path: string) {
-    if (path === current || pages.get(path) || coming.has(path) || isHome(path) || isListPage(path)) return
+    if (path === current || pages.get(path) || coming.has(path) || loadsItself(path)) return
     const p = fetchListing(path)
     coming.set(path, p)
     p.then((l) => { if (l.folder?.poster) new Image().src = l.folder.poster }, () => coming.delete(path))
@@ -581,7 +764,7 @@
   // told: the user just came here and what they see is from memory, so a failure is said.
   async function refresh(told = false): Promise<boolean> {
     const path = current
-    if (!path || isHome(path) || isListPage(path)) return false
+    if (!path || loadsItself(path)) return false
     if (navLoads > 0) { scheduleRefresh(); return false } // the navigation may fail and leave this folder
     const nav0 = loadSeq
     const seq = ++refreshSeq
@@ -592,7 +775,7 @@
       goneAt = ''
       if (recheckError) { pathError = ''; recheckError = false }
       // The same again (nearly always): nothing to draw anew.
-      if (JSON.stringify(l) !== JSON.stringify(listing())) apply(l)
+      if (JSON.stringify(l) !== JSON.stringify(listing())) { apply(l); sfw.refresh() }
       // The details panel shows its own copy of an entry.
       const shownPath = previewEntry?.path
       const fresh = shownPath ? [...l.entries, ...(l.folder?.tracks ?? []), ...(l.folder?.folders ?? [])].find((e) => e.path === shownPath) : undefined
@@ -619,13 +802,16 @@
   // replace: the browser already made the entry (a hash typed into the address bar).
   // A search closes only once the new location is here: closed any sooner, the page behind it
   // would show up while loading, and stay if the load fails.
-  async function go(path: string, hl: string | null = null, replace = false): Promise<boolean> {
+  // how: the tab it is opened in, and the side the page comes from.
+  async function go(path: string, hl: string | null = null, replace = false, how: { tab: Tab; side: number } | null = null): Promise<boolean> {
     if (path === current) {
       if (navLoads > 0) {
         if (pendingPop) history.go(nav.index - pendingPop.me)
         callOff()
       }
-      clearSearch()
+      clearSearch(true)
+      if (how) tab = how.tab
+      if (how?.side) void tick().then(() => turnPage(pageOf(), 14 * how.side))
       highlight = hl
       return true
     }
@@ -637,9 +823,11 @@
     settlePop()
     nav.go(path)
     highlight = hl
-    commit(replace ? 'replace' : 'push', edits)
+    commit(replace ? 'replace' : 'push', edits, how?.tab ?? null)
     arrive(prev)
-    void pageTurned(from, false)
+    if (how || !isItemPage(path)) void backToPlace()
+    if (!how) void pageTurned(from, false)
+    else if (how.side) void tick().then(() => turnPage(pageOf(), 14 * how.side))
     return true
   }
   async function move(target: string | null, apply: () => void) {
@@ -654,25 +842,29 @@
     highlight = null
     commit('push', edits)
     arrive(prev)
+    void backToPlace()
     void pageTurned(from, true) // only used to go up
   }
   // Every app location is its own browser history entry, so the mouse's back/forward buttons,
   // the browser's buttons and a phone's back gesture all step through folders, not out of the app.
-  type HistState = { me: number; loc: string }
-  const histState = (): HistState => ({ me: nav.index, loc: nav.current })
-  function commit(mode: 'push' | 'replace' | 'none', edits: number) {
-    if (edits === searchEdits) clearSearch()
+  type HistState = { me: number; loc: string; tab?: Tab }
+  const histState = (): HistState => ({ me: nav.index, loc: nav.current, tab })
+  function commit(mode: 'push' | 'replace' | 'none', edits: number, into: unknown = null) {
+    const from = activeTab
+    if (edits === searchEdits) clearSearch(true)
     // Going somewhere else leaves the player view (audio keeps playing in the bar).
     if (player.viewOpen) player.closeView()
     sync()
+    tab = isTab(into) ? into : tabOf(current, from)
+    tabLoc[tab] = current
     if (isItemPage(current)) tracksSeen.add(folderOf(current))
     else tracksSeen.delete(current)
     const h = toHash(nav.current)
     if (mode === 'push') history.pushState(histState(), '', h)
     else if (mode === 'replace') history.replaceState(histState(), '', h)
-    treeOpen = false
   }
-  const back = () => { if (nav.canBack) history.back() }
+  // A phone without anything behind the page goes to where the tab starts.
+  const back = () => { if (nav.canBack) history.back(); else if (narrow) void pickTab(activeTab) }
   const forward = () => { if (nav.canForward) history.forward() }
   // Up from a tracks page goes to the folder above as a tracks page when that is how it was last seen.
   const tracksSeen = new Set<string>()
@@ -710,9 +902,9 @@
     else if (player.menuOpen) player.menuOpen = false
     else if (player.fullscreen) player.exitFullscreen()
     else if (player.viewOpen) player.closeView()
-    else if (narrow && (treeOpen || previewOpen)) { treeOpen = false; previewOpen = false }
+    else if (narrow && previewOpen) previewOpen = false
     else if (searching) {
-      clearSearch()
+      clearSearch(true)
       if (!pendingPop) callOff()
     } else return false
     return true
@@ -728,13 +920,13 @@
       return
     }
     const undo = () => history.go(-delta)
-    const panel = narrow && (treeOpen || previewOpen)
+    const panel = narrow && previewOpen
     if (delta < 0 && (player.fullscreen || player.viewOpen || panel || searching)) {
       if (player.fullscreen) player.exitFullscreen()
       else if (player.viewOpen) player.closeView()
-      else if (panel) { treeOpen = false; previewOpen = false }
+      else if (panel) previewOpen = false
       else {
-        clearSearch()
+        clearSearch(true)
         callOff()
       }
       undo()
@@ -751,8 +943,9 @@
     if (r !== 'ok') { undo(); return }
     nav.jump(s.me, s.loc)
     highlight = null
-    commit('none', edits)
+    commit('none', edits, s.tab)
     arrive(prev)
+    void backToPlace()
     void pageTurned(from, delta < 0)
   }
   // From a library: go to the entry's real folder and select it there.
@@ -824,17 +1017,25 @@
       // (Even when the saved place failed to load and this is home instead: the earlier entries stay.)
       if (hs && typeof hs.me === 'number' && hs.me >= 0) nav.jump(hs.me, start)
       sync()
+      tab = isTab(hs?.tab) ? hs.tab : tabOf(start, 'drives')
+      tabLoc[tab] = start
       history.replaceState(histState(), '', toHash(start))
       navReady = true
       if (!alive) return
       closeEvents = api.events((type, data) => {
         if (type === 'dir' || type === 'volume' || type === 'library') coming.clear()
         if (type === 'dir') {
+          lengths.forget()
           if (typeof data === 'string') invalidateMains(data)
           const hit = isLibrary(current)
             ? typeof data === 'string' && currentLib !== null && affectsLibrary(data, currentLib)
             : affectsListing(data, current) || (!!folderData?.tree && typeof data === 'string' && data.startsWith(folderOf(current) + '/'))
           if (hit) scheduleRefresh()
+        } else if (type === 'covers') { // chosen here or by somebody else
+          pages.clear()
+          keptLists.clear()
+          coming.clear()
+          scheduleRefresh()
         } else if (type === 'volume' || type === 'library') {
           pages.clear() // a drive came or went
           scheduleLibs()
@@ -869,33 +1070,15 @@
 <div class="app" class:inapp={!!native && !player.fullscreen} class:fs={player.fullscreen} class:hidectl={player.controlsHidden}
   onpointerdowncapture={pressed}
   onpointermove={(e) => { if (player.fullscreen && e.pointerType === 'mouse') player.poke() }}>
-  <Toolbar path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} {canBack} {canForward} canUp={parentOf(current) !== null}
+  <Toolbar bind:this={toolbar} path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} canBack={canBack || (narrow && !atStart)} {canForward} start={atStart} listing={searching || isBrowseLoc(current) || current === DRIVES} canUp={parentOf(current) !== null}
     onBack={back} onForward={forward} onUp={up} onGo={(p) => go(p)} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
     hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
     search={searchQ} onSearch={(q) => { searchQ = q; searchEdits++ }} onSearchClear={() => (filtersOpen ? (searchQ = '') : clearSearch())}
-    filtersOpen={searching} onFilters={() => { if (searching) clearSearch(); else { filtersOpen = true; searchEdits++ } }}
-    onToggleTree={() => { treeOpen = !treeOpen; previewOpen = false }}
-    onTogglePreview={() => { previewOpen = !previewOpen; treeOpen = false }} />
+    filtersOpen={searching} onFilters={() => { if (searching) clearSearch(true); else openSearch() }}
+    onTogglePreview={() => (previewOpen = !previewOpen)} />
   <div class="body" style="--tree-w:{treeWidth}px">
-    <aside class="tree" class:open={treeOpen} aria-label="Folders">
-      <nav class="mainnav" aria-label="Main">
-        <button class="navbtn" aria-current={isHome(current) && !searching ? 'page' : undefined} onclick={() => go(HOME)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13a1 1 0 01-1 1h-3v-3.5h-3V14h-3a1 1 0 01-1-1z" /></svg>
-          Home
-        </button>
-        <button class="navbtn" aria-current={isFavorites(current) && !searching ? 'page' : undefined} onclick={() => go(FAVORITES)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5S2.5 10.2 2.5 6.3A2.8 2.8 0 018 5a2.8 2.8 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z" /></svg>
-          Favourites
-        </button>
-        <button class="navbtn" aria-current={isListPage(current) && current !== HISTORY && !searching ? 'page' : undefined} onclick={() => go(PLAYLISTS)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h8M2.5 8h8M2.5 12h5M12.5 12.5V7l2 1" /></svg>
-          Playlists
-        </button>
-        <button class="navbtn" aria-current={current === HISTORY && !searching ? 'page' : undefined} onclick={() => go(HISTORY)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5V8l2.5 1.5M2.5 8A5.5 5.5 0 108 2.5 5.5 5.5 0 003.5 5M3 2.5V5h2.5" /></svg>
-          History
-        </button>
-      </nav>
+    <aside class="tree" aria-label="Folders">
+      {#if !narrow}<Tabs tab={activeTab} onPick={pickTab} />{/if}
       <Libraries {libs} {current} {isAdmin} onGo={(l) => go(l)} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       <div class="section">Folders &amp; drives</div>
       <Tree {current} onGo={(p) => go(p)} onOffline={offlineToast} volume={volumeSignal} {hideOffline} />
@@ -904,22 +1087,29 @@
     <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize folder pane"
       aria-valuenow={treeWidth} aria-valuemin="180" aria-valuemax="480" tabindex="0"
       onpointerdown={startDrag} onkeydown={splitKey}></div>
-    <main bind:this={main}>
+    <main bind:this={main} use:swipe={swiping}>
       {#if searching}
         <div class="col">
-          <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {truncated} loading={searchLoading} error={searchErr}
-            onChange={setFilters} onClose={clearSearch} />
+          <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {total} loading={searchLoading} error={searchErr}
+            onChange={setFilters} onSearch={(q, f) => { searchQ = q; setFilters(f) }} onClose={clearSearch} />
           <div class="grow">
-            <Browser path="search" flat entries={shownResults} {view} {tileSize} {settings} emptyText={searchLoading || !searchActive(searchQ, filters) ? '' : results.length ? 'Everything found is hidden by “Hide watched”.' : 'Nothing matches.'}
+            <Browser bind:this={searchBrowser} select={searchPlace} path="search" flat entries={shownResults} left={leftOut} onSort={(s) => (searchSort = s)} {view} {tileSize} {settings} emptyText={searchLoading || !searchActive(searchQ, filters) ? '' : results.length ? 'Everything found is hidden by “Hide watched”.' : 'Nothing matches.'}
               onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry}
               onSelectionChange={selectionChanged} onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])}
               onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} onMark={mark} toggles={[watchedToggle]} />
           </div>
         </div>
-      {:else if isHome(current)}
-        <Home {libs} onOpen={openContinue} onGo={go} onOffline={offlineToast} />
+      {:else if isHome(current) || current === ASK}
+        {#key blockedTags.changed}<Home {libs} asking={current === ASK} onAsked={closeAsk} onPlay={playWork} onOpen={openContinue} onWork={openWork} onGo={go} onOffline={offlineToast} />{/key}
+      {:else if current === TRENDING}
+        <TrendingPage onOpen={openWork} />
+      {:else if current === DRIVES}
+        <DrivesPage {libs} {isAdmin} {view} {hideOffline} signal={volumeSignal?.seq ?? 0} onGo={go} onOffline={offlineToast} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       {:else if isListPage(current)}
-        <ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} />
+        <div class="col">
+          {#if playlistId(current) === null}<ListTabs loc={current} onGo={go} />{/if}
+          <div class="grow"><ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} /></div>
+        </div>
       {:else if isItemPage(current) && folderData}
         <!-- A page of its own for each folder: going from one work to another starts at the top. -->
         {#key folderData.entry.path}
@@ -927,15 +1117,20 @@
           onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} onOpenWork={openWork} />
         {/key}
       {:else}
+        <div class="col">
+        {#if isFavorites(current)}<ListTabs loc={current} onGo={go} />{/if}
+        <div class="grow">
         <Browser bind:this={browser} path={current} flat={isFavorites(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
           onMark={mark} {toggles} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
+        </div>
+        </div>
       {/if}
       {#if player.active}<PlayerStage visible={player.viewOpen} onMark={mark} />{/if}
     </main>
-    <aside class="preview" class:open={previewOpen} class:spare={!searching && !player.viewOpen && (isHome(current) || isListPage(current) || isItemPage(current))} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+    <aside class="preview" class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current))} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
       {#if player.viewOpen}
         <Playlist />
       {:else}
@@ -944,6 +1139,7 @@
     </aside>
   </div>
   <PlayerBar />
+  {#if narrow && !player.viewOpen && !player.fullscreen}<Tabs bottom tab={activeTab} onPick={pickTab} />{/if}
   {#if settingsOpen}
     <SettingsDialog {onLogout} {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
   {/if}
@@ -959,12 +1155,17 @@
   {#if actions.addTo}
     <PlaylistDialog entries={actions.addTo} onDone={(m) => { toast = m; listPage?.reload() }} onClose={() => (actions.addTo = null)} />
   {/if}
+  {#if actions.cover}
+    {#key actions.cover}<CoverDialog {...actions.cover} onChanged={coversChanged} onToast={(m) => (toast = m)} onClose={() => (actions.cover = null)} />{/key}
+  {/if}
   {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
-  {#if treeOpen || previewOpen}
+  {#if previewOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="backdrop" onclick={() => { treeOpen = false; previewOpen = false }}></div>
+    <div class="backdrop" onclick={() => (previewOpen = false)}></div>
   {/if}
 </div>
+
+<FloatingLyrics />
 
 <style>
   .app { --safe-left: env(safe-area-inset-left); --safe-right: env(safe-area-inset-right); --safe-bottom: env(safe-area-inset-bottom); }
@@ -976,15 +1177,6 @@
   /* clip (not just hidden) so scrollIntoView inside a closed panel can't slide the page sideways either. */
   .body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; overflow: clip; }
   .tree { width: var(--tree-w); flex: none; overflow: auto; padding: 6px 6px 16px 10px; }
-  .mainnav { padding: 0 0 18px; display: grid; gap: 1px; }
-  .navbtn {
-    width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left;
-    background: transparent; border: 0; border-radius: var(--radius-sm); font-weight: 500; color: var(--muted);
-  }
-  .navbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  .navbtn[aria-current='page'] svg { color: var(--accent); }
-  .navbtn:hover { background: var(--hover); color: var(--text); }
-  .navbtn[aria-current='page'] { background: var(--selected); color: var(--text); }
   .section { padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: var(--faint); }
   .split { width: 7px; flex: none; cursor: col-resize; background: transparent; background-clip: content-box; border: 2px solid transparent; border-width: 40px 2px; border-radius: 8px; }
   .split:hover, .split:focus-visible { background-color: var(--accent); }
@@ -993,8 +1185,11 @@
   main::after { content: ''; position: absolute; inset: 0; z-index: 31; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
   .app.fs main { border-radius: 0; box-shadow: none; }
   .app.fs main::after { display: none; }
-  .col { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .grow { flex: 1; min-height: 0; }
+  .col { position: relative; overflow: clip; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .grow { flex: 1; min-height: 0; order: 1; } /* on phones the filters lie below it */
+  main > :global(.still) { position: absolute; inset: 0; background: var(--bg); }
+  @media (max-width: 767px), (max-height: 520px) { .grow :global(.status) { display: none; } } /* the search says how many above */
+  @media (max-height: 520px) { .grow :global(.sortbar) { display: none; } }
   /* The right panel keeps its width whatever is (or is not) selected, so the layout never jumps. */
   .preview { width: 300px; flex: none; overflow: hidden; }
   /* Pages where nothing can be selected use the whole width. */
@@ -1022,19 +1217,24 @@
     .split { display: none; }
     main { border-radius: 0; box-shadow: none; background: var(--bg); }
     main::after { display: none; }
-    .tree, .preview { background: var(--surface); }
-    .tree { padding: 14px 10px 24px; }
-    .navbtn { padding: 11px 12px; font-size: 15px; }
-    .tree, .preview {
+    .tree { display: none; } /* the tab Drives there */
+    /* Over the tabs the player is a slim bar: what plays, play and close. The rest is in the player itself. */
+    .app:has(> :global(nav.bottom)) > :global(footer.bar) { --safe-bottom: 0px; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding: 7px 8px 7px 10px; }
+    .app:has(> :global(nav.bottom)) > :global(footer.bar .th) { width: 46px; height: 46px; }
+    .app:has(> :global(nav.bottom)) > :global(footer.bar .mid) { grid-column: 2; grid-row: 1; }
+    .app:has(> :global(nav.bottom)) > :global(footer.bar :is(.seek, .buttons .iconbtn, .right > :not(.stopbtn))) { display: none; }
+    .app:has(> :global(nav.bottom)) > :global(footer.bar .stopbtn) { width: 40px; height: 44px; }
+    /* The phone's keyboard needs the room. */
+    @media (max-height: 520px) { .app:has(:global(input:focus)) > :global(nav.bottom) { display: none; } }
+    .preview { background: var(--surface); }
+    .preview {
       position: absolute; top: 0; bottom: 0; z-index: 40; transform: translateX(-100%);
       transition: transform 0.2s var(--ease), visibility 0s 0.2s; border-right: 1px solid var(--border); width: min(300px, 85vw);
       box-shadow: var(--shadow-lg); visibility: hidden;
     }
-    .tree.open, .preview.open { visibility: visible; transition: transform 0.32s var(--ease-out); }
-    /* With the idle player bar hidden, keep the last row clear of the phone's home indicator. */
-    .app:has(> :global(footer.bar.idle)) { padding-bottom: var(--safe-bottom); }
+    .preview.open { visibility: visible; transition: transform 0.32s var(--ease-out); }
     .preview { left: auto; right: 0; transform: translateX(100%); border-left: 1px solid var(--border); }
-    .tree.open, .preview.open { transform: none; }
+    .preview.open { transform: none; }
     .app.fs:not(.hidectl) :global(.stage .cc) { bottom: max(var(--cc-pos), 168px); }
     .backdrop { display: block; position: absolute; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.6); animation: me-fade 0.25s var(--ease); }
   }

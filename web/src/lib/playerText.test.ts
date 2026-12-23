@@ -25,7 +25,7 @@ it('turns what the server adds to a subtitle label, not its name', () => {
 it('has Chinese for every word the player shows', () => {
   const read = (f: string) => readFileSync(`src/${f}`, 'utf8')
   const used = new Set<string>()
-  for (const f of ['PlayerBar', 'PlayerMore', 'PlayerStage', 'MarkButtons', 'Stars', 'BarPanel', 'SoundPanel', 'SoundControls', 'EqEditor', 'SubsLook', 'HearingDialog', 'HearingChart', 'HearingTones', 'HearingMatch', 'SoundSettings']) {
+  for (const f of ['PlayerBar', 'PlayerMore', 'PlayerStage', 'MarkButtons', 'Stars', 'BarPanel', 'SoundPanel', 'SoundControls', 'EqEditor', 'SubsLook', 'HearingDialog', 'HearingChart', 'HearingTones', 'HearingMatch', 'SoundSettings', 'SubsPanel', 'FloatingLine', 'FloatingLyrics']) {
     for (const call of read(`components/${f}.svelte`).matchAll(/say\(([^()]*(?:\([^()]*\))?[^()]*)\)/g))
       for (const m of call[1].matchAll(/'((?:[^'\\]|\\.)+)'|"([^"]+)"/g)) used.add(m[1] ?? m[2])
   }
@@ -33,11 +33,11 @@ it('has Chinese for every word the player shows', () => {
   for (const m of read('lib/player.svelte.ts').matchAll(/'([A-Z][^'\n]* [^'\n]*\.)'|"([A-Z][^"\n]* [^"\n]*\.)"/g))
     used.add((m[1] ?? m[2]).replace('\\u2019', '\u2019'))
   // Words kept in a table and turned where they are shown.
-  for (const f of ['SoundControls', 'HearingDialog', 'HearingMatch', 'SubsLook'])
+  for (const f of ['SoundControls', 'HearingDialog', 'HearingMatch', 'SubsLook', 'SubsPanel'])
     for (const m of read(`components/${f}.svelte`).matchAll(/(?:TITLES|TEXT)[^=\n]* = \{([\s\S]*?)\}/g))
       for (const w of m[1].matchAll(/: '([^']+)'/g)) used.add(w[1])
   for (const w of Object.values(PRESETS)) used.add(w)
-  for (const notWords of ['one', 'lrc', 'Back', 'custom', 'centre', 'quiet']) used.delete(notWords)
+  for (const notWords of ['one', 'lrc', 'Back', 'custom', 'centre', 'quiet', 'main', 'found', 'inside', 'added', 'untimed', 'done', 'failed']) used.delete(notWords)
   expect(used.size).toBeGreaterThan(60)
   expect([...used].filter((w) => !(w in ZH))).toEqual([])
 })

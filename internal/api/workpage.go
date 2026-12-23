@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/metadata"
@@ -51,6 +52,9 @@ func (s *server) workPage(uid int64, row index.FileRow, tracks, folders []index.
 	}
 	if len(folders) > 0 {
 		if x.Tree, err = s.trackTree(uid, row, tracks); err != nil {
+			return nil, x, err
+		}
+		if err = s.unblockInside(uid, row.Root, row.Rel, x.Tree); err != nil {
 			return nil, x, err
 		}
 	}
@@ -109,6 +113,9 @@ func (s *server) trackTree(uid int64, row index.FileRow, direct []index.FileRow)
 	below, err := s.Store.Select(context.Background(), `f.root=? AND f.rel > ? AND f.rel < ? AND f.parent_rel<>?
 			AND (f.is_dir=1 OR f.kind IN ('audio','video'))`, "", []any{row.Root, row.Rel + "/", row.Rel + "0", row.Rel}, treeMax+1, nil)
 	if err != nil || len(below) > treeMax {
+		return nil, err
+	}
+	if below, err = covers.NotArt(s.Store.DB, below); err != nil {
 		return nil, err
 	}
 	top, err := s.Store.Children(row.Root, row.Rel)
@@ -217,7 +224,12 @@ func (s *server) similarWorks(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	list, err := works.Similar(s.Store.DB, key, similarMax, func(k works.Key) bool {
+	block, err := s.blocked(userID(r))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	list, err := works.Similar(s.Store.DB, key, similarMax, func(k works.Key) bool { return block.has(k.Root, k.Rel) }, func(k works.Key) bool {
 		_, off := s.offlineVolume(k.Root, k.Rel)
 		return !off
 	})

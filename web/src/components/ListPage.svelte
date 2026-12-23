@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { api, type Entry, type PlaylistInfo } from '../lib/api'
-  import { HISTORY, PLAYLISTS, playlistId, playlistLoc } from '../lib/nav'
+  import { PLAYLISTS, playlistId, playlistLoc } from '../lib/nav'
   import { player } from '../lib/player.svelte'
   import { playable } from '../lib/playlist'
   import { fmtTime } from '../lib/time'
@@ -132,9 +132,8 @@
   }
 </script>
 
-<div class="page">
+<div class="page" data-scroll>
   {#if loc === PLAYLISTS}
-    <h1>Playlists</h1>
     <form onsubmit={(e) => { e.preventDefault(); if (newName.trim()) void create() }}>
       <input class="field" placeholder="New playlist" aria-label="New playlist name" maxlength="100" bind:value={newName} />
       <button class="btn primary" disabled={!newName.trim()}>Create</button>
@@ -156,7 +155,7 @@
         <button class="btn primary" disabled={!renaming.trim()}>Save</button>
         <button class="btn" type="button" onclick={() => (renaming = null)}>Cancel</button>
       </form>
-    {:else}<h1>{title || (loc === HISTORY ? 'History' : 'Playlist')}</h1>{/if}
+    {:else if id !== null}<h1>{title || 'Playlist'}</h1>{/if}
     {#if ready && !error}<p class="sub">{entries.length} {entries.length === 1 ? 'file' : 'files'}{total ? ' · ' + fmtTime(total) : ''}{gone ? ` · ${gone} can't be found right now` : ''}</p>{/if}
     <div class="acts">
       <button class="btn primary" disabled={!tracks.length} onclick={() => play(tracks, 0)}>Play</button>
@@ -175,8 +174,8 @@
           <button class="row" aria-current={player.current?.path === e.path ? 'true' : undefined} onclick={() => open(e)}>
             <span class="th">{#if e.thumb}<ThumbImg url={e.thumb + '&v=256'} kind={e.kind} iconSize={20} />{:else}<KindIcon kind={e.kind} size={20} />{/if}</span>
             <span class="txt">
-              <span class="name" title={e.name}>{tr(e.label ?? e.name)}</span>
-              <span class="sub" title={e.location}>{e.location?.split('/').pop()}{e.offline ? ' · offline' : ''}</span>
+              <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
+              <span class="sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location?.split('/').pop())}{e.offline ? ' · offline' : ''}</span>
             </span>
             <span class="dur">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>
           </button>
@@ -192,7 +191,7 @@
 </div>
 
 <style>
-  .page { height: 100%; overflow: hidden auto; padding: 28px clamp(16px, 4vw, 40px) 40px; }
+  .page { height: 100%; overflow: hidden auto; padding: 16px clamp(16px, 4vw, 40px) 40px; }
   h1 { margin: 0 0 8px; font: 600 28px/1.2 var(--font-display); letter-spacing: -0.022em; word-break: break-word; }
   .sub { margin: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   form, .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; max-width: 480px; }
@@ -213,4 +212,8 @@
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dur { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .none { color: var(--muted); }
+  @media (max-width: 767px) {
+    .btn, form .field { height: 40px; }
+    li .iconbtn { width: 40px; height: 40px; }
+  }
 </style>

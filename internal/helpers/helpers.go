@@ -53,7 +53,9 @@ type Maker struct {
 	Live  index.Liveness // nil: every drive is there
 	R     execx.Runner
 	Q     *jobs.Queue
-	Dir   string
+	// Resting says whether f is on a drive left to sleep; nil: none is.
+	Resting func(f index.FileRow) bool
+	Dir     string
 	// Free is the space left on the disk of Dir; tests replace it.
 	Free func(dir string) (int64, error)
 }
@@ -203,6 +205,9 @@ func (m *Maker) Kick(ctx context.Context) error {
 }
 
 func (m *Maker) reachable(f index.FileRow) bool {
+	if m.Resting != nil && m.Resting(f) {
+		return false
+	}
 	if m.Live == nil {
 		return true
 	}

@@ -141,6 +141,13 @@ func TestSimilarWorks(t *testing.T) {
 	if w := out.Why["media/Same tag"]; len(w) != 1 || w[0].Name != "雨" {
 		t.Errorf("why %+v", out.Why)
 	}
+	// A work with a tag the user never wants to see is not offered, by any name of the tag.
+	c.sendJSON("PUT", "/api/blocked", map[string]any{"tag": "sea", "blocked": true}, nil)
+	out.Entries = nil
+	c.decode("GET", "/api/work/similar?path=media/W", "", &out)
+	if got := paths(out.Entries); !reflect.DeepEqual(got, []string{"Same voice", "Same tag"}) {
+		t.Errorf("with a blocked tag: %v", got)
+	}
 	var none struct{ Entries []Entry }
 	if code := c.decode("GET", "/api/work/similar?path=media/Plain", "", &none); code != 200 || none.Entries == nil || len(none.Entries) != 0 {
 		t.Errorf("not a work: %d %v", code, none.Entries)

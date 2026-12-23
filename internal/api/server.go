@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/config"
+	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
@@ -25,7 +27,9 @@ import (
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/pieces"
+	"github.com/davidho/media-explorer/internal/power"
 	"github.com/davidho/media-explorer/internal/services"
+	"github.com/davidho/media-explorer/internal/subs"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
 )
@@ -56,18 +60,32 @@ type Deps struct {
 	TranscodeLimit int
 	// Meta looks up details of ASMR and JAV works; nil: turned off.
 	Meta *metadata.Service
+	// Covers keeps covers from DLsite; nil: none.
+	Covers *covers.Service
+	// Rescan indexes one folder now, for a file just put there; nil: it waits
+	// for the watcher.
+	Rescan func(ctx context.Context, root config.Root, rel string) error
+	// AdultFolders are words (lower case) in the names of folders of ASMR and
+	// JAV works, for SFW mode.
+	AdultFolders []string
 	// Idle is told when someone uses the app; nil: nothing waits for that.
 	Idle *idle.Gate
+	// Power knows which drives rest; nil: none does.
+	Power *power.Monitor
 	// Services holds the proxy and the keys of outside services; nil: none.
 	Services *services.Store
 	// Translator translates names; nil: none.
 	Translator Translator
+	// Subs translates subtitles; nil: none.
+	Subs *subs.Translator
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
 	// Pieces streams converted media in short pieces; nil: only in one go.
 	Pieces *pieces.Streamer
 	// Helpers keeps copies of videos that play directly; nil: none are used.
 	Helpers *helpers.Maker
+	// DataDir is where verdicts on picks are written; "": they are not.
+	DataDir string
 }
 
 type server struct {
@@ -77,6 +95,8 @@ type server struct {
 	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
 
 	pointsMem    pointsCache                                         // jump points of files being played
+	pickMu       sync.Mutex                                          // one line written to the picks log at a time
+	home         homeCache                                           // the rows of Home, by user
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
 	transfers    transferCache                                       // HDR transfer function per file version
@@ -96,7 +116,11 @@ func newServer(d Deps) *server {
 	if d.TranscodeLimit > 0 {
 		tsem = make(chan struct{}, d.TranscodeLimit)
 	}
-	return &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	s := &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	if d.Subs != nil {
+		d.Subs.Read = s.readTrack
+	}
+	return s
 }
 
 func (s *server) handler() http.Handler {
@@ -127,12 +151,19 @@ func (s *server) handler() http.Handler {
 	s.registerMarks(in)
 	s.registerLists(in)
 	s.registerWorks(in)
+	s.registerSearch(in)
 	s.registerWorkPage(in)
+	s.registerCovers(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
+	s.registerSubs(in)
 	s.registerSound(in)
 	s.registerPieces(in)
 	s.registerHelpers(in)
+	s.registerHome(in)
+	s.registerPick(in)
+	s.registerSchedule(in)
+	s.registerUsers(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
@@ -141,13 +172,17 @@ func (s *server) handler() http.Handler {
 	return top
 }
 
+// asks are requests that only read; they are sent as POST for the length of
+// what they ask about.
+var asks = map[string]bool{"/api/adult": true, "/api/lengths": true}
+
 // used notes that someone is using the app. The page says so itself, with
 // POST /api/active on a touch or a key, and playback by saving its place: an
 // open page that nobody looks at also asks for things, above all whenever
 // background work has found something.
 func used(g *idle.Gate, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !asks[r.URL.Path] {
 			g.Touch()
 		}
 		next.ServeHTTP(w, r)

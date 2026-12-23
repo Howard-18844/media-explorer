@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { HISTORY, PLAYLISTS, affectsListing, folderOf, fromHash, isListPage, parentOf, playlistLoc, toHash } from './nav'
 import { nextIndex, prevIndex, shuffled } from './playlist'
-import { NO_FILTERS, searchActive, searchParams } from './search'
+import { NO_FILTERS, searchActive, searchQuery } from './search'
 
 describe('queue order', () => {
   it('shuffles every track once, the current one first', () => {
@@ -44,7 +44,7 @@ describe('list pages', () => {
 })
 
 it('stars alone are a search', () => {
-  const f = { ...NO_FILTERS, stars: 4 }
+  const f = { ...NO_FILTERS, stars: { from: 4, to: 0 } }
   expect(searchActive('', f)).toBe(true)
-  expect(searchParams('', f, '').stars).toBe(4)
+  expect(searchQuery('', f, '')).toContain('stars=4')
 })

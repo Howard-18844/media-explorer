@@ -1,4 +1,5 @@
 import type { SubTrack } from './subtitles'
+import type { Pv } from './covers'
 export type Entry = {
   id: number
   name: string
@@ -12,6 +13,8 @@ export type Entry = {
   broken?: string
   thumb?: string // a picture, a video's frame, or a song's art
   cover?: string // a plain folder's cover picture
+  coverVideo?: string // songs: the clip chosen for their folder, looping while they play
+  coverStill?: boolean // songs: a picture was chosen for their folder
   mosaic?: number[]
   location?: string
   offline?: boolean
@@ -26,6 +29,7 @@ export type Entry = {
   stars?: number // the user's rating, 1 to 5
   work?: Work // details looked up for this file or folder
   label?: string // the name to show when its own is only a code
+  blocked?: boolean // it, or the work it is part of, has a tag the user never wants to see
   item?: { tile: string; hover?: { kind: 'video' | 'image'; url: string }; main: number[]; mainKind?: 'audio' | 'video' }
 }
 // month: when a work came out, '2025-08' (or just a year).
@@ -111,7 +115,7 @@ export type ContinueItem = {
   folder: string
   folderName: string
 }
-export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; editions?: WorkEdition[] }
+export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; editions?: WorkEdition[]; pv?: Pv }
 export type PlayInfo = {
   mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
   url: string
@@ -166,6 +170,14 @@ export async function call<T>(method: string, url: string, body?: unknown, signa
     if (res.status === 401) unauthorizedSubs.forEach((f) => f())
     throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status, data?.field, data?.msg, data?.volume)
   }
+  return data as T
+}
+
+// send posts a form (a file): the browser writes its own Content-Type.
+export async function send<T>(url: string, form: FormData): Promise<T> {
+  const res = await fetch(url, { method: 'POST', headers: { 'X-CSRF-Token': csrf }, credentials: 'same-origin', body: form })
+  const data: any = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(data?.error ?? res.statusText ?? 'request failed', res.status)
   return data as T
 }
 
@@ -282,7 +294,7 @@ export const api = {
   },
   events(on: (type: string, data: any) => void): () => void {
     const es = new EventSource('/api/events')
-    for (const t of ['thumb', 'dir', 'volume', 'library']) {
+    for (const t of ['thumb', 'dir', 'volume', 'library', 'covers']) {
       es.addEventListener(t, (e) => {
         try {
           on(t, JSON.parse((e as MessageEvent).data))

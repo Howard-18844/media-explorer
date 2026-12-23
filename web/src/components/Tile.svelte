@@ -1,12 +1,11 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
+  import { cardFor, nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { cards } from '../lib/cards.svelte'
-  import { cardOf } from '../lib/works'
   import { fmtTime } from '../lib/time'
   import CoverBadge from './CoverBadge.svelte'
   import WorkWords from './WorkWords.svelte'
-  import { tr } from '../lib/translate.svelte'
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
   import ThumbImg from './ThumbImg.svelte'
@@ -87,7 +86,7 @@
     clearTimeout(pressTimer)
     onLeave(entry.id)
   })
-  const card = $derived(cardOf(entry, tr(entry.label ?? entry.name)))
+  const card = $derived(cardFor(entry))
   const words = $derived(!cards.compact && !!entry.work)
   // The code has the top corner of the cover; the user's own tags go under it, or among the words.
   const onCover = $derived(words ? [] : tags)
@@ -142,19 +141,19 @@
         {/if}
       </div>
     {/if}
-    <button class="more" aria-label="More for {entry.name}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
+    <button class="more" aria-label="More for {nameOf(entry)}" tabindex="-1" onpointerdown={(e) => e.stopPropagation()}
       ondblclick={(e) => e.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
     {#if showProg}<div class="prog" aria-hidden="true"><span style="width:{fraction(prog) * 100}%"></span></div>{/if}
     {#if isItem || card.playMs || badges.location || badges.offline}
       <div class="badges">
-        {#if card.playMs}<span class="badge text">{fmtTime(card.playMs)}</span>
+        {#if card.playMs}<span class="badge text" style="flex:none">{fmtTime(card.playMs)}</span>
         {:else if isItem}<span class="badge" aria-hidden="true"><KindIcon kind="dir" size={16} /></span>{/if}
-        {#if badges.location}<span class="badge text loc">{badges.location}</span>{/if}
+        {#if badges.location && size >= 150 && !sfw.hides(entry.path)}<span class="badge text loc">{badges.location}</span>{/if}
         {#if badges.offline}<span class="badge text off"><Icon name="drive" size={12} />Offline</span>{/if}
       </div>
     {/if}
   </div>
-  <div class="label" title={entry.label ? `${entry.label} (${entry.name})` : entry.name}>{card.title}</div>
+  <div class="label" title={tipOf(entry)}>{card.title}</div>
   {#if words}<WorkWords {card} own={tags} />{/if}
 </div>
 

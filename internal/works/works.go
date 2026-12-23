@@ -20,7 +20,8 @@ type Key struct{ Root, Rel string }
 // media matches the files (aliased f) that play: no cover clips, nothing
 // hidden. The first two terms are spelled like the index files_lengths.
 const media = `f.is_dir=0 AND f.kind IN ('audio','video')
-	AND (f.name NOT LIKE 'cover.%' OR f.name LIKE 'cover.%.%') AND f.rel NOT LIKE '.%' AND f.rel NOT LIKE '%/.%'`
+	AND (f.name NOT LIKE 'cover.%' OR f.name LIKE 'cover.%.%') AND f.rel NOT LIKE '.%' AND f.rel NOT LIKE '%/.%'
+	AND NOT EXISTS(SELECT 1 FROM cover_files a WHERE a.root=f.root AND a.rel=f.rel)`
 
 // sameLength is how far apart (ms) two copies of one track may be: an MP3 is
 // a little longer than its WAV.
@@ -138,7 +139,8 @@ type Match struct {
 // for less the more works have it. The work itself, its other copies and its
 // editions are left out, and of a work with several copies only one is
 // listed. prefer, when set, picks that copy: one it answers true for wins.
-func Similar(db *sql.DB, k Key, limit int, prefer func(Key) bool) ([]Match, error) {
+// What skip, when set, answers true for is not listed.
+func Similar(db *sql.DB, k Key, limit int, skip, prefer func(Key) bool) ([]Match, error) {
 	var total int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM works WHERE state='ok'`).Scan(&total); err != nil {
 		return nil, err
@@ -169,6 +171,9 @@ func Similar(db *sql.DB, k Key, limit int, prefer func(Key) bool) ([]Match, erro
 		var code string
 		if err := rows.Scan(&t.Kind, &t.Name, &t.Alt, &o.Root, &o.Rel, &code); err != nil {
 			return nil, err
+		}
+		if skip != nil && skip(o) {
+			continue
 		}
 		id := t.Kind + "\x00" + strings.ToLower(t.Name)
 		s := byTerm[id]

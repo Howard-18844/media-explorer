@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import { onMount } from 'svelte'
   import { player } from '../lib/player.svelte'
@@ -11,6 +11,7 @@
   import { fmtTime } from '../lib/time'
   import { createGestures, type Hud, type Zoom } from '../lib/gestures'
   import { native } from '../lib/native'
+  import { positionOf } from '../lib/covers'
   import { soundStore } from '../lib/soundStore.svelte'
   import { subsVars } from '../lib/subsLook'
 
@@ -75,11 +76,15 @@
 
   const cur = $derived(player.current)
   const isAudio = $derived(cur?.kind === 'audio')
-  const art = $derived(player.source.poster || (cur?.thumb ? cur.thumb + '&v=512' : ''))
-  const bg = $derived(player.source.backdrop || player.source.poster || '')
+  // A cover chosen for this song's own folder goes before that of the work it is part of.
+  const own = $derived(!!cur?.coverVideo || !!cur?.coverStill)
+  const art = $derived((own ? '' : player.source.poster) || (cur?.thumb ? cur.thumb + '&v=512' : ''))
+  const bg = $derived(sfw.pic(player.source.backdrop || player.source.poster))
   // A song plays over its folder's cover.mp4 when there is one (muted, looping, paused with the song).
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const coverVid = $derived(isAudio && !reduceMotion ? player.source.coverVideo || '' : '')
+  const clip = $derived(isAudio && !reduceMotion ? sfw.pic(cur?.coverVideo || (own ? '' : player.source.coverVideo)) : '')
+  let badClip = $state('') // one the browser can't play: the still stands in
+  const coverVid = $derived(clip === badClip ? '' : clip)
   let coverEl: HTMLVideoElement | undefined = $state()
   $effect(() => {
     const v = coverEl
@@ -90,7 +95,8 @@
 
   // Lyrics: the sung line stays in the middle unless the user scrolled the list a moment ago.
   const hasLyrics = $derived(isAudio && player.lyricsMode && player.cues.length > 0)
-  const lyricI = $derived(hasLyrics ? lyricIndex(player.cues, player.time - player.subDelay) : -1)
+  const untimed = $derived(!!player.subTrack?.untimed)
+  const lyricI = $derived(hasLyrics && !untimed ? lyricIndex(player.cues, player.time - player.subDelay) : -1)
   let lyricsEl: HTMLDivElement | undefined = $state()
   let userScrolled = 0
   $effect(() => {
@@ -215,14 +221,14 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section bind:this={stageEl} class="stage" class:locked={player.locked} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pcancel} class:visible class:audio={isAudio} class:fs={player.fullscreen} style={subsVars(soundStore.s.subs)} aria-label={say('Player')} aria-hidden={!visible}>
-  {#if isAudio && bg}<div class="bg" style="background-image:url('{bg}')" aria-hidden="true"></div>{/if}
+  {#if isAudio && bg}<div class="bg" style="background-image:url('{bg}')" style:background-position={positionOf(bg) || null} aria-hidden="true"></div>{/if}
   <div class="top">
     <button class="back" bind:this={backBtn} onclick={() => player.closeView()} aria-label={say('Back to folder')} title="{say('Back')} (Esc)">
       <svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4" /></svg>
     </button>
     <div class="titles">
-      <span class="title" title={cur?.name}>{tr(cur?.label ?? cur?.name ?? '')}</span>
-      {#if player.source.title}<span class="from">{player.source.title}</span>{/if}
+      <span class="title" title={cur && tipOf(cur)}>{cur ? nameOf(cur) : ''}</span>
+      {#if sfw.beside(cur?.path, player.source.title)}<span class="from">{player.source.title}</span>{/if}
     </div>
     {#if cur && !isAudio}
       <button class="fit" title={say('How the picture fills the screen')} onclick={() => (fit = FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>{say(FIT_LABEL[fit])}</button>
@@ -237,7 +243,7 @@
   <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <video bind:this={video} playsinline preload="auto" class:hidden={isAudio}
     style:object-fit={fit} style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}
-    poster={!isAudio && cur?.thumb && !player.error ? cur.thumb + '&v=512' : undefined}
+    poster={!isAudio && cur?.thumb && !player.error && !sfw.hidesPic(cur.thumb) ? cur.thumb + '&v=512' : undefined}
     onclick={videoClick} ondblclick={videoDbl}></video>
   <canvas class="still" class:held bind:this={still} aria-hidden="true" style:object-fit={fit}
     style:transform={zoom.scale > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : undefined}></canvas>
@@ -274,7 +280,7 @@
         {#if coverVid}
           <!-- Fetched only once the view shows it (the effect plays it); a new folder's clip starts afresh. -->
           {#key coverVid}
-            <video class="covervid" bind:this={coverEl} src={coverVid} muted loop playsinline preload="none" aria-hidden="true"></video>
+            <video class="covervid" bind:this={coverEl} src={coverVid} style:object-position={positionOf(coverVid) || null} onerror={() => (badClip = coverVid)} muted loop playsinline preload="none" aria-hidden="true"></video>
           {/key}
         {:else if art}<ThumbImg url={art} kind="audio" iconSize={96} />{:else}<KindIcon kind="audio" size={96} />{/if}
       </div>
@@ -282,7 +288,7 @@
         <div class="lyrics" class:tinted={player.fullscreen && soundStore.s.subs.color !== '#ffffff'} bind:this={lyricsEl} role="group" aria-label={say('Lyrics')}
           onwheel={() => (userScrolled = Date.now())} ontouchmove={() => (userScrolled = Date.now())}>
           {#each player.cues as c, i (i)}
-            <button class="line" class:now={i === lyricI} class:past={i < lyricI} onclick={() => { userScrolled = 0; player.seek(c.start + player.subDelay) }}>{c.text}</button>
+            <button class="line" class:now={i === lyricI} class:past={i < lyricI} onclick={() => { if (untimed) return; userScrolled = 0; player.seek(c.start + player.subDelay) }}>{c.text}</button>
           {/each}
         </div>
       {/if}

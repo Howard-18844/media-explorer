@@ -29,6 +29,8 @@ type Reader struct {
 	Live  index.Liveness // nil: every drive is there
 	R     execx.Runner
 	Q     *jobs.Queue
+	// Resting says whether f is on a drive left to sleep; nil: none is.
+	Resting func(f index.FileRow) bool
 }
 
 const unread = `f.is_dir=0 AND f.kind='video' AND f.id>? AND NOT EXISTS(SELECT 1 FROM jump_points j
@@ -37,6 +39,9 @@ const unread = `f.is_dir=0 AND f.kind='video' AND f.id>? AND NOT EXISTS(SELECT 1
 // next queues the first unread video after file id on a drive that is there.
 func (r *Reader) next(ctx context.Context, id int64) error {
 	rows, err := r.Store.Select(ctx, unread, "f.id", []any{id}, 1, func(f index.FileRow) bool {
+		if r.Resting != nil && r.Resting(f) {
+			return false
+		}
 		if r.Live == nil {
 			return true
 		}

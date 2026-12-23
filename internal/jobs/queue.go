@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/davidho/media-explorer/internal/idle"
 )
 
 const (
@@ -85,6 +87,14 @@ type Queue struct {
 	// running is finished. Set before Start.
 	Hold func() time.Duration
 
+	// Skip, when set, is an SQL condition on the files whose background jobs
+	// stay queued for now (their drive rests), or "". Set before Start.
+	Skip func() (cond string, args []any)
+
+	// Reading, when set, is called as a background job starts; the function it
+	// returns, when the job ends. Set before Start.
+	Reading func(Job) (done func())
+
 	db      dbx
 	workers int
 	notify  chan struct{}
@@ -118,6 +128,13 @@ func (q *Queue) Handle(kind string, h Handler) {
 	q.mu.Lock()
 	q.handlers[kind] = h
 	q.mu.Unlock()
+}
+
+// Wake makes the workers look for jobs again, e.g. when a drive has woken.
+func (q *Queue) Wake() {
+	for i := 0; i < q.workers; i++ {
+		q.wake()
+	}
 }
 
 func (q *Queue) wake() {
@@ -189,8 +206,13 @@ func (q *Queue) worker(ctx context.Context) {
 			if err != nil {
 				q.Log.Error("jobs: claim failed", "err", err)
 				retry = time.After(claimRetry)
-			} else if hold > 0 {
-				retry = time.After(hold + holdSlack)
+			} else if q.Skip != nil {
+				// A drive may rest or wake without anybody saying so here.
+				retry = time.After(idle.Recheck)
+			}
+			if err == nil && hold > 0 {
+				// Looked at again before long: the times chosen may change.
+				retry = time.After(min(hold, idle.Recheck) + holdSlack)
 			}
 			select {
 			case <-ctx.Done():
@@ -239,6 +261,12 @@ func (q *Queue) claim(hold bool) (Job, bool, error) {
 			args = append(args, PrioBackground)
 		}
 	}
+	if q.Skip != nil {
+		if cond, a := q.Skip(); cond != "" {
+			excl += " AND NOT (priority<=? AND target_id IN (SELECT id FROM files WHERE " + cond + "))"
+			args = append(append(args, PrioBackground), a...)
+		}
+	}
 	var j Job
 	err := q.db.QueryRow(`UPDATE jobs SET state='running', attempts=attempts+1
 		WHERE id=(SELECT id FROM jobs WHERE state='queued'`+excl+` ORDER BY priority DESC, id ASC LIMIT 1)
@@ -261,7 +289,12 @@ func (q *Queue) run(ctx context.Context, j Job) {
 		q.fail(ctx, j, fmt.Errorf("no handler for kind %s", j.Kind))
 		return
 	}
+	done := func() {}
+	if q.Reading != nil && j.Priority <= PrioBackground {
+		done = q.Reading(j)
+	}
 	err := safeCall(ctx, h, j)
+	done()
 	switch {
 	case err == nil:
 		q.finish(ctx, true, j.ID, `DELETE FROM jobs WHERE id=?`, j.ID)

@@ -9,6 +9,11 @@ export type SubTrack = {
   url: string
   default?: boolean
   forced?: boolean
+  from?: 'beside' | 'inside' | 'added' | 'found'
+  path?: string // of a file found elsewhere
+  offset?: number // ms later than written
+  untimed?: boolean // lines without times: shown as text to scroll
+  removable?: boolean
 }
 
 export type Cue = { start: number; end: number; text: string }

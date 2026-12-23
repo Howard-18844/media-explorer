@@ -4,7 +4,7 @@
   import { player } from '../lib/player.svelte'
   import { fraction, resumeAt } from '../lib/progress'
   import { fmtTime } from '../lib/time'
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, tipOf } from '../lib/sfw.svelte'
   import { foldersAbove, keepOpen, openAtFirst, openIn, treeOf, type TreeNode } from '../lib/tree'
   import Icon from './Icon.svelte'
   import MarkButtons, { type OnMark } from './MarkButtons.svelte'
@@ -59,13 +59,13 @@
               <span class="lead" class:on><Icon name="chevron" size={14} /></span>
               <RowThumb entry={e} />
               <span class="words">
-                <span class="name" title={e.name}>{tr(e.label ?? e.name)}</span>
+                <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side"><span>{count(n)}</span>{#if n.ms}<span class="time">{fmtTime(n.ms)}</span>{/if}</span>
               </span>
             </button>
             <MarkButtons entry={e} {onMark} compact />
           </div>
-          {#if on}<div class="in">{@render level(n.children, e.label ?? e.name)}</div>{/if}
+          {#if on}<div class="in">{@render level(n.children, nameOf(e))}</div>{/if}
         </li>
       {:else}
         {@const p = player.progressFor(e)}
@@ -80,7 +80,7 @@
               </span>
               <RowThumb entry={e} {poster} />
               <span class="words">
-                <span class="name" title={e.name}>{tr(e.label ?? e.name)}</span>
+                <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side">
                   {#if resumeAt(p) > 0}<span class="prog" title="Stopped at {fmtTime(p!.positionMs)}"><span style="width:{fraction(p) * 100}%"></span></span>{/if}
                   <span class="time">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>

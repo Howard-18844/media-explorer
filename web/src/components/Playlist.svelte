@@ -5,6 +5,7 @@
   import { fmtTime } from '../lib/time'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
 
   let list: HTMLOListElement | undefined = $state()
   $effect(() => {
@@ -16,7 +17,7 @@
 <div class="pl">
   <header>
     <span class="label">Playing from</span>
-    <span class="src" title={player.source.folder}>{player.source.title || 'Queue'}</span>
+    <span class="src" title={sfw.beside(player.current?.path, player.source.folder)}>{sfw.beside(player.current?.path, player.source.title) || 'Queue'}</span>
     <span class="n">{player.index + 1} / {player.queue.length}</span>
   </header>
   <ol bind:this={list} aria-label="Playlist">
@@ -29,7 +30,7 @@
             {#if resumeAt(p) > 0}<span class="bar"><span style="width:{fraction(p) * 100}%"></span></span>{/if}
           </span>
           <span class="txt">
-            <span class="name" title={t.name}>{t.name}</span>
+            <span class="name" title={tipOf(t)}>{nameOf(t)}</span>
             <span class="dur">{i === player.index ? (player.paused ? 'Paused' : 'Now playing') : t.durationMs ? fmtTime(t.durationMs) : ''}</span>
           </span>
         </button>

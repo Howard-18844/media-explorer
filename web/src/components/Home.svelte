@@ -1,7 +1,13 @@
 <script lang="ts">
   import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
+  import { blockedTags } from '../lib/blocked.svelte'
+  import BlockedNote from './BlockedNote.svelte'
   import { onMount } from 'svelte'
-  import { api, type ContinueItem, type Library } from '../lib/api'
+  import { api, type ContinueItem, type Entry, type Library } from '../lib/api'
+  import HomeRows from './HomeRows.svelte'
+  import PickSheet from './PickSheet.svelte'
+  import { ASK } from '../lib/nav'
   import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
   import { fraction } from '../lib/progress'
   import { player } from '../lib/player.svelte'
@@ -12,15 +18,20 @@
   import { keptLists } from '../lib/kept'
   import { splitCode } from '../lib/code'
 
-  let { libs, onOpen, onGo, onOffline }: {
+  let { libs, asking = false, onAsked, onOpen, onWork, onPlay, onGo, onOffline }: {
     libs: Library[]
     onOpen: (c: ContinueItem) => void
+    onWork: (e: Entry) => void
+    onPlay: (e: Entry) => void
+    asking?: boolean // "What should I play?" is open
+    onAsked: () => void
     onGo: (loc: string) => void
     onOffline: (location: string) => void
   } = $props()
 
   let items = $state.raw<ContinueItem[] | null>(null)
   let failed = $state(false)
+  let choosing = $state(false)
   // A save made this session (e.g. the pause on the way here) may land after the fetch.
   const withLocal = (r: ContinueItem[]) =>
     r.map((c) => {
@@ -35,12 +46,17 @@
     return () => { alive = false }
   })
   const left = (c: ContinueItem) => fmtTime(Math.max(0, c.durationMs - c.positionMs))
-  const first = $derived(items?.[0])
-  const rest = $derived(items?.slice(1) ?? [])
+  const seen = $derived(items?.filter((c) => blockedTags.show || !c.entry.blocked))
+  const first = $derived(seen?.[0])
+  const rest = $derived(seen?.slice(1) ?? [])
   const open = (c: ContinueItem) => (c.entry.offline ? onOffline(c.entry.location || c.entry.path.split('/')[0]) : onOpen(c))
 </script>
 
-<div class="home">
+<div class="home" data-scroll>
+  <div class="top">
+    <button class="btn" onclick={() => onGo(ASK)}>What should I play?</button>
+    <button class="btn" onclick={() => (choosing = true)}>Folders</button>
+  </div>
   {#if items === null}
     <div class="lead" aria-hidden="true"><div class="cover wait"></div></div>
   {:else if first}
@@ -52,8 +68,8 @@
         {#if c.entry.thumb}<ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={56} />{:else}<KindIcon kind={c.entry.kind} size={56} />{/if}
       </button>
       <div class="about">
-        <h1 title={c.entry.name}>{splitCode(tr(c.folderName)).title}</h1>
-        <p class="sub">{tr(c.entry.label ?? c.entry.name)}</p>
+        <h1 title={tipOf(c.entry)}>{splitCode(sfw.name(c.entry.path, tr(c.folderName))).title}</h1>
+        <p class="sub">{sfw.beside(c.entry.path, nameOf(c.entry))}</p>
         <div class="line" aria-hidden="true"><span style="width:{fraction(c) * 100}%"></span></div>
         <div class="act">
           <button class="btn primary" onclick={() => open(c)}><Icon name="play" fill />Resume</button>
@@ -73,6 +89,7 @@
     <button class="btn" onclick={() => onGo(PLAYLISTS)}>Playlists</button>
     <button class="btn" onclick={() => onGo(HISTORY)}>History</button>
   </nav>
+  {#if items && items.some((c) => c.entry.blocked)}<p class="blocked"><BlockedNote count={items.filter((c) => c.entry.blocked).length} /></p>{/if}
 
   {#if rest.length}
     <section aria-labelledby="cw-title">
@@ -81,7 +98,7 @@
         {#each rest as c (c.entry.path)}
           <li>
             <button class="card" class:offline={c.entry.offline}
-              aria-label="{c.entry.name}, stopped at {fmtPair(c.positionMs, c.durationMs)}" onclick={() => open(c)}>
+              aria-label="{nameOf(c.entry)}, stopped at {fmtPair(c.positionMs, c.durationMs)}" onclick={() => open(c)}>
               <div class="thumb" data-cover={c.folder}>
                 {#if c.entry.thumb}
                   <ThumbImg url={c.entry.thumb + '&v=512'} kind={c.entry.kind} iconSize={40} />
@@ -92,8 +109,8 @@
                 <span class="bar"><span style="width:{fraction(c) * 100}%"></span></span>
               </div>
               <div class="meta">
-                <span class="title" title={c.folder}>{splitCode(tr(c.folderName)).title}</span>
-                <span class="where" title={c.entry.name}>{tr(c.entry.label ?? c.entry.name)}</span>
+                <span class="title" title={sfw.beside(c.entry.path, c.folder)}>{splitCode(sfw.name(c.entry.path, tr(c.folderName))).title}</span>
+                <span class="where" title={tipOf(c.entry)}>{sfw.beside(c.entry.path, nameOf(c.entry))}</span>
                 <span class="where">{c.entry.offline ? 'Drive offline' : left(c) + ' left'}</span>
               </div>
             </button>
@@ -102,6 +119,9 @@
       </ul>
     </section>
   {/if}
+
+  {#if asking}<PickSheet onOpen={onWork} {onPlay} onClose={onAsked} />{/if}
+  <HomeRows {libs} bind:choosing onOpen={onWork} {onGo} />
 
   {#if libs.length}
     <section aria-labelledby="lib-title">
@@ -123,7 +143,9 @@
 </div>
 
 <style>
-  .home { position: relative; isolation: isolate; height: 100%; overflow: hidden auto; padding: 40px clamp(18px, 4vw, 48px) 48px; }
+  .home { --gutter: clamp(18px, 4vw, 48px); position: relative; isolation: isolate; height: 100%; overflow: hidden auto; padding: 16px var(--gutter) 48px; }
+  .top { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+  .top .btn { height: 40px; }
   .glow {
     position: absolute; inset: -60px -60px auto; height: 520px; z-index: -1; filter: blur(70px) saturate(1.35); opacity: 0.38; pointer-events: none;
     -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent);
@@ -150,6 +172,7 @@
   .offline { opacity: 0.5; }
   /* The side panel has these; phones keep it closed. */
   .quick { display: none; }
+  .blocked { margin: -24px 0 28px; }
   section { margin-bottom: 48px; }
   h2 { margin: 0 0 18px; font: 600 19px/1.3 var(--font-display); letter-spacing: -0.015em; }
   .row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 28px 20px; }
@@ -177,7 +200,7 @@
   .lname { font-weight: 500; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lcount { color: var(--muted); font-size: 13px; }
   @media (max-width: 767px) {
-    .home { padding: 20px 18px 32px; }
+    .home { --gutter: 18px; padding: 12px 18px 32px; }
     .lead { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-bottom: 30px; }
     h1 { font-size: 25px; }
     .line { margin: 18px 0 16px; max-width: none; }

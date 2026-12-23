@@ -1,14 +1,17 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/fold"
-	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/metadata"
 )
@@ -20,9 +23,22 @@ const (
 	maxTerms      = 40
 )
 
+// registerSearch adds what belongs to searching besides GET /api/search.
+func (s *server) registerSearch(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/searches", s.listSaved)
+	mux.HandleFunc("PUT /api/searches", s.putSaved)
+	mux.HandleFunc("DELETE /api/searches/{id}", s.deleteSaved)
+	mux.HandleFunc("GET /api/blocked", s.getBlocked)
+	mux.HandleFunc("PUT /api/blocked", s.putBlocked)
+	mux.HandleFunc("POST /api/adult", s.adult)
+	mux.HandleFunc("POST /api/lengths", s.folderLengths)
+}
+
 type searchResponse struct {
 	Entries   []Entry `json:"entries"`
 	Truncated bool    `json:"truncated"`
+	Total     int     `json:"total"`            // everything that matches, not only what is sent
+	Hidden    int     `json:"hidden,omitempty"` // matches left out for a blocked tag
 }
 
 // ftsPhrase quotes term as an FTS5 phrase.
@@ -36,25 +52,49 @@ func likeContains(term string) string {
 	return "%" + r.Replace(term) + "%"
 }
 
-// searchFilters is everything a search can ask for besides its folder.
+// bounds is a range with both ends included; 0 leaves an end open.
+type bounds struct{ from, to float64 }
+
+func (b bounds) set() bool            { return b.from > 0 || b.to > 0 }
+func (b bounds) holds(v float64) bool { return v > 0 && v >= b.from && (b.to == 0 || v <= b.to) }
+
+// How far the user is with something.
+const (
+	progressNew     = "new"
+	progressStarted = "started"
+	progressDone    = "finished"
+)
+
+// searchFilters is everything a search can ask for besides its folder. Within
+// one kind of term all the names must be there, or with the kind in any, one
+// of them; the other lists always mean "one of these".
 type searchFilters struct {
 	q             string
 	kinds         []string
-	tags, notTags []string        // all of tags, none of notTags
-	terms         []metadata.Term // people, circles and series: all of them
-	released      string          // YYYY, YYYY-MM or YYYY-MM-DD
+	tags, notTags []string        // none of notTags
+	terms         []metadata.Term // people, circles and series
+	any           []string        // kinds of which one name is enough
+	released      []string        // YYYY, YYYY-MM or YYYY-MM-DD
+	ages, langs   []string        // "" is a work without a known age rating
+	rating        bounds          // DLsite's, 0 to 5
+	stars         bounds          // the user's
+	minutes       bounds
+	progress      []string
+	subs          bool // has subtitle files
 	favorite      bool
-	stars         int   // at least this many
-	uid           int64 // whose favourites and stars
+	uid           int64 // whose favourites, stars and progress
 }
 
 func (s searchFilters) empty() bool {
-	return s.q == "" && len(s.kinds) == 0 && len(s.tags) == 0 && len(s.notTags) == 0 && len(s.terms) == 0 && s.released == "" && !s.favorite && s.stars == 0
+	return s.q == "" && len(s.kinds)+len(s.tags)+len(s.notTags)+len(s.terms)+len(s.released)+len(s.ages)+len(s.langs)+len(s.progress) == 0 &&
+		!s.rating.set() && !s.stars.set() && !s.minutes.set() && !s.subs && !s.favorite
 }
 
 // searchWhere builds the WHERE clause for a search: every word must match the
 // name (trigram index for 3+ characters, LIKE below that) or the looked-up
-// details (title, code, tags, people), and every filter must hold.
+// details (title, code, tags, people), and every filter must hold. Hidden
+// files, progress, playing time and subtitles are checked on the rows found
+// (see searchHits).
 func searchWhere(sf searchFilters, root *config.Root, rel string) (string, []any) {
 	var conds []string
 	var args []any
@@ -80,10 +120,20 @@ func searchWhere(sf searchFilters, root *config.Root, rel string) (string, []any
 	// Details belong to the folder of a work. Its files match too once
 	// folders are left out of the results; otherwise every track of every
 	// work would bury the works.
-	inside := len(sf.kinds) > 0 && indexOf(sf.kinds, string(media.KindDir)) < 0
+	inside := len(sf.kinds) > 0 && !slices.Contains(sf.kinds, string(media.KindDir))
 	add := func(kind string, names []string, not, inside bool) {
-		for _, n := range names {
-			c, a := termCond(kind, n, inside)
+		if len(names) == 0 {
+			return
+		}
+		sets := [][]string{names}
+		if !not && !slices.Contains(sf.any, kind) {
+			sets = nil // each name on its own
+			for _, n := range names {
+				sets = append(sets, []string{n})
+			}
+		}
+		for _, names := range sets {
+			c, a := termCond(kind, names, inside)
 			if not {
 				c = `NOT ` + c
 			}
@@ -92,20 +142,33 @@ func searchWhere(sf searchFilters, root *config.Root, rel string) (string, []any
 	}
 	add(metadata.KindTag, sf.tags, false, inside)
 	add(metadata.KindTag, sf.notTags, true, true)
-	for _, t := range sf.terms {
-		add(t.Kind, []string{t.Name}, false, inside)
+	for _, k := range metadata.Kinds {
+		var names []string
+		for _, t := range sf.terms {
+			if t.Kind == k {
+				names = append(names, t.Name)
+			}
+		}
+		add(k, names, false, inside)
 	}
-	if sf.released != "" {
-		c, a := releasedCond(sf.released, inside)
+	if wc, wa := workWhere(sf); len(wc) > 0 {
+		c, a := workCond(wc, wa, inside)
 		conds, args = append(conds, c), append(args, a...)
 	}
 	if sf.favorite {
-		conds = append(conds, `EXISTS(SELECT 1 FROM favorites v WHERE v.user_id=? AND v.root=f.root AND v.rel=f.rel)`)
+		conds = append(conds, `(f.root, f.rel) IN (SELECT root, rel FROM favorites WHERE user_id=?)`)
 		args = append(args, sf.uid)
 	}
-	if sf.stars > 0 {
-		conds = append(conds, `(f.root, f.rel) IN (SELECT root, rel FROM ratings WHERE user_id=? AND stars>=?)`)
-		args = append(args, sf.uid, sf.stars)
+	if sf.stars.set() {
+		to := sf.stars.to
+		if to == 0 {
+			to = 5
+		}
+		conds = append(conds, `(f.root, f.rel) IN (SELECT root, rel FROM ratings WHERE user_id=? AND stars BETWEEN ? AND ?)`)
+		args = append(args, sf.uid, sf.stars.from, to)
+	}
+	if sf.minutes.set() || sf.subs || len(sf.progress) > 0 {
+		conds = append(conds, `f.kind IN ('dir','audio','video')`)
 	}
 	if root != nil {
 		conds = append(conds, `f.root = ?`)
@@ -116,9 +179,46 @@ func searchWhere(sf searchFilters, root *config.Root, rel string) (string, []any
 			args = append(args, rel+"/", rel+"0")
 		}
 	}
-	// Hidden files and anything inside a hidden folder, as listings hide them.
-	conds = append(conds, `f.name NOT LIKE '.%'`, `f.rel NOT LIKE '.%'`, `f.rel NOT LIKE '%/.%'`)
+	if len(conds) == 0 {
+		return `1`, nil
+	}
 	return strings.Join(conds, " AND "), args
+}
+
+// workAge is the age rating of a work h with facts k: JAV has none to look up.
+const workAge = `CASE WHEN h.source='r18' THEN 'r18' ELSE COALESCE(k.age, '') END`
+
+// workWhere is what a search asks of a work itself, for workCond.
+func workWhere(sf searchFilters) (conds []string, args []any) {
+	if len(sf.released) > 0 {
+		var or []string
+		for _, when := range sf.released {
+			or = append(or, `(h.released >= ? AND h.released < ?)`)
+			args = append(args, when, when+"~") // "~" sorts after every digit and dash
+		}
+		conds = append(conds, `(`+strings.Join(or, ` OR `)+`)`)
+	}
+	if len(sf.ages) > 0 {
+		b, _ := json.Marshal(sf.ages)
+		conds, args = append(conds, workAge+` IN `+idSet), append(args, string(b))
+	}
+	if len(sf.langs) > 0 {
+		var or []string
+		for _, l := range sf.langs {
+			or = append(or, `instr(k.langs, ?) > 0`)
+			args = append(args, ","+l+",")
+		}
+		conds = append(conds, `(`+strings.Join(or, ` OR `)+`)`)
+	}
+	if sf.rating.set() {
+		to := sf.rating.to
+		if to == 0 {
+			to = 5
+		}
+		conds = append(conds, `h.rating > 0 AND h.rating BETWEEN ? AND ?`)
+		args = append(args, sf.rating.from, to)
+	}
+	return conds, args
 }
 
 func validKind(k string) bool {
@@ -140,18 +240,46 @@ func trimAll(in []string) []string {
 	return out
 }
 
-func (s *server) search(w http.ResponseWriter, r *http.Request) {
-	qs := r.URL.Query()
-	in := qs.Get("in")
-	sf := searchFilters{q: strings.TrimSpace(qs.Get("q")), tags: trimAll(qs["tag"]), notTags: trimAll(qs["notag"]),
-		released: qs.Get("released"), favorite: qs.Get("favorite") == "1", uid: userID(r)}
-	if v := qs.Get("stars"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 5 {
-			writeErr(w, http.StatusBadRequest, "stars must be 1 to 5")
-			return
+// boundsOf reads a range from two parameters, each empty or within 0 to top.
+func boundsOf(qs url.Values, from, to string, top float64) (bounds, error) {
+	var out bounds
+	for _, p := range []struct {
+		name string
+		dst  *float64
+	}{{from, &out.from}, {to, &out.to}} {
+		v := qs.Get(p.name)
+		if v == "" {
+			continue
 		}
-		sf.stars = n
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(n >= 0 && n <= top) {
+			return out, errors.New(p.name + " must be between 0 and " + strconv.FormatFloat(top, 'f', -1, 64))
+		}
+		*p.dst = n
+	}
+	if out.to > 0 && out.from > out.to {
+		return out, errors.New(from + " is more than " + to)
+	}
+	return out, nil
+}
+
+// searchFiltersOf reads the filters of a request.
+func searchFiltersOf(qs url.Values, uid int64) (searchFilters, error) {
+	sf := searchFilters{q: strings.TrimSpace(qs.Get("q")), tags: trimAll(qs["tag"]), notTags: trimAll(qs["notag"]),
+		any: trimAll(strings.Split(qs.Get("any"), ",")), released: trimAll(qs["released"]), ages: qs["age"], langs: trimAll(qs["lang"]),
+		subs: qs.Get("subs") == "1", favorite: qs.Get("favorite") == "1", uid: uid}
+	var err error
+	if sf.stars, err = boundsOf(qs, "stars", "starsTo", 5); err != nil {
+		return sf, err
+	}
+	if v := qs.Get("stars"); v == "0" {
+		return sf, errors.New("stars must be 1 to 5")
+	}
+	if sf.rating, err = boundsOf(qs, "rating", "ratingTo", 5); err != nil {
+		return sf, err
+	}
+	if sf.minutes, err = boundsOf(qs, "minutes", "minutesTo", 1e6); err != nil {
+		return sf, err
 	}
 	for _, k := range metadata.Kinds {
 		if k != metadata.KindTag {
@@ -160,29 +288,70 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if sf.released != "" && !releasedRe.MatchString(sf.released) {
-		writeErr(w, http.StatusBadRequest, "released must be a year, a month (2025-08) or a day")
-		return
+	for _, k := range sf.any {
+		if !slices.Contains(metadata.Kinds, k) {
+			return sf, errors.New("any names kinds of terms")
+		}
+	}
+	for _, v := range sf.released {
+		if !releasedRe.MatchString(v) {
+			return sf, errors.New("released must be a year, a month (2025-08) or a day")
+		}
+	}
+	for i, a := range sf.ages {
+		switch a {
+		case "unknown":
+			sf.ages[i] = ""
+		case metadata.AgeAll, metadata.AgeR15, metadata.AgeAdult:
+		default:
+			return sf, errors.New("age must be all, r15, r18 or unknown")
+		}
 	}
 	// kind is one kind or several with commas between them.
 	for _, k := range trimAll(strings.Split(qs.Get("kind"), ",")) {
 		if !validKind(k) {
-			writeErr(w, http.StatusBadRequest, "invalid kind")
-			return
+			return sf, errors.New("invalid kind")
 		}
 		sf.kinds = append(sf.kinds, k)
 	}
-	watched := qs.Get("watched")
-	if watched != "" && watched != "yes" && watched != "no" {
-		writeErr(w, http.StatusBadRequest, "watched must be yes or no")
+	for _, p := range trimAll(strings.Split(qs.Get("progress"), ",")) {
+		if p != progressNew && p != progressStarted && p != progressDone {
+			return sf, errors.New("progress must be new, started or finished")
+		}
+		sf.progress = append(sf.progress, p)
+	}
+	// The older way to ask for the same.
+	switch qs.Get("watched") {
+	case "":
+	case "yes":
+		sf.progress = []string{progressDone}
+	case "no":
+		sf.progress = []string{progressNew, progressStarted}
+	default:
+		return sf, errors.New("watched must be yes or no")
+	}
+	if sf.empty() {
+		return sf, errors.New("q or a filter is required")
+	}
+	if len(sf.tags)+len(sf.notTags)+len(sf.terms) > maxTerms || len(strings.Fields(sf.q)) > maxTerms || len(sf.released) > maxTerms || len(sf.langs) > maxTerms {
+		return sf, errors.New("too many filters")
+	}
+	return sf, nil
+}
+
+func (s *server) search(w http.ResponseWriter, r *http.Request) {
+	qs := r.URL.Query()
+	sf, err := searchFiltersOf(qs, userID(r))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if sf.empty() && watched == "" {
-		writeErr(w, http.StatusBadRequest, "q or a filter is required")
-		return
+	ord := searchSort{key: qs.Get("sort"), desc: qs.Get("order") == "desc", seed: qs.Get("seed")}
+	if ord.key == "" {
+		ord.key = "name"
 	}
-	if len(sf.tags)+len(sf.notTags)+len(sf.terms) > maxTerms || len(strings.Fields(sf.q)) > maxTerms {
-		writeErr(w, http.StatusBadRequest, "too many filters")
+	if searchKeys[ord.key] == "" {
+		writeErr(w, http.StatusBadRequest, "invalid sort")
 		return
 	}
 	limit, ok := queryLimit(r, searchDefault, searchMax)
@@ -192,7 +361,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	var scope *config.Root
 	var rel string
-	if in != "" {
+	if in := qs.Get("in"); in != "" {
 		root, rl, code, msg := s.resolveDir(in)
 		if code != 0 {
 			writeErr(w, code, msg)
@@ -201,33 +370,31 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		scope, rel = &root, rl
 	}
 	where, args := searchWhere(sf, scope, rel)
-	offline := s.offlineFunc()
-	keep := func(f index.FileRow) bool { return !offline(f) }
-	if watched != "" {
-		ok, err := s.watchedFilter(sf.uid, watched == "yes")
-		if err != nil {
+	hits, hidden, err := s.searchHits(r.Context(), sf, where, args, ord, qs.Get("blocked") == "show")
+	if err != nil {
+		if r.Context().Err() == nil { // else a newer search called this one off
 			writeErr(w, http.StatusInternalServerError, "internal error")
+		}
+		return
+	}
+	total := len(hits)
+	hits = firstHits(hits, limit, ord)
+	ids, keys := make([]int64, len(hits)), make([]string, len(hits))
+	for i, h := range hits {
+		ids[i], keys[i] = h.id, join(h.root, h.rel)
+	}
+	entries := []Entry{}
+	if len(ids) > 0 {
+		rows, err := s.Store.Select(r.Context(), `f.id IN `+idSet, "", []any{idsJSON(ids)}, 0, nil)
+		if err == nil {
+			entries, err = s.inOrder(sf.uid, rows, keys)
+		}
+		if err != nil {
+			if r.Context().Err() == nil {
+				writeErr(w, http.StatusInternalServerError, "internal error")
+			}
 			return
 		}
-		keep = func(f index.FileRow) bool { return !offline(f) && ok(f) }
 	}
-	// Folders first, then names; one extra row tells whether there are more.
-	rows, err := s.Store.Select(r.Context(), where, `f.is_dir DESC, f.name COLLATE NOCASE, f.id`, args, limit+1, keep)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	truncated := len(rows) > limit
-	if truncated {
-		rows = rows[:limit]
-	}
-	entries, err := buildEntries(s.Deps, userID(r), rows, sortSpec{Key: "name", DirsFirst: true})
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	for i, f := range rows { // buildEntries sorted rows in step with entries
-		entries[i].Location = join(f.Root, f.ParentRel)
-	}
-	writeJSON(w, http.StatusOK, searchResponse{Entries: entries, Truncated: truncated})
+	writeJSON(w, http.StatusOK, searchResponse{Entries: entries, Truncated: total > limit, Total: total, Hidden: hidden})
 }

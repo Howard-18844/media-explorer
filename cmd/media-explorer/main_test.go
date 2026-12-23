@@ -21,6 +21,7 @@ import (
 	"github.com/davidho/media-explorer/internal/execx"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/thumbs"
 )
@@ -139,7 +140,7 @@ func TestRegisterJobs_VisibleProbeThenThumbSeeksByDuration(t *testing.T) {
 	bus := events.NewBus()
 	gen := &thumbs.Gen{CacheDir: t.TempDir(), R: fake, Store: store, Roots: roots, Bus: bus}
 	q := jobs.New(database, 1)
-	registerJobs(q, store, roots, fake, gen, bus)
+	registerJobs(q, store, roots, fake, gen, bus, &loudness.Meter{Store: store, Roots: roots, R: fake, Q: q})
 
 	sc := &index.Scanner{Store: store, Roots: roots, Q: q}
 	if err := sc.ScanAll(context.Background()); err != nil {

@@ -17,8 +17,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/subs"
 )
 
 // ---- subtitles ----
@@ -36,6 +38,12 @@ type subTrack struct {
 	URL     string `json:"url"`
 	Default bool   `json:"default,omitempty"`
 	Forced  bool   `json:"forced,omitempty"`
+	// From is where it is: "beside", "inside" the video, "added" or "found" elsewhere.
+	From      string `json:"from,omitempty"`
+	Path      string `json:"path,omitempty"` // where a found file is
+	Offset    int64  `json:"offset,omitempty"` // ms later than written; the player applies it
+	Untimed   bool   `json:"untimed,omitempty"`
+	Removable bool   `json:"removable,omitempty"`
 }
 
 // Text formats ffmpeg can turn into WebVTT. Bitmap subtitles (.idx/.sub VobSub, .sup PGS) can't
@@ -281,10 +289,21 @@ func (s *server) subtitles(w http.ResponseWriter, r *http.Request) {
 		writeOffline(w, vol)
 		return
 	}
+	u, _ := auth.UserFrom(r.Context())
+	out, err := s.tracksOf(r.Context(), row, u)
+	if err != nil {
+		internalErr(w, "listing subtitles", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// filesBeside are the subtitle files next to a video or song, and the text
+// streams inside a video.
+func (s *server) filesBeside(ctx context.Context, row index.FileRow) ([]subTrack, error) {
 	siblings, err := s.Store.Children(row.Root, row.ParentRel)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
+		return nil, err
 	}
 	var nested []index.FileRow
 	for _, d := range siblings {
@@ -296,28 +315,47 @@ func (s *server) subtitles(w http.ResponseWriter, r *http.Request) {
 	}
 	out := sidecarSubs(row, siblings, nested)
 	if row.Kind == media.KindVideo {
-		if abs, err := s.absPath(row); err == nil && acquire(r.Context(), s.probeSem) {
-			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-			b, err := s.probeCmd(ctx, "-v", "error", "-select_streams", "s",
+		if abs, err := s.absPath(row); err == nil && acquire(ctx, s.probeSem) {
+			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			b, err := s.probeCmd(pctx, "-v", "error", "-select_streams", "s",
 				"-show_entries", "stream=codec_name:stream_tags=language,title:stream_disposition=default,forced",
 				"-of", "json", abs).Output()
 			cancel()
 			<-s.probeSem
 			if err == nil {
 				out = append(out, embeddedSubs(row.ID, b)...)
-			} else if r.Context().Err() == nil {
+			} else if ctx.Err() == nil {
 				slog.Warn("subtitles: ffprobe", "file", row.Rel, "err", err)
 			}
 		}
 	}
-	if out == nil {
-		out = []subTrack{}
-	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
-// subtitle serves one track as WebVTT: a subtitle file by its id, or (?stream=n) the n-th
-// subtitle stream of the video with that id.
+// subError is why a track can't be given, with the status for it.
+type subError struct {
+	code int
+	msg  string
+}
+
+func (e *subError) Error() string { return e.msg }
+
+func writeSubErr(w http.ResponseWriter, r *http.Request, err error) {
+	var se *subError
+	switch {
+	case r.Context().Err() != nil: // nobody is listening
+	case errors.As(err, &se):
+		writeErr(w, se.code, se.msg)
+	default:
+		internalErr(w, "reading subtitles", err)
+	}
+}
+
+var errNoSub = &subError{http.StatusNotFound, "not found"}
+
+// subtitle serves one track as WebVTT: a subtitle file by its id, or of the video or song with
+// that id the n-th subtitle stream (?stream=n) or an added file (?added=n).
+// ?charset= reads a file as that encoding; ?lang=&show= puts a translation in.
 func (s *server) subtitle(w http.ResponseWriter, r *http.Request) {
 	row, ok := s.rowByID(w, r)
 	if !ok {
@@ -327,63 +365,113 @@ func (s *server) subtitle(w http.ResponseWriter, r *http.Request) {
 		writeOffline(w, vol)
 		return
 	}
-	abs, err := s.absPath(row)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "not found")
+	q := r.URL.Query()
+	charset := q.Get("charset")
+	if charset != "" && !knownCharset(charset) {
+		writeErr(w, http.StatusBadRequest, "unknown charset")
 		return
 	}
-	if q := r.URL.Query().Get("stream"); q != "" {
-		n, err := strconv.Atoi(q)
-		if err != nil || n < 0 || n > 999 || row.Kind != media.KindVideo {
+	lang, show := q.Get("lang"), q.Get("show")
+	if lang != "" && (!subs.Langs[lang] || show != "" && show != "translation" && show != "both") {
+		writeErr(w, http.StatusBadRequest, "unknown language or show")
+		return
+	}
+	var out []byte
+	var err error
+	switch {
+	case q.Get("stream") != "":
+		n, aerr := strconv.Atoi(q.Get("stream"))
+		if aerr != nil || n < 0 || n > 999 || row.Kind != media.KindVideo {
 			writeErr(w, http.StatusBadRequest, "invalid stream")
 			return
 		}
-		s.embeddedSubtitle(w, r, row, abs, n)
+		out, err = s.embeddedVTT(r.Context(), row, n)
+	case q.Get("added") != "":
+		id, aerr := strconv.ParseInt(q.Get("added"), 10, 64)
+		if aerr != nil || !isPlayable(row) {
+			writeErr(w, http.StatusBadRequest, "invalid track")
+			return
+		}
+		out, err = s.addedVTT(r.Context(), row, id, charset)
+	default:
+		out, err = s.fileVTT(r.Context(), row, charset)
+	}
+	if err != nil {
+		writeSubErr(w, r, err)
 		return
 	}
+	if lang == "" {
+		writeVTT(w, out)
+		return
+	}
+	if out, err = s.translated(r.Context(), out, lang, show == "both"); err != nil {
+		writeSubErr(w, r, err)
+		return
+	}
+	// It fills while the translation goes on, so no copy is kept.
+	writeVTTHeader(w, out, "no-store")
+}
+
+// fileVTT is a subtitle file as WebVTT.
+func (s *server) fileVTT(ctx context.Context, row index.FileRow, charset string) ([]byte, error) {
 	_, ext := splitExt(row.Name)
 	if row.IsDir || row.Kind != media.KindSubtitle || !subFileExts[ext] {
-		writeErr(w, http.StatusBadRequest, "not a subtitle file")
-		return
+		return nil, &subError{http.StatusBadRequest, "not a subtitle file"}
+	}
+	raw, err := s.readSub(row)
+	if err != nil {
+		return nil, err
+	}
+	return s.textVTT(ctx, decodeSub(raw, charset), ext, row.Rel)
+}
+
+func (s *server) readSub(row index.FileRow) ([]byte, error) {
+	abs, err := s.absPath(row)
+	if err != nil {
+		return nil, errNoSub
 	}
 	f, err := os.Open(abs)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "not found")
-		return
+		return nil, errNoSub
 	}
+	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, maxSubFile+1))
-	f.Close()
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "not found")
-		return
+		return nil, errNoSub
 	}
 	if len(raw) > maxSubFile {
-		writeErr(w, http.StatusRequestEntityTooLarge, "subtitle file too large")
-		return
+		return nil, &subError{http.StatusRequestEntityTooLarge, "subtitle file too large"}
 	}
-	text := toUTF8(raw)
-	if ext == "vtt" {
-		writeVTT(w, text)
-		return
+	return raw, nil
+}
+
+var errBadSub = &subError{http.StatusUnprocessableEntity, "this subtitle file could not be read"}
+
+// textVTT turns UTF-8 text of the format ext into WebVTT.
+func (s *server) textVTT(ctx context.Context, text []byte, ext, name string) ([]byte, error) {
+	switch ext {
+	case "vtt":
+		return text, nil
+	case "txt":
+		return subs.WriteVTT(subs.Plain(string(text))), nil
 	}
-	if !acquire(r.Context(), subConvSem) {
-		writeErr(w, http.StatusTooManyRequests, "busy, try again shortly")
-		return
+	if !acquire(ctx, subConvSem) {
+		return nil, &subError{http.StatusTooManyRequests, "busy, try again shortly"}
 	}
 	defer func() { <-subConvSem }()
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	// The text goes in as UTF-8 on stdin, read with the demuxer its extension names.
-	out, err := s.ffmpegOutput(ctx, bytes.NewReader(text), []string{"-hide_banner", "-loglevel", "error",
+	out, err := s.ffmpegOutput(cctx, bytes.NewReader(text), []string{"-hide_banner", "-loglevel", "error",
 		"-protocol_whitelist", "pipe", "-f", subDemuxer[ext], "-i", "pipe:0", "-map", "0:s:0", "-f", "webvtt", "pipe:1"})
 	if err != nil || len(out) == 0 {
-		if r.Context().Err() == nil {
-			slog.Warn("subtitle: convert", "file", row.Rel, "err", err)
-			writeErr(w, http.StatusUnprocessableEntity, "this subtitle file could not be read")
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		return
+		slog.Warn("subtitle: convert", "file", name, "err", err)
+		return nil, errBadSub
 	}
-	writeVTT(w, out)
+	return out, nil
 }
 
 const maxVTT = 32 << 20
@@ -410,37 +498,39 @@ func (s *server) ffmpegOutput(ctx context.Context, in io.Reader, args []string) 
 	return out.Bytes(), nil
 }
 
-// embeddedSubtitle extracts a subtitle stream. ffmpeg has to read the whole video for it, so
+// embeddedVTT extracts a subtitle stream. ffmpeg has to read the whole video for it, so
 // the result is kept in the thumbnail cache (per file version).
-func (s *server) embeddedSubtitle(w http.ResponseWriter, r *http.Request, row index.FileRow, abs string, n int) {
+func (s *server) embeddedVTT(ctx context.Context, row index.FileRow, n int) ([]byte, error) {
+	abs, err := s.absPath(row)
+	if err != nil {
+		return nil, errNoSub
+	}
 	var cachePath string
 	if s.Gen != nil && s.Gen.CacheDir != "" {
 		cachePath = filepath.Join(s.Gen.CacheDir, "subs", fmt.Sprintf("%d-%d-%d.vtt", row.ID, row.MTime, n))
 		if b, err := os.ReadFile(cachePath); err == nil {
-			writeVTT(w, b)
-			return
+			return b, nil
 		}
 	}
-	if !acquire(r.Context(), subExtractSem) {
-		writeErr(w, http.StatusTooManyRequests, "another subtitle track is being read, try again shortly")
-		return
+	if !acquire(ctx, subExtractSem) {
+		return nil, &subError{http.StatusTooManyRequests, "another subtitle track is being read, try again shortly"}
 	}
 	defer func() { <-subExtractSem }()
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	out, err := s.ffmpegOutput(ctx, nil, []string{"-hide_banner", "-loglevel", "error",
+	out, err := s.ffmpegOutput(cctx, nil, []string{"-hide_banner", "-loglevel", "error",
 		"-protocol_whitelist", "file", "-i", abs, "-map", "0:s:" + strconv.Itoa(n), "-vn", "-an", "-dn", "-f", "webvtt", "pipe:1"})
 	if err != nil || len(out) == 0 {
-		if r.Context().Err() == nil {
-			slog.Warn("subtitle: extract", "file", row.Rel, "stream", n, "err", err)
-			writeErr(w, http.StatusUnprocessableEntity, "this subtitle track could not be read")
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		return
+		slog.Warn("subtitle: extract", "file", row.Rel, "stream", n, "err", err)
+		return nil, &subError{http.StatusUnprocessableEntity, "this subtitle track could not be read"}
 	}
 	if cachePath != "" {
 		cacheWrite(cachePath, out)
 	}
-	writeVTT(w, out)
+	return out, nil
 }
 
 // cacheWrite stores b at p through a temp file of its own, so concurrent writers can't mix.
@@ -459,10 +549,12 @@ func cacheWrite(p string, b []byte) {
 	}
 }
 
-func writeVTT(w http.ResponseWriter, b []byte) {
+func writeVTT(w http.ResponseWriter, b []byte) { writeVTTHeader(w, b, "private, max-age=300") }
+
+func writeVTTHeader(w http.ResponseWriter, b []byte, cache string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/vtt; charset=utf-8")
-	h.Set("Cache-Control", "private, max-age=300")
+	h.Set("Cache-Control", cache)
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	w.Write(b)

@@ -36,7 +36,7 @@
 </script>
 
 <script lang="ts">
-  import { tr } from '../lib/translate.svelte'
+  import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { untrack } from 'svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
@@ -117,7 +117,7 @@
           <KindIcon kind={artKind} size={64} />
         {/if}
         {#if canPlay}
-          <button class="play" aria-label={(isItem ? 'Open ' : 'Play ') + entry.name} onclick={() => onPlay(entry!)}>
+          <button class="play" aria-label={(isItem ? 'Open ' : 'Play ') + nameOf(entry)} onclick={() => onPlay(entry!)}>
             <svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" /></svg>
           </button>
         {/if}
@@ -128,7 +128,7 @@
         </button>
       {/if}
     </div>
-    <h2 class="title" title={entry.name}>{tr(entry.label ?? entry.name)}</h2>
+    <h2 class="title" title={tipOf(entry)}>{nameOf(entry)}</h2>
     <MarkButtons {entry} {onMark} />
     <div class="own"><Stars {entry} />{#if canQueue(entry)}<button class="btn" onclick={() => (actions.addTo = [entry])}>Add to playlist</button>{/if}</div>
     {#if entry.work || entry.kind === 'dir' || entry.kind === 'video' || entry.kind === 'audio'}
@@ -144,7 +144,7 @@
       {#if entry.added}<dt>Added</dt><dd>{new Date(entry.added).toLocaleString()}</dd>{/if}
       {#if dim}<dt>Resolution</dt><dd>{dim}</dd>{/if}
       {#if entry.durationMs}<dt>Duration</dt><dd>{fmtDuration(entry.durationMs)}</dd>{/if}
-      <dt>Path</dt><dd class="path">{entry.path}</dd>
+      {#if !sfw.hides(entry.path)}<dt>Path</dt><dd class="path">{entry.path}</dd>{/if}
     </dl>
     {#if offline}<p class="warn" role="status">{offlineMessage(entry.location || entry.path.split('/')[0])}</p>{/if}
     {#if entry.broken}<p class="warn" role="alert">{entry.broken}</p>{/if}
@@ -154,7 +154,7 @@
       <h3>Main files</h3>
       <ul class="mains">
         {#each mains as m (m.id)}
-          <li><span class="mname">{m.name}</span>{#if m.durationMs}<span class="mdur">{fmtDuration(m.durationMs)}</span>{/if}</li>
+          <li><span class="mname">{sfw.name(m.path, m.name)}</span>{#if m.durationMs}<span class="mdur">{fmtDuration(m.durationMs)}</span>{/if}</li>
         {/each}
       </ul>
     {/if}

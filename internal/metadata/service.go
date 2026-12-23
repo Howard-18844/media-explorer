@@ -33,6 +33,12 @@ type Service struct {
 	// ASMRNames and JAVNames are lower-case words; a folder whose name
 	// contains one says what is below it.
 	ASMRNames, JAVNames []string
+	// Resting reports a folder on a resting drive, whose picture is not read
+	// now; nil: none does.
+	Resting             func(root, rel string) bool
+	// Reading marks our own read of a folder's picture, so it does not count
+	// as use of the drive; call what it returns when done. nil: no mark.
+	Reading             func(root, rel string) (done func())
 	Idle                *idle.Gate // lookups wait until nobody uses the app; nil: they never wait
 	// Readers read what a folder's picture says, in turn; Pages finds pages
 	// showing it (nil: none). Both are asked only when the name found nothing.
@@ -40,6 +46,8 @@ type Service struct {
 	Pages   PageFinder
 	// ReadFile reads a file of the index; nil: pictures are not used.
 	ReadFile func(root, rel string) ([]byte, error)
+	// Then is more to do once the lookups are done (the covers); nil: nothing.
+	Then func(ctx context.Context) error
 
 	mu       sync.Mutex
 	wake     chan struct{}
@@ -103,6 +111,9 @@ func (s *Service) Run(ctx context.Context) {
 		done, err := s.pass(ctx)
 		if err == nil {
 			err = s.coverPass(ctx)
+		}
+		if err == nil && s.Then != nil {
+			err = s.Then(ctx)
 		}
 		if done > 0 {
 			wait = firstWait // it works again, or still does
