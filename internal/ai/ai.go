@@ -302,6 +302,11 @@ func (n NVIDIA) Translate(ctx context.Context, names []string) ([]string, error)
 	return out, nil
 }
 
+// Text answers a prompt with the text model.
+func (n NVIDIA) Text(ctx context.Context, prompt string, maxTokens int) (string, error) {
+	return n.chat(ctx, n.S.Get().NVIDIATextModel, prompt, maxTokens)
+}
+
 // ---- Gemini ----
 
 // Gemini reads covers with Google's Gemini (free tier).
@@ -315,6 +320,24 @@ func (g Gemini) ReadCover(ctx context.Context, pic []byte) (metadata.CoverText, 
 	if err != nil {
 		return metadata.CoverText{}, err
 	}
+	text, err := g.generate(ctx, []any{
+		map[string]any{"text": readPrompt},
+		map[string]any{"inline_data": map[string]string{"mime_type": "image/jpeg", "data": base64.StdEncoding.EncodeToString(b)}},
+	}, map[string]any{"temperature": 0.1, "responseMimeType": "application/json"})
+	if err != nil {
+		return metadata.CoverText{}, err
+	}
+	return coverText(text)
+}
+
+// Text answers a prompt that asks for JSON.
+func (g Gemini) Text(ctx context.Context, prompt string, maxTokens int) (string, error) {
+	// No token limit: thinking models spend it before they write.
+	return g.generate(ctx, []any{map[string]any{"text": prompt}},
+		map[string]any{"temperature": 0.1, "responseMimeType": "application/json"})
+}
+
+func (g Gemini) generate(ctx context.Context, parts []any, config map[string]any) (string, error) {
 	h := http.Header{}
 	h.Set("x-goog-api-key", g.S.Key(services.Gemini))
 	var a struct {
@@ -330,24 +353,21 @@ func (g Gemini) ReadCover(ctx context.Context, pic []byte) (metadata.CoverText, 
 			FinishReason string `json:"finishReason"`
 		} `json:"candidates"`
 	}
-	err = g.post(ctx, services.Gemini, GeminiBase+"/models/"+url.PathEscape(g.S.Get().GeminiModel)+":generateContent", h, map[string]any{
-		"contents": []any{map[string]any{"parts": []any{
-			map[string]any{"text": readPrompt},
-			map[string]any{"inline_data": map[string]string{"mime_type": "image/jpeg", "data": base64.StdEncoding.EncodeToString(b)}},
-		}}},
-		"generationConfig": map[string]any{"temperature": 0.1, "responseMimeType": "application/json"},
+	err := g.post(ctx, services.Gemini, GeminiBase+"/models/"+url.PathEscape(g.S.Get().GeminiModel)+":generateContent", h, map[string]any{
+		"contents":         []any{map[string]any{"parts": parts}},
+		"generationConfig": config,
 	}, &a)
 	if err != nil {
-		return metadata.CoverText{}, err
+		return "", err
 	}
 	if a.PromptFeedback.BlockReason != "" || len(a.Candidates) == 0 {
-		return metadata.CoverText{}, ErrBlocked
+		return "", ErrBlocked
 	}
 	var text strings.Builder
 	for _, p := range a.Candidates[0].Content.Parts {
 		text.WriteString(p.Text)
 	}
-	return coverText(text.String())
+	return text.String(), nil
 }
 
 // ---- Google Cloud Vision ----

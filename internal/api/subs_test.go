@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -9,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/davidho/media-explorer/internal/subs"
 )
 
 func (c *client) addSub(query, name, body string) (int, string) {
@@ -160,5 +164,63 @@ func TestSubsRefusals(t *testing.T) {
 	e.db.Exec(`UPDATE users SET is_admin=0`)
 	if code, _ := c.addSub("path=media/a.mp3&beside=1", "a.vtt", vttHi); code != 403 {
 		t.Error("non-admin beside", code)
+	}
+}
+
+type echo struct{}
+
+func (echo) Text(_ context.Context, prompt string, _ int) (string, error) {
+	var in map[string]string
+	if err := json.Unmarshal([]byte(prompt[strings.LastIndex(prompt, "Lines to translate: ")+20:]), &in); err != nil {
+		return "", err
+	}
+	for k, v := range in {
+		in[k] = "T:" + v
+	}
+	b, err := json.Marshal(in)
+	return string(b), err
+}
+
+func TestTranslationOfATrackAndAWork(t *testing.T) {
+	e := newEnv(t)
+	tr := &subs.Translator{DB: e.db, Services: []subs.Chat{echo{}}}
+	deps := e.deps
+	deps.Subs = tr
+	e.srv.Config.Handler = New(deps)
+	c := e.login()
+	os.MkdirAll(filepath.Join(e.media, "W"), 0o755)
+	e.add("W", "dir", 0, 1, false, "")
+	song := e.put("W/1.mp3", "audio", "x")
+	e.put("W/1.vtt", "subtitle", vttHi)
+	e.put("W/2.mp3", "audio", "x")
+
+	step := func() {
+		for range 5 {
+			if wait, err := tr.Step(context.Background()); err != nil {
+				t.Fatal(err)
+			} else if wait > 0 {
+				return
+			}
+		}
+	}
+	var st translationState
+	if code := c.json("POST", "/api/subs/translation", `{"path":"media/W/1.mp3","lang":"zh-hant"}`, nil); code != 200 {
+		t.Fatal(code)
+	}
+	step()
+	if c.json("GET", "/api/subs/translation?path=media/W/1.mp3&lang=zh-hant", "", &st); st.State != "done" || st.Done != 1 || st.Total != 1 {
+		t.Fatalf("%+v", st)
+	}
+	var tracks []subTrack
+	c.json("GET", "/api/subtitles/"+itoa(song), "", &tracks)
+	if _, got := c.text(tracks[0].URL + "?lang=zh-hant&show=both"); !strings.Contains(got, "hi\nT:hi") {
+		t.Fatal(got)
+	}
+	if code := c.json("POST", "/api/subs/translation", `{"path":"media/W","lang":"en"}`, nil); code != 200 {
+		t.Fatal(code)
+	}
+	step()
+	if c.json("GET", "/api/subs/translation?path=media/W&lang=en", "", &st); st.State != "done" || st.Done != 2 || st.Total != 2 {
+		t.Fatalf("%+v", st)
 	}
 }

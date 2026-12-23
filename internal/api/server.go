@@ -25,6 +25,7 @@ import (
 	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/subs"
 	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
@@ -70,6 +71,8 @@ type Deps struct {
 	Services *services.Store
 	// Translator translates names; nil: none.
 	Translator Translator
+	// Subs translates subtitles; nil: none.
+	Subs *subs.Translator
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
 }
@@ -99,7 +102,11 @@ func newServer(d Deps) *server {
 	if d.TranscodeLimit > 0 {
 		tsem = make(chan struct{}, d.TranscodeLimit)
 	}
-	return &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	s := &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	if d.Subs != nil {
+		d.Subs.Read = s.readTrack
+	}
+	return s
 }
 
 func (s *server) handler() http.Handler {

@@ -40,6 +40,8 @@ func (s *server) registerSubs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/subs/matches", s.subMatches)
 	mux.HandleFunc("PUT /api/subs/link", s.linkSub)
 	mux.HandleFunc("PUT /api/subs/offset", s.offsetSub)
+	mux.HandleFunc("GET /api/subs/translation", s.getTranslation)
+	mux.HandleFunc("POST /api/subs/translation", s.postTranslation)
 }
 
 // subMedia resolves the video or song ?path= means, on a drive that is there.
