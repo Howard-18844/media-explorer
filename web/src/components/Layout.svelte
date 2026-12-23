@@ -46,6 +46,8 @@
   import PreviewPane, { invalidateMains } from './PreviewPane.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import DocViewer from './DocViewer.svelte'
+  import ZipDialog from './ZipDialog.svelte'
+  import { zip } from '../lib/zip.svelte'
   import { docs } from '../lib/docs.svelte'
   import { keysBlocked, overlayOpen as keysBlockedNow } from '../lib/overlay'
   import { tracker } from '../lib/thumbs'
@@ -1149,6 +1151,7 @@
     <LibraryEditor lib={editing.lib} onSaved={libSaved} onDeleted={libDeleted} onClose={() => (editing = null)} />
   {/if}
   {#if docs.open}<DocViewer />{/if}
+  {#if zip.asked}<ZipDialog />{/if}
   {#if viewer}
     <ImageViewer images={viewer.images} startId={viewer.startId} onClose={() => (viewer = null)} />
   {/if}

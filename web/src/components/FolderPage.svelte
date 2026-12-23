@@ -23,6 +23,7 @@
   import CodeChip from './CodeChip.svelte'
   import TrackList from './TrackList.svelte'
   import DocList from './DocList.svelte'
+  import { downloadOf } from '../lib/zip.svelte'
   import SimilarWorks from './SimilarWorks.svelte'
   import PosterTools from './PosterTools.svelte'
   import SampleVideo from './SampleVideo.svelte'
@@ -185,7 +186,7 @@
 </div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) more?.focus() }}
-    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }]} />
+    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, downloadOf([data.entry])]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 

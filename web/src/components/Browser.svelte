@@ -7,6 +7,7 @@
 
 <script lang="ts">
   import { docs, isDoc } from '../lib/docs.svelte'
+  import { downloadOf } from '../lib/zip.svelte'
   import { onDestroy, untrack } from 'svelte'
   import type { Entry, UserSettings } from '../lib/api'
   import { createHover } from '../lib/hover'
@@ -237,6 +238,7 @@
             label: 'Open in new tab', hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
             action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
           },
+          downloadOf(marked()),
           { label: 'Open file location', hidden: !inLibrary, action: () => onOpenLocation(menu!.entry) },
           {
             label: menu.entry.watched ? 'Mark as not watched' : 'Mark as watched', hidden: !watchable(menu.entry),

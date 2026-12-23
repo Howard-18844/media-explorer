@@ -86,6 +86,7 @@ type server struct {
 	Deps
 	hb    time.Duration // SSE heartbeat interval
 	links tickets       // files opened to outside players
+	zips  zips          // ZIP downloads: links and how many run
 	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
 
 	pickMu       sync.Mutex                                          // one line written to the picks log at a time
@@ -123,6 +124,7 @@ func (s *server) handler() http.Handler {
 	top.HandleFunc("POST /api/setup", s.postSetup)
 	top.HandleFunc("POST /api/login", s.postLogin)
 	top.HandleFunc("GET /api/open/{token}/{name}", s.open) // the token is the permission
+	top.HandleFunc("GET /api/zip/{token}/{name}", s.openZip)
 	if d.Health != nil {
 		top.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, d.Health())
@@ -141,6 +143,8 @@ func (s *server) handler() http.Handler {
 	s.registerLibraries(in)
 	s.registerMedia(in)
 	s.registerDocs(in)
+	in.HandleFunc("POST /api/zip", s.postZip)
+	in.HandleFunc("GET /api/zip", s.getZip)
 	s.registerWatch(in)
 	s.registerMarks(in)
 	s.registerLists(in)
