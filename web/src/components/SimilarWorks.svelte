@@ -52,6 +52,7 @@
   h2 { margin: 0 0 14px; font: 600 18px/1.25 var(--font-display); letter-spacing: -0.012em; }
   /* The row runs to the edges of the page, so a cut-off card shows there is more. */
   ul { display: grid; grid-auto-flow: column; grid-auto-columns: 164px; gap: 16px; list-style: none; margin: 0 calc(-1 * var(--gutter, 0px)); padding: 2px var(--gutter, 0px) 14px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding: 0 var(--gutter, 0px); }
+  @media (pointer: coarse) { ul { scrollbar-width: none; } ul::-webkit-scrollbar { display: none; } }
   li { scroll-snap-align: start; min-width: 0; }
   p { margin: 32px 0 0; color: var(--muted); font-size: 13px; }
   p button { min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--accent-strong); font-weight: 500; }

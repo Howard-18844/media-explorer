@@ -50,6 +50,7 @@
   section { padding: 8px 16px 0; }
   h2 { margin: 0 0 4px; font: 600 14px/1.4 var(--font-display); color: var(--muted); }
   ul { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0 0 8px; overflow-x: auto; }
+  @media (pointer: coarse) { ul { scrollbar-width: none; } ul::-webkit-scrollbar { display: none; } }
   li { flex: none; max-width: 280px; }
   button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 6px 12px 6px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: inherit; text-align: left; }
   button:hover { background: var(--hover); }

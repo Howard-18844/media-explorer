@@ -10,6 +10,7 @@ The newest is at the top. `scripts/release-app.ps1` uses a version's section as 
 - Covers and subtitle files can be uploaded from the app.
 - "Open in another app" hands a PDF or text file to an app on the phone.
 - Keep a work on this phone and play it without the server. Downloads go on where they stopped and use Wi-Fi only unless you change that. Your place is sent to the server when it is back.
+- When the server can't be reached, the app says so after a few seconds and offers what is kept on the phone.
 - The sleep timer turns the sound down over its last seconds.
 
 ## 1.2.0

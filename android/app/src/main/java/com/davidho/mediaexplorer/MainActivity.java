@@ -118,6 +118,9 @@ public class MainActivity extends Activity {
 
     // ---- the page ----
 
+    private boolean shown; // the server's page has come
+    private View sorry; // "can't reach the server", in its place
+
     private void openServer() {
         // Nothing of the page before may linger: its fullscreen view, the turned screen, what it played.
         Overlay.hide();
@@ -131,6 +134,7 @@ public class MainActivity extends Activity {
         bars(true);
         if (PlayerActivity.live == null && OfflineAudio.live == null) PlaybackService.update(this, null);
         root.removeAllViews();
+        sorry = null;
         if (web != null) web.destroy();
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.bg));
@@ -141,7 +145,20 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         web.addJavascriptInterface(new Bridge(), "MEApp");
+        WebView page = web;
+        shown = false;
+        // Away from home nothing refuses the call, so Android waits for minutes. Offer what is kept
+        // here after a few seconds; the page still comes when the server answers after all.
+        page.postDelayed(() -> { if (page == web && !shown) unreachable(); }, 7000);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageCommitVisible(WebView v, String url) {
+                if (v != web || !Server.owns(server, url)) return;
+                shown = true;
+                if (sorry != null) root.removeView(sorry);
+                sorry = null;
+                v.setVisibility(View.VISIBLE);
+            }
+
             @Override public void onPageFinished(WebView v, String url) {
                 // The server answers again: it hears what was played without it.
                 if (Server.owns(server, url)) Offline.send(MainActivity.this, new Api(server, CookieManager.getInstance().getCookie(server)));
@@ -348,7 +365,9 @@ public class MainActivity extends Activity {
 
     private void unreachable() {
         if (web != null) web.setVisibility(View.GONE);
+        if (sorry != null) root.removeView(sorry);
         LinearLayout box = new LinearLayout(this);
+        sorry = box;
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
         TextView t = new TextView(this);
