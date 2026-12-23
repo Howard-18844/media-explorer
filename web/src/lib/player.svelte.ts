@@ -1113,6 +1113,7 @@ class Player {
     if (r.durationMs > 0 && (r.finished || r.positionMs > 0))
       void this.keepPlace(r.path, { positionMs: r.finished ? r.durationMs : r.positionMs, durationMs: r.durationMs })
     if (r.lang === 'en' || r.lang === 'zh') playerText.set(r.lang) // it has the same button
+    if (r.closed) void soundStore.load() // its Sound panel may have changed them
     const i = this.queue.findIndex((x) => x.path === r.path)
     if (i < 0) return // the page was loaded anew meanwhile: the place is all that matters
     if (!r.closed) {

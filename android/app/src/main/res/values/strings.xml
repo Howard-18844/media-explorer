@@ -42,4 +42,31 @@
          mx_failed stay in English: the page knows them by their English words. -->
     <string name="other_language">中文</string>
     <string name="other_language_help">播放器改用繁體中文</string>
+    <string name="on">On</string>
+    <string name="sound">Sound</string>
+    <string name="volume_limit">Volume limit</string>
+    <string name="balance">Balance</string>
+    <string name="centre">Centre</string>
+    <string name="right_louder">Right %1$d dB louder</string>
+    <string name="left_louder">Left %1$d dB louder</string>
+    <string name="equaliser">Equaliser</string>
+    <string name="eq_flat">Flat</string>
+    <string name="eq_voice">Voice</string>
+    <string name="eq_whisper">Whisper</string>
+    <string name="eq_soft">Soft</string>
+    <string name="eq_close">Close</string>
+    <string name="eq_bass">Bass</string>
+    <string name="eq_treble">Treble</string>
+    <string name="eq_music">Music</string>
+    <string name="eq_night">Night</string>
+    <string name="eq_custom">Your curve</string>
+    <string name="hearing">Hearing profile</string>
+    <string name="match">Same loudness for all</string>
+    <string name="loop">Repeat A–B</string>
+    <string name="loop_a">Set A</string>
+    <string name="loop_b">Set B</string>
+    <string name="loop_clear">Clear</string>
+    <string name="skip_back">Skip back</string>
+    <string name="skip_forward">Skip forward</string>
+    <string name="sound_web">Your own curve and the hearing test are on the web page.</string>
 </resources>

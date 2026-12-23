@@ -30,6 +30,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -94,6 +95,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private AudioManager audio;
     private LoudnessEnhancer louder;
     private PlayerSound sound;
+    private Sheet sheet; // the panel that is open, or null
+    private String skips = ""; // the lengths the buttons show
     PlaybackService.Buttons pageButtons; // who gets the notification's buttons afterwards
     private boolean background, quiet, closed, locked, vertical, chinese, scrubbing, resumeAfterScrub;
     private float brightness = -1, rate = 1;
@@ -478,6 +481,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         head.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
+        HorizontalScrollView scroll = new HorizontalScrollView(ui); // held upright they don't all fit
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(pills);
+        addPill(button(R.string.sound, this::soundSheet));
         addPill(button(R.string.fit, this::nextFit));
         addPill(button(R.string.rotate, () -> turn(!vertical)));
         addPill(button(R.string.lock, () -> lock(true)));
@@ -486,7 +493,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         addPill(other);
         addPill(button(R.string.more, this::menu));
         top.addView(head);
-        top.addView(pills);
+        top.addView(scroll);
         arrange(getResources().getConfiguration());
         root.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> showTop(!locked && v == View.VISIBLE));
@@ -513,7 +520,24 @@ public class PlayerActivity extends Activity implements Gestures.Host {
                 return in;
             });
         }
+        sheet = null;
+        getSharedPreferences("app", MODE_PRIVATE).edit().putString("lang", chinese ? "zh" : "en").apply(); // one choice for the whole app
         hideBars();
+    }
+
+    private void open(Sheet s) {
+        if (sheet != null) sheet.close();
+        sheet = s;
+        view.hideController();
+        ((ViewGroup) view.getParent()).addView(s, full());
+    }
+
+    private void soundSheet() {
+        SoundSheet s = new SoundSheet(ui, sound, player::getCurrentPosition, () -> {
+            sheet = null;
+            hideBars();
+        });
+        open(s.view);
     }
 
     private static final DecelerateInterpolator SOFT = new DecelerateInterpolator(2);
@@ -653,6 +677,9 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private void soundChanged() {
         if (closed || view == null) return;
         if (sound.store.now.volumeCap < 1 && boost > 100) boost(100);
+        String lengths = sound.skipMs(false) + "/" + sound.skipMs(true);
+        if (lengths.equals(skips)) return;
+        skips = lengths;
         view.setPlayer(null);
         view.setPlayer(sound.buttons(player));
     }
@@ -784,7 +811,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
-        if (locked) tap();
+        if (sheet != null) sheet.close();
+        else if (locked) tap();
         else close(false);
     }
 

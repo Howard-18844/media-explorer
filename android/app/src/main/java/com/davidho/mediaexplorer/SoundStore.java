@@ -50,6 +50,11 @@ final class SoundStore {
         });
     }
 
+    /** While a slider moves: heard at once, sent only when it is let go. */
+    void preview(String part, String key, Object value) {
+        take(SoundSettings.with(raw, part, key, value));
+    }
+
     /** Sets a part, or one value inside it (key not null), here and on the server. */
     void set(String part, String key, Object value) {
         take(SoundSettings.with(raw, part, key, value));
