@@ -53,7 +53,7 @@ final class SubsSheet {
             });
         }
         if (subs.track != null) {
-            translation();
+            if (subs.online()) translation();
             view.chips(ui.getString(R.string.timing, String.format(java.util.Locale.ROOT, "%+.1f", subs.offsetMs() / 1000.0)),
                 new String[]{ui.getString(R.string.earlier), ui.getString(R.string.later), ui.getString(R.string.reset)}, -1, i -> {
                     subs.move(i == 0 ? -1 : i == 1 ? 1 : 0);

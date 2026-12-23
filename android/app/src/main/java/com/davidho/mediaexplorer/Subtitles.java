@@ -50,6 +50,7 @@ final class Subtitles {
     String lang() { return prefs.getString("trLang", "zh-hant"); }
     long offsetMs() { return offset; }
     boolean listed() { return tracks.length() > 0; }
+    boolean online() { return api != null; }
 
     /** The view to draw in; built again with the screen. */
     void draw(SubtitleView v) {

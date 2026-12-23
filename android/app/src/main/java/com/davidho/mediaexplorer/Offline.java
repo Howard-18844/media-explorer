@@ -1,0 +1,148 @@
+package com.davidho.mediaexplorer;
+
+import android.content.Context;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * What is kept on the phone: a folder per work in the app's own space, with its files and a
+ * work.json. Also the places reached while playing them, until the server has heard of them.
+ */
+final class Offline {
+    private Offline() {}
+
+    static final String QUEUED = "queued", PAUSED = "paused", DONE = "done", FAILED = "failed";
+
+    static File root(Context c) {
+        File dir = c.getExternalFilesDir("offline");
+        if (dir == null) dir = new File(c.getFilesDir(), "offline");
+        dir.mkdirs();
+        try {
+            new File(dir, ".nomedia").createNewFile(); // not for the gallery
+        } catch (IOException ignored) { }
+        return dir;
+    }
+
+    static File dir(Context c, String path) {
+        return new File(root(c), KeepList.key(path));
+    }
+
+    static synchronized JSONObject read(File dir) {
+        try {
+            return new JSONObject(new String(Files.readAllBytes(new File(dir, "work.json").toPath()), StandardCharsets.UTF_8));
+        } catch (IOException | JSONException e) {
+            return null;
+        }
+    }
+
+    static synchronized void write(File dir, JSONObject work) throws IOException {
+        dir.mkdirs();
+        File tmp = new File(dir, "work.json.part");
+        Files.write(tmp.toPath(), work.toString().getBytes(StandardCharsets.UTF_8));
+        Files.move(tmp.toPath(), new File(dir, "work.json").toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** Changes the state of a work, if it is still there. */
+    static synchronized void state(Context c, String path, String state, String error) {
+        File dir = dir(c, path);
+        JSONObject w = read(dir);
+        if (w == null) return;
+        try {
+            write(dir, w.put("state", state).put("error", error == null ? "" : error));
+        } catch (IOException | JSONException ignored) { }
+    }
+
+    static List<JSONObject> all(Context c) {
+        List<JSONObject> out = new ArrayList<>();
+        File[] dirs = root(c).listFiles(File::isDirectory);
+        if (dirs == null) return out;
+        for (File d : dirs) {
+            JSONObject w = read(d);
+            if (w != null) out.add(w);
+        }
+        out.sort((a, b) -> Long.compare(a.optLong("added"), b.optLong("added")));
+        return out;
+    }
+
+    /** Bytes of a work that are here. */
+    static long here(Context c, JSONObject work) {
+        File dir = dir(c, work.optString("path"));
+        JSONArray files = work.optJSONArray("files");
+        long n = 0;
+        for (int i = 0; files != null && i < files.length(); i++) {
+            String local = files.optJSONObject(i).optString("local");
+            File f = new File(dir, local);
+            n += f.exists() ? f.length() : new File(dir, local + ".part").length();
+        }
+        return n;
+    }
+
+    static synchronized void delete(Context c, String path) {
+        File dir = dir(c, path);
+        File[] files = dir.listFiles();
+        for (int i = 0; files != null && i < files.length; i++) files[i].delete(); // only the app's own copies
+        dir.delete();
+    }
+
+    // ---- places ----
+
+    static long place(Context c, String path) {
+        JSONObject p = places(c).optJSONObject(path);
+        return p == null ? 0 : p.optLong("resume");
+    }
+
+    private static JSONObject places(Context c) {
+        try {
+            return new JSONObject(c.getSharedPreferences("app", Context.MODE_PRIVATE).getString("places", "{}"));
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    static synchronized void keepPlace(Context c, String path, long position, long duration, boolean finished) {
+        if (duration <= 0 || (!finished && position <= 0)) return;
+        try {
+            JSONObject all = places(c);
+            all.put(path, new JSONObject().put("positionMs", finished ? duration : position).put("durationMs", duration).put("at", System.currentTimeMillis())
+                .put("resume", finished || position < 10_000 || position > duration * 0.95 ? 0 : position).put("unsent", true));
+            c.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putString("places", all.toString()).apply();
+        } catch (JSONException ignored) { }
+    }
+
+    /** Tells the server what it has not heard. It keeps what it has when that is newer. */
+    static void send(Context c, Api api) {
+        Context app = c.getApplicationContext();
+        Api.IO.execute(() -> {
+            JSONObject all = places(app);
+            for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) {
+                String path = it.next();
+                JSONObject p = all.optJSONObject(path);
+                if (p == null || !p.optBoolean("unsent")) continue;
+                try {
+                    api.call("PUT", "/api/progress", new JSONObject().put("path", path).put("positionMs", p.optLong("positionMs"))
+                        .put("durationMs", p.optLong("durationMs")).put("at", p.optLong("at")).toString());
+                } catch (Api.Failed e) {
+                    if (e.status != 404) return; // signed out or a fault: another time
+                } catch (IOException | JSONException e) {
+                    return; // no server
+                }
+                sent(app, path, p.optLong("at"));
+            }
+        });
+    }
+
+    private static synchronized void sent(Context c, String path, long at) {
+        JSONObject all = places(c), p = all.optJSONObject(path);
+        if (p == null || p.optLong("at") != at) return;
+        p.remove("unsent");
+        c.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putString("places", all.toString()).apply();
+    }
+}

@@ -34,6 +34,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -46,6 +47,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
@@ -111,6 +113,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         }
     };
     PlaybackService.Buttons pageButtons; // who gets the notification's buttons afterwards
+    private boolean offline; // files kept on the phone: no server is needed
     private boolean background, quiet, closed, locked, vertical, chinese, scrubbing, resumeAfterScrub;
     private float brightness = -1, rate = 1;
     private int boost = 100, fit;
@@ -125,6 +128,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     };
 
     static void open(Activity from, JSONObject r, String server, String cookie) {
+        OfflineAudio.stop();
         request = r;
         PlayerActivity.server = server;
         PlayerActivity.cookie = cookie;
@@ -148,6 +152,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         quiet = r.optBoolean("privacy");
         rate = (float) r.optDouble("rate", 1);
         chinese = "zh".equals(r.optString("lang"));
+        offline = r.optBoolean("offline");
         build();
         start(r, list);
         pageButtons = PlaybackService.buttons;
@@ -173,9 +178,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         // What was read stays on the phone for a while, so going back costs nothing.
         CacheDataSource.Factory data = new CacheDataSource.Factory().setCache(cache(this)).setUpstreamDataSourceFactory(http)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        sound = new PlayerSound(this, new Api(server, cookie));
+        Api api = offline ? null : new Api(server, cookie);
+        sound = new PlayerSound(this, api);
         player = new ExoPlayer.Builder(this, sound.renderers())
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, data))) // files on the phone, not cached
             .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 120_000, 500, 1_500).build())
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -194,7 +200,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         List<MediaItem> queue = new ArrayList<>();
         for (int i = 0; i < list.length(); i++) {
             JSONObject o = list.optJSONObject(i);
-            if (o == null || !o.optString("url").startsWith("/")) continue;
+            if (o == null || !o.optString("url").startsWith(offline ? "file:" : "/")) continue;
             items.add(o);
             queue.add(item(o));
         }
@@ -209,7 +215,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         sound.use(player, this::soundChanged);
         sound.track(items.get(index).optString("path"));
         subPref = lang;
-        subs = new Subtitles(this, new Api(server, cookie), sound.store, this::subsListed);
+        subs = new Subtitles(this, api, sound.store, this::subsListed);
         subs.draw(subsView);
         subs.file(items.get(index), lang);
         handler.post(subsTick);
@@ -262,7 +268,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             if (s.optBoolean("on")) b.setSelectionFlags(C.SELECTION_FLAG_DEFAULT);
             subs.add(b.build());
         }
-        return new MediaItem.Builder().setUri(server + o.optString("url")).setCustomCacheKey(o.optString("key"))
+        return new MediaItem.Builder().setUri(offline ? o.optString("url") : server + o.optString("url")).setCustomCacheKey(o.optString("key"))
             .setMediaMetadata(new MediaMetadata.Builder().setTitle(o.optString("title")).build())
             .setSubtitleConfigurations(subs).build();
     }
@@ -359,6 +365,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         try {
             // Coming back to it later in the queue goes on from here.
             o.put("positionMs", finished || pos < 10_000 || (dur > 0 && pos > dur * 0.95) ? 0 : pos);
+            if (offline) { // kept on the phone until the server has heard it, with the time it happened
+                Offline.keepPlace(this, o.optString("path"), pos, dur, finished);
+                return;
+            }
             Events.post(this, new JSONObject().put("type", "video").put("path", o.optString("path")).put("positionMs", Math.max(0, pos))
                 .put("durationMs", dur).put("finished", finished).put("closed", last)
                 .put("fallback", "page".equals(then) || "video".equals(then)).put("noPicture", "video".equals(then)).put("vertical", vertical).put("lang", chinese ? "zh" : "en").put("mx", "mx".equals(then))
@@ -371,6 +381,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private void end(boolean finished, String then) {
         if (closed) return;
         closed = true;
+        // There is nobody to hand a kept file to.
+        if (offline && !"".equals(then)) Toast.makeText(this, ui.getString(R.string.cannot_play), Toast.LENGTH_LONG).show();
         report(player.getCurrentMediaItemIndex(), startAt > 0 ? startAt : player.getCurrentPosition(), finished, true, then);
         PlaybackService.buttons = pageButtons;
         if (live == this) live = null;
@@ -680,8 +692,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             names.add(ui.getString(R.string.open_mx));
             does.add(() -> end(false, "mx"));
         }
-        names.add(ui.getString(R.string.page_player));
-        does.add(this::fallBack);
+        if (!offline) {
+            names.add(ui.getString(R.string.page_player));
+            does.add(this::fallBack);
+        }
         new AlertDialog.Builder(ui).setItems(names.toArray(new String[0]), (d, i) -> does.get(i).run()).show();
     }
 

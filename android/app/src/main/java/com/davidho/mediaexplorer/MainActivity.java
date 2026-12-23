@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
             } catch (JSONException ignored) { }
         };
         if (PlayerActivity.live != null) PlayerActivity.live.pageButtons = buttons;
+        else if (OfflineAudio.live != null) OfflineAudio.live.pageButtons = buttons;
         else PlaybackService.buttons = buttons;
         Events.listener = () -> runOnUiThread(() -> {
             if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('me-native'))", null);
@@ -126,7 +127,7 @@ public class MainActivity extends Activity {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         bars(true);
-        if (PlayerActivity.live == null) PlaybackService.update(this, null);
+        if (PlayerActivity.live == null && OfflineAudio.live == null) PlaybackService.update(this, null);
         root.removeAllViews();
         if (web != null) web.destroy();
         web = new WebView(this);
@@ -139,6 +140,11 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         web.addJavascriptInterface(new Bridge(), "MEApp");
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) {
+                // The server answers again: it hears what was played without it.
+                if (Server.owns(server, url)) Offline.send(MainActivity.this, new Api(server, CookieManager.getInstance().getCookie(server)));
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 // Links to other sites open in the browser, away from the bridge.
                 String url = r.getUrl().toString();
@@ -361,6 +367,16 @@ public class MainActivity extends Activity {
         p.setMargins(0, 0, 0, side / 2);
         box.addView(retry, p);
         box.addView(change, p);
+        Button kept = new Button(this);
+        kept.setBackgroundResource(R.drawable.pill);
+        kept.setAllCaps(false);
+        kept.setStateListAnimator(null);
+        kept.setPadding(side, 0, side, 0);
+        kept.setText(R.string.on_phone);
+        kept.setOnClickListener(v -> startActivity(new Intent(this, OfflineActivity.class)));
+        p = new LinearLayout.LayoutParams(p);
+        p.topMargin = side / 2;
+        box.addView(kept, p);
         root.addView(box, full());
     }
 
@@ -474,6 +490,34 @@ public class MainActivity extends Activity {
                         SoundSettings.of(new JSONObject().put("subs", o.optJSONObject("look"))));
                 } catch (JSONException ignored) { }
             });
+        }
+
+        /** Keeps a work (folder or file) on the phone. */
+        @JavascriptInterface public void keepOffline(String path) {
+            runOnUiThread(() -> {
+                if (isDestroyed() || path == null || path.isEmpty()) return;
+                if (Build.VERSION.SDK_INT >= 33 && !askedNotify) {
+                    askedNotify = true;
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
+                }
+                DownloadService.keep(MainActivity.this, path);
+            });
+        }
+
+        /** What is kept or on its way: [{path, state, done, total}]. */
+        @JavascriptInterface public String offlineState() {
+            JSONArray out = new JSONArray();
+            for (JSONObject w : Offline.all(MainActivity.this)) {
+                try {
+                    out.put(new JSONObject().put("path", w.optString("path")).put("state", w.optString("state"))
+                        .put("done", Offline.here(MainActivity.this, w)).put("total", w.optLong("size")));
+                } catch (JSONException ignored) { }
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface public void openOffline() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, OfflineActivity.class)));
         }
 
         /** File fields of the page work (from app 1.3.0). */
@@ -599,6 +643,10 @@ public class MainActivity extends Activity {
             }
         } catch (JSONException e) {
             return;
+        }
+        if (OfflineAudio.live != null) { // what is played from the phone keeps the notification until the page plays
+            if (n == null || !n.playing) return;
+            OfflineAudio.stop();
         }
         if (n != null && n.playing && video) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

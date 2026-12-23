@@ -92,4 +92,22 @@
     <string name="float_lyrics">Floating lyrics</string>
     <string name="open_settings">Open settings</string>
     <string name="float_why">To show lyrics over other apps, Android needs your permission. In the next screen, choose Media Explorer and turn on “Display over other apps”. It is only used for the lyrics window.</string>
+    <string name="on_phone">On this phone</string>
+    <string name="nothing_kept">Nothing is kept yet. On the web page, open a work and choose “Keep on this phone”.</string>
+    <string name="wifi_only">Wi-Fi only</string>
+    <string name="resume">Resume</string>
+    <string name="delete">Delete</string>
+    <string name="delete_ask">Delete “%1$s” from this phone? It stays on the server.</string>
+    <string name="downloading">Downloading</string>
+    <string name="downloads">Downloads</string>
+    <string name="dl_queued">Waiting</string>
+    <string name="dl_paused">Paused</string>
+    <string name="dl_failed">Failed</string>
+    <string name="dl_signin">Sign in on the web page, then try again. (%1$d)</string>
+    <string name="dl_server">The server answered %1$d. Try again.</string>
+    <string name="dl_broken">The download broke off. Tap Resume.</string>
+    <string name="dl_offline">No network. Tap Resume when you are connected.</string>
+    <string name="dl_wifi">Waiting for Wi-Fi. Tap Resume when you are on it.</string>
+    <string name="dl_space">Not enough space: %1$d MB more are needed.</string>
+    <string name="cannot_play">This phone cannot play this file without the server.</string>
 </resources>

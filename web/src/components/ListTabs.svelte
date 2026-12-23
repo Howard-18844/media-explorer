@@ -1,5 +1,6 @@
 <script lang="ts">
   import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
+  import { canKeep, openKept } from '../lib/offline'
   // The three lists of the tab My list.
   let { loc, onGo }: { loc: string; onGo: (loc: string) => void } = $props()
   const OPTS = [{ v: FAVORITES, label: 'Favourites' }, { v: PLAYLISTS, label: 'Playlists' }, { v: HISTORY, label: 'History' }]
@@ -7,6 +8,7 @@
 
 <div class="seg" role="group" aria-label="My list">
   {#each OPTS as o (o.v)}<button aria-pressed={loc === o.v} data-go={o.v} onclick={() => { if (loc !== o.v) onGo(o.v) }}>{o.label}</button>{/each}
+  {#if canKeep}<button onclick={openKept}>On this phone</button>{/if}
 </div>
 
 <style>

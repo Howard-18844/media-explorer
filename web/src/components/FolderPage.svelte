@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from '../lib/translate.svelte'
+  import { keepItem } from '../lib/offline'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { blockedTags } from '../lib/blocked.svelte'
   import BlockedNote from './BlockedNote.svelte'
@@ -183,7 +184,7 @@
 </div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) more?.focus() }}
-    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }]} />
+    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, keepItem(data.entry.path)]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 

@@ -86,4 +86,22 @@
     <string name="float_lyrics">浮動歌詞</string>
     <string name="open_settings">開啟設定</string>
     <string name="float_why">要在其他 App 上顯示歌詞，Android 需要你的許可。請在下一個畫面選擇 Media Explorer，並開啟「顯示在其他應用程式上層」。這個權限只用於歌詞視窗。</string>
+    <string name="on_phone">手機上的內容</string>
+    <string name="nothing_kept">目前沒有下載內容。在網頁上打開作品，選擇「保存到手機」。</string>
+    <string name="wifi_only">僅限 Wi-Fi</string>
+    <string name="resume">繼續</string>
+    <string name="delete">刪除</string>
+    <string name="delete_ask">要從手機刪除「%1$s」嗎？伺服器上的檔案會保留。</string>
+    <string name="downloading">下載中</string>
+    <string name="downloads">下載</string>
+    <string name="dl_queued">等待中</string>
+    <string name="dl_paused">已暫停</string>
+    <string name="dl_failed">失敗</string>
+    <string name="dl_signin">請先在網頁登入，再試一次。（%1$d）</string>
+    <string name="dl_server">伺服器回應 %1$d，請再試一次。</string>
+    <string name="dl_broken">下載中斷，請按「繼續」。</string>
+    <string name="dl_offline">沒有網路。連線後請按「繼續」。</string>
+    <string name="dl_wifi">需要 Wi-Fi。連上後請按「繼續」。</string>
+    <string name="dl_space">空間不足：還需要 %1$d MB。</string>
+    <string name="cannot_play">沒有伺服器時，這支手機無法播放這個檔案。</string>
 </resources>
