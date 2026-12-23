@@ -376,6 +376,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         if (live == this) live = null;
         PlaybackService.update(this, null);
         player.stop();
+        Overlay.hide();
         finish();
         fadeAway();
     }
@@ -762,7 +763,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     }
 
     private Runnable floatingToggle() {
-        return null;
+        return () -> {
+            Overlay.want(this, !Overlay.wanted(this));
+            if (subsChanged != null) subsChanged.run();
+        };
     }
 
     @Override public long skipMs(boolean forward) {

@@ -17,6 +17,7 @@ type Bridge = {
   setVolume(v: number): void
   version(): string // of the app, e.g. 1.0.0
   hasMx(): boolean
+  floatLyrics?(json: string): void // {on, line, next, look}: a lyrics window over other apps (from app 1.3.0)
   picksFiles?(): boolean // file fields work (from app 1.3.0)
   openMx(json: string): void
   openVideo?(json: string): boolean // the app's own player (from app 1.1.0)

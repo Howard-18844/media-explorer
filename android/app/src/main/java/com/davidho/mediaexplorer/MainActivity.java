@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
 
     private void openServer() {
         // Nothing of the page before may linger: its fullscreen view, the turned screen, what it played.
+        Overlay.hide();
         custom = null;
         customDone = null;
         filled = false;
@@ -461,6 +462,18 @@ public class MainActivity extends Activity {
             } catch (PackageManager.NameNotFoundException e) {
                 return "";
             }
+        }
+
+        /** Floating lyrics: {on, line, next, look} with look as the page's subtitle settings. */
+        @JavascriptInterface public void floatLyrics(String json) {
+            runOnUiThread(() -> {
+                if (isDestroyed() || PlayerActivity.live != null) return;
+                try {
+                    JSONObject o = new JSONObject(json);
+                    Overlay.page(MainActivity.this, o.optBoolean("on"), o.optString("line"), o.optString("next"),
+                        SoundSettings.of(new JSONObject().put("subs", o.optJSONObject("look"))));
+                } catch (JSONException ignored) { }
+            });
         }
 
         /** File fields of the page work (from app 1.3.0). */

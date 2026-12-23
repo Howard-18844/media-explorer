@@ -61,6 +61,7 @@ final class SubsSheet {
                 });
         }
         look();
+        view.toggle(ui.getString(R.string.float_lyrics), Overlay.wanted(ui), floating);
 
     }
 

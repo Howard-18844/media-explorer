@@ -90,4 +90,6 @@
     <string name="backdrop">Background</string>
     <string name="height">Height from the bottom</string>
     <string name="float_lyrics">Floating lyrics</string>
+    <string name="open_settings">Open settings</string>
+    <string name="float_why">To show lyrics over other apps, Android needs your permission. In the next screen, choose Media Explorer and turn on “Display over other apps”. It is only used for the lyrics window.</string>
 </resources>

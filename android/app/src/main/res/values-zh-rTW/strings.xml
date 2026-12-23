@@ -84,4 +84,6 @@
     <string name="backdrop">背景深度</string>
     <string name="height">離底部高度</string>
     <string name="float_lyrics">浮動歌詞</string>
+    <string name="open_settings">開啟設定</string>
+    <string name="float_why">要在其他 App 上顯示歌詞，Android 需要你的許可。請在下一個畫面選擇 Media Explorer，並開啟「顯示在其他應用程式上層」。這個權限只用於歌詞視窗。</string>
 </resources>

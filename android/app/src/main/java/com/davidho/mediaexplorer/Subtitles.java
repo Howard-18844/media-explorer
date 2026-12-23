@@ -25,6 +25,7 @@ final class Subtitles {
 
     private final Api api; // null: files on the phone, no server
     private final SharedPreferences prefs;
+    private final Context context;
     private final Runnable changed; // the menu is drawn again
     private final SoundStore store; // holds the look
     JSONArray tracks = new JSONArray();
@@ -38,7 +39,8 @@ final class Subtitles {
     private SubtitleView view;
 
     Subtitles(Context c, Api api, SoundStore store, Runnable changed) {
-        prefs = c.getSharedPreferences("app", Context.MODE_PRIVATE);
+        context = c.getApplicationContext();
+        prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE);
         this.api = api;
         this.store = store;
         this.changed = changed;
@@ -188,6 +190,7 @@ final class Subtitles {
         if (now.equals(shown) && SystemClock.elapsedRealtime() - saidAt < 1000) return;
         saidAt = SystemClock.elapsedRealtime();
         shown = now;
+        Overlay.player(context, now, track == null ? "" : cues.next(position - offset), store.now);
         if (view != null) view.setCues(now.isEmpty() ? Collections.emptyList() : Collections.singletonList(new Cue.Builder().setText(now).build()));
     }
 }
