@@ -70,3 +70,11 @@ func TestScheduleKept(t *testing.T) {
 		t.Fatalf("kept: %+v %v", got, err)
 	}
 }
+
+func TestRest_ChosenTimesMayWakeDrives(t *testing.T) {
+	for _, c := range []struct{ sleep, chosen, want bool }{{true, false, true}, {true, true, false}, {false, false, false}} {
+		if got := (Schedule{LetSleep: c.sleep, Chosen: c.chosen}).Rest(); got != c.want {
+			t.Errorf("LetSleep %v, Chosen %v: %v", c.sleep, c.chosen, got)
+		}
+	}
+}
