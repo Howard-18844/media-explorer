@@ -1,4 +1,4 @@
-import { msg, t as tx } from './i18n.svelte'
+import { msg, t as tx, locale } from './i18n.svelte'
 import { call, type SearchResult, type TermCount, type TermKind, type TermList, type TermLists } from './api'
 import type { SortBy } from './sort'
 
@@ -144,9 +144,9 @@ export const PICKS: { kind: TermKind; list: TermList; label: string }[] = [
   { kind: 'music', list: 'musics', label: msg('Music') },
 ]
 
-const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'language' }) : null
+
 export function langLabel(code: string): string {
-  try { return names?.of(code) ?? code } catch { return code }
+  try { return new Intl.DisplayNames([locale()], { type: 'language' }).of(code) ?? code } catch { return code }
 }
 
 // ---- changing the filters ----

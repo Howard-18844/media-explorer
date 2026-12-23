@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../lib/i18n.svelte'
+  import { t, locale } from '../lib/i18n.svelte'
   import { dirOf, filesApi, nameOf, type Recent } from '../lib/files'
   import { files } from '../lib/files.svelte'
   import { shown } from '../lib/shown'
@@ -12,7 +12,7 @@
   }
   $effect(() => { void files.changes; void load() })
   const ICONS: Record<Recent['kind'], IconName> = { rename: 'edit', move: 'moveUp', delete: 'trash', restore: 'undo' }
-  const AT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const AT = $derived(new Intl.DateTimeFormat(locale(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }))
   const more = (c: Recent) => (c.count > 1 ? ' ' + t('and {n} more', { n: c.count - 1 }) : '')
   const title = (c: Recent) => ({ rename: t('Renamed'), move: t('Moved'), delete: t('Deleted'), restore: t('Put back') })[c.kind] + ` “${shown(c.from, nameOf(c.from), c.to)}”` + more(c)
   const detail = (c: Recent) => (c.kind === 'rename' ? t('Now “{name}”', { name: shown(c.to, nameOf(c.to), c.from) }) : c.kind === 'delete' ? t('From {name}', { name: shown(c.from, dirOf(c.from), c.to) }) : t('To {name}', { name: shown(c.to, dirOf(c.to), c.from) }))

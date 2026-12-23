@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { msg, t } from '../lib/i18n.svelte'
+  import { msg, t, locale } from '../lib/i18n.svelte'
   import { onMount, untrack } from 'svelte'
   import { canChoose, chosenSize, pick, type Keep } from '../lib/dupes'
   import { dirOf, filesApi, onDrive, nameOf, type DupeGroup, type DupeStatus, type Smaller } from '../lib/files'
@@ -76,7 +76,7 @@
     if (st.stage === 'full') return st.bytesAll ? st.bytesDone / st.bytesAll : 1
     return st.filesAll ? st.filesDone / st.filesAll : 0
   })
-  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  const DAY = $derived(new Intl.DateTimeFormat(locale(), { year: 'numeric', month: '2-digit', day: '2-digit' }))
   const progress = $derived.by(() => {
     if (!st) return ''
     if (running) {

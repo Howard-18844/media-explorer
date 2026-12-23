@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t, msg } from '../lib/i18n.svelte'
+  import { t, msg, locale } from '../lib/i18n.svelte'
   import { ApiError } from '../lib/api'
   import { filesApi, type Deleted, type Purging } from '../lib/files'
   import { files, LOST } from '../lib/files.svelte'
@@ -33,7 +33,7 @@
   // Only what this app put there can go; the rest is somebody else's.
   const doomed = $derived(chosen.length ? chosen : free)
   const size = (l: Deleted[]) => l.reduce((s, d) => s + d.size, 0)
-  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  const DAY = $derived(new Intl.DateTimeFormat(locale(), { year: 'numeric', month: '2-digit', day: '2-digit' }))
 
   function toggle(p: string) {
     const n = new Set(picked)

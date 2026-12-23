@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../lib/i18n.svelte'
+  import { t, locale } from '../lib/i18n.svelte'
   import { untrack } from 'svelte'
   import { api, type ServiceChange, type ServiceSettings, type ServiceUsage } from '../lib/api'
 
@@ -108,7 +108,7 @@
     await Promise.all(all.filter((s) => s === 'proxy' ? st.proxy.host || st.proxy.fromEnv : usage(s).ready || (s === 'nvidia' ? st.nvidia.hasKey : s === 'gemini' ? st.gemini.hasKey : st.vision.hasKey)).map(check))
   }
 
-  const when = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const when = (ms: number) => new Date(ms).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   const usage = (svc: ServiceUsage['service']) => st.usage.find((u) => u.service === svc)!
   function status(u: ServiceUsage): { text: string; tone: 'off' | 'ok' | 'rest' } {
     if (!u.ready) return { text: u.service === 'nvidia' ? t('No key') : st.proxy.host || st.proxy.fromEnv ? t('No key') : t('Needs a key and the proxy'), tone: 'off' }

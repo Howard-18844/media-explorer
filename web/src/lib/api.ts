@@ -134,10 +134,10 @@ export class ApiError extends Error {
   msg?: string
   volume?: string // the drive label of a 409 "offline"
   constructor(message: string, status: number, field?: string, msg?: string, volume?: string) {
-    super(message)
+    super(tx(message)) // the common server messages are in the dictionary; codes such as 'offline' are not
     this.status = status
     this.field = field
-    this.msg = msg
+    this.msg = msg && tx(msg)
     this.volume = volume
   }
 }

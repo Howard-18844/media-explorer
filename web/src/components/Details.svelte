@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { locale } from '../lib/i18n.svelte'
   export function humanSize(n: number): string {
     if (n < 1024) return `${n} B`
     const u = ['KB', 'MB', 'GB', 'TB']
@@ -12,9 +13,9 @@
     const p = (x: number) => String(x).padStart(2, '0')
     return h ? `${h}:${p(m)}:${p(sec)}` : `${m}:${p(sec)}`
   }
-  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
-  const TIME = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' })
+  const DAY = $derived(new Intl.DateTimeFormat(locale(), { year: 'numeric', month: '2-digit', day: '2-digit' }))
+  const TIME = $derived(new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }))
+  const FULL = $derived(new Intl.DateTimeFormat(locale(), { dateStyle: 'full', timeStyle: 'short' }))
 </script>
 
 <script lang="ts">
