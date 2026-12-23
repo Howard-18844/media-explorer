@@ -23,6 +23,8 @@
   import WorkFacts from './WorkFacts.svelte'
   import CodeChip from './CodeChip.svelte'
   import TrackList from './TrackList.svelte'
+  import DocList from './DocList.svelte'
+  import { downloadOf } from '../lib/zip.svelte'
   import SimilarWorks from './SimilarWorks.svelte'
   import PosterTools from './PosterTools.svelte'
   import SampleVideo from './SampleVideo.svelte'
@@ -179,12 +181,13 @@
     {:else if !data.folders?.length}
       <p class="none">No audio or video files in this folder. “All files” shows what else is here.</p>
     {/if}
+    <DocList list={blockedTags.seen(data.docs ?? [])} />
     {#if work}<SimilarWorks path={data.entry.path} code={work.code} onOpen={onOpenWork} />{/if}
   </div>
 </div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) more?.focus() }}
-    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, keepItem(data.entry.path)]} />
+    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry])]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 

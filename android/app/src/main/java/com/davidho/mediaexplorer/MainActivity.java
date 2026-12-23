@@ -243,6 +243,13 @@ public class MainActivity extends Activity {
 
     private void download(String url, String disposition, String mime) {
         if (!Server.owns(server, url)) return;
+        // "Open in another app": a link that needs no sign-in. Only when no app takes it, it is downloaded.
+        if (Uri.parse(url).getEncodedPath().startsWith("/api/open/")) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), mime));
+                return;
+            } catch (ActivityNotFoundException ignored) { }
+        }
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(this, R.string.download_allow, Toast.LENGTH_LONG).show();
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);

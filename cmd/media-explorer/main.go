@@ -27,13 +27,16 @@ import (
 	"github.com/davidho/media-explorer/internal/db"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
+	"github.com/davidho/media-explorer/internal/jumps"
 	"github.com/davidho/media-explorer/internal/libraries"
 	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
+	"github.com/davidho/media-explorer/internal/pieces"
 	"github.com/davidho/media-explorer/internal/power"
 	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/subs"
@@ -131,6 +134,13 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	meter := &loudness.Meter{Store: store, Roots: roots, Live: gen.Live, R: runner, Q: q,
 		Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) }}
 	registerJobs(q, store, roots, runner, gen, bus, meter)
+	// Read jump points and make helper copies ahead of time, while nobody uses the app.
+	points := &jumps.Reader{Store: store, Roots: roots, Live: monitor, R: runner, Q: q, Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) }}
+	copies := &helpers.Maker{Store: store, Roots: roots, Live: monitor, R: runner, Q: q, Dir: filepath.Join(dataDir, "helpers"), Free: helpers.DiskFree,
+		Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) }}
+	copies.Start()
+	q.Handle(jumps.Job, points.Handler())
+	q.Handle(helpers.Job, copies.Handler())
 	q.Start(ctx)
 
 	// Drive state must be known before the first scan so an unplugged drive
@@ -209,6 +219,25 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		go func() { defer wg.Done(); meta.RunRankings(ctx) }()
 	}
 
+	// And again now and then: scans find new videos. The queue takes no file twice.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		// Soon after the first scan, then now and then.
+		tick := time.NewTimer(30 * time.Second)
+		defer tick.Stop()
+		for {
+			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx)); err != nil && ctx.Err() == nil {
+				slog.Warn("could not queue background work", "err", err)
+			}
+			select {
+			case <-tick.C:
+				tick.Reset(10 * time.Minute)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -217,6 +246,9 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 			watcher.Woke()
 			if meta != nil {
 				meta.Wake()
+			}
+			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx)); err != nil && ctx.Err() == nil {
+				slog.Warn("could not queue background work", "err", err)
 			}
 			if err := meter.Kick(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("could not queue measuring the loudness", "err", err)
@@ -227,6 +259,12 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("ui fs: %w", err)
 	}
+	streamer, err := pieces.New(ctx, filepath.Join(dataDir, "cache", "pieces"))
+	if err != nil {
+		return fmt.Errorf("pieces: %w", err)
+	}
+	wg.Add(1)
+	go func() { defer wg.Done(); streamer.Wait() }()
 	words := &subs.Translator{DB: database, Idle: gate, Services: []subs.Chat{ai.NVIDIA{Clients: clients}, ai.Gemini{Clients: clients}}}
 	svc.OnChange(words.Wake)
 	handler := api.New(api.Deps{
@@ -237,7 +275,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate, Power: drives,
 		Covers: art, Rescan: watcher.RescanDir, DataDir: dataDir,
 		AdultFolders: append(append([]string{}, cfg.ASMRFolders...), cfg.JAVFolders...),
-		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients,
+		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Pieces: streamer, Helpers: copies,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
 				"volumes": volumeCounts(monitor.List())}

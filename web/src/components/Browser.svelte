@@ -7,6 +7,8 @@
 
 <script lang="ts">
   import { keepItem } from '../lib/offline'
+  import { docs, isDoc } from '../lib/docs.svelte'
+  import { downloadOf } from '../lib/zip.svelte'
   import { onDestroy, untrack } from 'svelte'
   import type { Entry, UserSettings } from '../lib/api'
   import { createHover } from '../lib/hover'
@@ -213,6 +215,7 @@
       else onNavigate(e.path)
     } else if (e.kind === 'image') onOpenImage(e, sorted.filter((x) => x.kind === 'image' && !x.offline))
     else if (e.kind === 'video' || e.kind === 'audio') onPlay(e, sorted)
+    else if (isDoc(e)) docs.show(e, sorted)
     else onPreview(e)
   }
 
@@ -239,6 +242,7 @@
             label: 'Open in new tab', hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
             action: () => window.open('/api/file/' + menu!.entry.id, '_blank', 'noopener'),
           },
+          downloadOf(marked()),
           { label: 'Open file location', hidden: !inLibrary, action: () => onOpenLocation(menu!.entry) },
           {
             label: menu.entry.watched ? 'Mark as not watched' : 'Mark as watched', hidden: !watchable(menu.entry),

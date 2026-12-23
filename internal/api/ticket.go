@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -97,7 +99,8 @@ func (s *server) postTicket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !isPlayable(row) && row.Kind != media.KindSubtitle {
+	pdf := !row.IsDir && strings.EqualFold(path.Ext(row.Name), ".pdf") // for a phone with no viewer of its own
+	if !isPlayable(row) && row.Kind != media.KindSubtitle && !pdf {
 		writeErr(w, http.StatusBadRequest, "not a media or subtitle file")
 		return
 	}

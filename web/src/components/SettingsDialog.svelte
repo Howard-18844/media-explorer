@@ -9,6 +9,7 @@
   import BlockedList from './BlockedList.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import SoundSettings from './SoundSettings.svelte'
+  import HelperCopies from './HelperCopies.svelte'
   import BackgroundWork from './BackgroundWork.svelte'
   import Accounts from './Accounts.svelte'
   import ChangePassword from './ChangePassword.svelte'
@@ -139,6 +140,7 @@
 
       {:else if current.v === 'sound'}
         <SoundSettings />
+        <HelperCopies admin={!!services} />
 
       {:else if current.v === 'phone'}
         <div class="group">
