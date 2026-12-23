@@ -70,6 +70,8 @@ type folderResponse struct {
 	Work *WorkInfo `json:"work,omitempty"`
 	workExtras
 	PV *pvInfo `json:"pv,omitempty"`
+	// Series is as in the listing: "on" shows the folder as a series.
+	Series string `json:"series,omitempty"`
 }
 
 var (
@@ -205,6 +207,10 @@ func (s *server) folder(w http.ResponseWriter, r *http.Request) {
 		out.Title = out.Entry.Label
 	}
 	if out.Work, out.workExtras, err = s.workPage(uid, row, tracks, folders); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if out.Series, err = s.seriesState(row); err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}

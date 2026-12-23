@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { sfw } from '../lib/sfw.svelte'
-  import { ASK, DRIVES, folderOf, isFavorites, isHome, isLibrary, isListPage, TRENDING } from '../lib/nav'
+  import { ASK, DRIVES, folderOf, isFavorites, isHome, isLibrary, isListPage, seriesId, TRENDING } from '../lib/nav'
   let { path, error = $bindable(''), libName = '', onGo }: {
     path: string; error?: string; libName?: string; onGo: (p: string) => void
   } = $props()
-  const page = $derived(isHome(path) ? 'Home' : isFavorites(path) || isListPage(path) ? 'My list' : { [DRIVES]: 'Drives', [TRENDING]: 'DLsite ranking', [ASK]: 'Help me choose' }[path])
+  const page = $derived(isHome(path) ? 'Home' : isFavorites(path) || isListPage(path) || seriesId(path) !== null ? 'My list' : { [DRIVES]: 'Drives', [TRENDING]: 'DLsite ranking', [ASK]: 'Help me choose' }[path])
   let editing = $state(false)
   let text = $state('')
   let input = $state<HTMLInputElement>()

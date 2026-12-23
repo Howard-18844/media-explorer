@@ -1,4 +1,4 @@
-import { ASK, DRIVES, FAVORITES, HOME, TRENDING, isFavorites, isHome, isItemPage, isListPage } from './nav'
+import { ASK, DRIVES, FAVORITES, HOME, TRENDING, isFavorites, isHome, isItemPage, isListPage, seriesId } from './nav'
 
 // The four tabs, in the order they stand in: along the bottom on a phone, down the left elsewhere.
 export type Tab = 'home' | 'drives' | 'search' | 'list'
@@ -11,7 +11,7 @@ export const TAB_ROOT: Record<Tab, string> = { home: HOME, drives: DRIVES, searc
 // tabOf: the tab a location belongs to. The page of a work belongs to the tab it was opened from.
 export function tabOf(loc: string, from: Tab): Tab {
   if (isHome(loc) || loc === TRENDING || loc === ASK) return 'home'
-  if (isFavorites(loc) || isListPage(loc)) return 'list'
+  if (isFavorites(loc) || isListPage(loc) || seriesId(loc) !== null) return 'list'
   return isItemPage(loc) ? from : 'drives'
 }
 
