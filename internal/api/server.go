@@ -140,6 +140,7 @@ func (s *server) handler() http.Handler {
 	in.HandleFunc("PUT /api/settings", s.putSettings)
 	s.registerLibraries(in)
 	s.registerMedia(in)
+	s.registerDocs(in)
 	s.registerWatch(in)
 	s.registerMarks(in)
 	s.registerLists(in)

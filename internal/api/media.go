@@ -107,57 +107,12 @@ func (s *server) serveFile(w http.ResponseWriter, r *http.Request, id int64) {
 		writeOffline(w, vol)
 		return
 	}
-	root, _, err := s.Roots.Split(row.Root)
-	if err != nil {
-		writeErr(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	abs, err := s.Roots.Abs(root, row.Rel)
-	if err != nil {
-		writeErr(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	// Open inside the evaluated root so a symlink swapped in after the
-	// pathsafe check cannot escape it.
-	evalRoot, err := filepath.EvalSymlinks(root.Path)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "not found")
-		return
-	}
-	rootFS, err := os.OpenRoot(evalRoot)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "not found")
-		return
-	}
-	defer rootFS.Close()
-	// Open the symlink-resolved path relative to the root: in-root symlinks
-	// (even absolute ones, which os.Root alone rejects) keep working, while a
-	// symlink swapped in after this point still cannot escape the root.
-	resolved, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "not found")
-		return
-	}
-	relOS, err := filepath.Rel(evalRoot, resolved)
-	if err != nil {
-		writeErr(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	f, err := rootFS.Open(relOS)
-	if err != nil {
-		if strings.Contains(err.Error(), "escapes") {
-			writeErr(w, http.StatusForbidden, "forbidden")
-			return
-		}
-		writeErr(w, http.StatusNotFound, "not found")
+	f, st, code, msg := s.openRow(row)
+	if code != 0 {
+		writeErr(w, code, msg)
 		return
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || st.IsDir() {
-		writeErr(w, http.StatusNotFound, "not found")
-		return
-	}
 	h := w.Header()
 	h.Set("Content-Type", contentType(row.Name))
 	h.Set("X-Content-Type-Options", "nosniff")

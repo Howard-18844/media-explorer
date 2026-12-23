@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { docs, isDoc } from '../lib/docs.svelte'
   import { onDestroy, untrack } from 'svelte'
   import type { Entry, UserSettings } from '../lib/api'
   import { createHover } from '../lib/hover'
@@ -211,6 +212,7 @@
       else onNavigate(e.path)
     } else if (e.kind === 'image') onOpenImage(e, sorted.filter((x) => x.kind === 'image' && !x.offline))
     else if (e.kind === 'video' || e.kind === 'audio') onPlay(e, sorted)
+    else if (isDoc(e)) docs.show(e, sorted)
     else onPreview(e)
   }
 

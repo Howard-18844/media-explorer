@@ -22,6 +22,7 @@
   import WorkFacts from './WorkFacts.svelte'
   import CodeChip from './CodeChip.svelte'
   import TrackList from './TrackList.svelte'
+  import DocList from './DocList.svelte'
   import SimilarWorks from './SimilarWorks.svelte'
   import PosterTools from './PosterTools.svelte'
   import SampleVideo from './SampleVideo.svelte'
@@ -178,6 +179,7 @@
     {:else if !data.folders?.length}
       <p class="none">No audio or video files in this folder. “All files” shows what else is here.</p>
     {/if}
+    <DocList list={blockedTags.seen(data.docs ?? [])} />
     {#if work}<SimilarWorks path={data.entry.path} code={work.code} onOpen={onOpenWork} />{/if}
   </div>
 </div>
