@@ -98,6 +98,7 @@ type op struct {
 	isDir             bool
 	size, mtime       int64
 	in, out           bool // it goes to Delete, or comes from there
+	what              identity // of what goes to Delete
 }
 
 func (s *Service) root(name string) (config.Root, bool) {
@@ -216,6 +217,15 @@ func (s *Service) step(root config.Root, o op) error {
 	if srcDir.abs != dstDir.abs && !o.in && !o.out && relativeLink(srcDir, a, fi) {
 		return Refusal("It is a link that would stop working in another folder.")
 	}
+	if o.out { // put back, or a delete undone
+		want, isDir, known, err := s.stored(o.root, o.from)
+		if err != nil {
+			return err
+		}
+		if known && !match(want, isDir, srcDir, a, fi) {
+			return Refusal("It is not what this app put in Delete, so it is left where it is.")
+		}
+	}
 	o.isDir, o.size, o.mtime = fi.IsDir(), fi.Size(), fi.ModTime().UnixMilli()
 	if o.isDir {
 		o.size = 0
@@ -229,6 +239,10 @@ func (s *Service) step(root config.Root, o op) error {
 				return Refusal("Another drive is connected inside this folder, so it can't be deleted.")
 			}
 		}
+	}
+
+	if o.in {
+		o.what = identify(srcDir, a, fi)
 	}
 
 	moving := s.still(root, o.from)
@@ -448,6 +462,14 @@ func (s *Service) settle(root config.Root, o op) error {
 	slog.Info("fileops: finishing a change that was cut off", "op", o.id, "kind", o.kind)
 	o.in = o.kind == kindDelete || volumes.InTrash(root, o.to)
 	o.out = o.kind == kindRestore || volumes.InTrash(root, o.from)
+	if o.in && same(to) {
+		d, err := s.open(root, parentOf(o.to))
+		if err != nil {
+			return err
+		}
+		o.what = identify(d, path.Base(o.to), to)
+		d.Close()
+	}
 	return s.record(o)
 }
 

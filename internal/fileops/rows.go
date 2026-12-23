@@ -291,8 +291,10 @@ func stash(tx *sql.Tx, o op) error {
 		return err
 	}
 	var id int64
-	if err := tx.QueryRow(`INSERT INTO trash(root, rel, from_rel, is_dir, size, files, deleted_at) VALUES(?,?,?,?,?,?,?) RETURNING id`,
-		o.root, o.to, o.from, o.isDir, size, n, time.Now().UnixMilli()).Scan(&id); err != nil {
+	w := o.what
+	if err := tx.QueryRow(`INSERT INTO trash(root, rel, from_rel, is_dir, size, files, deleted_at, dev, ino, mtime, seen_files, seen_bytes)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+		o.root, o.to, o.from, o.isDir, size, n, time.Now().UnixMilli(), int64(w.dev), int64(w.ino), w.mtime, w.files, w.bytes).Scan(&id); err != nil {
 		return err
 	}
 	return exec(tx,

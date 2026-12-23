@@ -133,6 +133,9 @@ func (s *Service) doomed(root config.Root, rel string) (d *dir, f *found, p Purg
 	if err != nil {
 		return fail(err)
 	}
+	if !s.ours(root.Name, rel, d, name, fi) {
+		return fail(notOurs)
+	}
 	if fi.IsDir() {
 		if s.holdsKept(filepath.Join(d.abs, name)) {
 			return fail(Refusal("It holds a folder this app itself works from."))
@@ -247,6 +250,7 @@ func (s *Service) purge(it Doomed) error {
 				return err
 			}
 			slog.Error("fileops: removing for good was cut off", "err", err)
+			s.note(root.Name, rel, d)
 			return Refusal(fmt.Sprintf("Only part of it could be removed: %d of %d files are gone for good. The rest is still in Delete.", n, p.Files))
 		}
 		if err := syncDir(d); err != nil {
@@ -262,6 +266,20 @@ func (s *Service) purge(it Doomed) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// note stores anew what is left of a folder that was removed in part, so it
+// is still known for the app's on a drive without lasting numbers.
+func (s *Service) note(root, rel string, d *dir) {
+	name := path.Base(rel)
+	fi, err := d.Lstat(name)
+	if err != nil || !plain(fi) {
+		return
+	}
+	w := identify(d, name, fi)
+	if _, err := s.DB.Exec(`UPDATE trash SET seen_files=?, seen_bytes=? WHERE root=? AND rel=?`, w.files, w.bytes, root, rel); err != nil {
+		slog.Error("fileops: noting what is left in Delete", "err", err)
+	}
 }
 
 // remove takes away f and what was counted in it, and nothing that came since.

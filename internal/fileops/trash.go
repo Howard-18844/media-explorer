@@ -117,7 +117,9 @@ func (s *Service) Trash() ([]Deleted, error) {
 			if err != nil {
 				return // gone just now
 			}
-			if t := known[d.root.Name+"\x00"+rel]; t != nil {
+			// Another thing under the name of one the app put there is
+			// listed like any other the app did not put there.
+			if t := known[d.root.Name+"\x00"+rel]; t != nil && s.ours(t.root, t.rel, in, e.Name(), fi) {
 				t.seen, t.Stamp = true, stamp(t.ID, t.At, fi)
 				return
 			}
@@ -142,6 +144,15 @@ func (s *Service) Trash() ([]Deleted, error) {
 		}
 	}
 	return append(out, foreign...), nil
+}
+
+// ours reports whether name in d is still what was put there as rel.
+func (s *Service) ours(root, rel string, d *dir, name string, fi fs.FileInfo) bool {
+	want, isDir, known, err := s.stored(root, rel)
+	if err != nil {
+		slog.Error("fileops: reading what is in Delete", "err", err)
+	}
+	return known && match(want, isDir, d, name, fi)
 }
 
 // eachTrash calls fn for everything in the Delete folders of one drive. One

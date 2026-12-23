@@ -15,6 +15,11 @@ CREATE TABLE trash(
   id INTEGER PRIMARY KEY, root TEXT NOT NULL, rel TEXT NOT NULL, from_rel TEXT NOT NULL,
   is_dir INTEGER NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, deleted_at INTEGER NOT NULL,
   purging INTEGER NOT NULL DEFAULT 0, -- being removed for good, perhaps only in part
+  -- Which thing it is, so that another one of the same name is not taken for
+  -- it: its number on the disk (0: none), its time, and what a folder held
+  -- (-1: not known).
+  dev INTEGER NOT NULL DEFAULT 0, ino INTEGER NOT NULL DEFAULT 0, mtime INTEGER NOT NULL DEFAULT 0,
+  seen_files INTEGER NOT NULL DEFAULT -1, seen_bytes INTEGER NOT NULL DEFAULT -1,
   UNIQUE(root, rel));
 -- What the index knew about them (sub: the path below the deleted item, ""
 -- itself), so what is put back keeps its length and the day it was added.
