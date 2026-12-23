@@ -18,7 +18,11 @@ import (
 
 // ---- translating subtitles: asking for it, and what the translator reads ----
 
-const maxWorkFiles = 500
+const (
+	maxWorkFiles = 200 // files of a whole work in one request
+	maxWaiting   = 20  // files an account that is not an admin may have waiting
+	msgWaiting   = "You can have at most 20 files waiting for a translation. Try again when some are done."
+)
 
 // ownTags are the language tags that say a track is already in a language.
 var ownTags = map[string][]string{
@@ -240,23 +244,61 @@ func (s *server) postTranslation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "there is nothing to translate here")
 		return
 	}
-	now := time.Now().UnixMilli()
-	for _, f := range files {
-		// Asked again: lines no service would do get another try.
-		if _, err = s.Store.DB.Exec(`DELETE FROM subtitle_lines WHERE text='' AND lang=? AND doc IN
-			(SELECT doc FROM subtitle_tasks WHERE root=? AND rel=? AND track=? AND lang=?)`, in.Lang, f.Root, f.Rel, key, in.Lang); err != nil {
-			break
-		}
-		if _, err = s.Store.DB.Exec(`INSERT INTO subtitle_tasks(root,rel,track,lang,state,direct,at) VALUES(?,?,?,?,'waiting',?,?)
-			ON CONFLICT(root,rel,track,lang) DO UPDATE SET state='waiting', problem='', direct=max(direct, excluded.direct)`,
-			f.Root, f.Rel, key, in.Lang, direct, now); err != nil {
-			break
-		}
-	}
-	if err != nil {
+	u, _ := auth.UserFrom(r.Context())
+	switch err = s.queueTranslation(u, files, key, in.Lang, direct); {
+	case errors.Is(err, errWaiting):
+		writeErr(w, http.StatusTooManyRequests, msgWaiting)
+		return
+	case err != nil:
 		internalErr(w, "asking for a translation", err)
 		return
 	}
 	s.Subs.Wake()
 	writeJSON(w, http.StatusOK, map[string]int{"files": len(files)})
+}
+
+var errWaiting = errors.New("too many files waiting")
+
+// queueTranslation makes a task wait for each file, all or none of them. A
+// file that already waits stays with whoever asked first and counts once.
+func (s *server) queueTranslation(u auth.User, files []index.FileRow, key, lang string, direct bool) error {
+	s.transMu.Lock() // so two requests can't both take the last places
+	defer s.transMu.Unlock()
+	tx, err := s.Store.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if !u.IsAdmin {
+		var waiting, fresh int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM subtitle_tasks WHERE state='waiting' AND user_id=?`, u.ID).Scan(&waiting); err != nil {
+			return err
+		}
+		for _, f := range files {
+			var n int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM subtitle_tasks WHERE state='waiting' AND root=? AND rel=? AND track=? AND lang=?`,
+				f.Root, f.Rel, key, lang).Scan(&n); err != nil {
+				return err
+			}
+			fresh += 1 - n
+		}
+		if fresh > 0 && waiting+fresh > maxWaiting {
+			return errWaiting
+		}
+	}
+	now := time.Now().UnixMilli()
+	for _, f := range files {
+		// Asked again: lines no service would do get another try.
+		if _, err := tx.Exec(`DELETE FROM subtitle_lines WHERE text='' AND lang=? AND doc IN
+			(SELECT doc FROM subtitle_tasks WHERE root=? AND rel=? AND track=? AND lang=?)`, lang, f.Root, f.Rel, key, lang); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO subtitle_tasks(root,rel,track,lang,state,direct,at,user_id) VALUES(?,?,?,?,'waiting',?,?,?)
+			ON CONFLICT(root,rel,track,lang) DO UPDATE SET state='waiting', problem='', direct=max(direct, excluded.direct),
+			user_id=CASE WHEN state='waiting' THEN user_id ELSE excluded.user_id END`,
+			f.Root, f.Rel, key, lang, direct, now, u.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

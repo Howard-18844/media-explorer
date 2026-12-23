@@ -114,6 +114,9 @@ func (s *server) putServices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.Subs != nil {
+		s.Subs.Resume() // a new key or model: no need to sit out a rest
+	}
 	s.getServices(w, r)
 }
 

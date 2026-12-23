@@ -1,6 +1,11 @@
 package api
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+
+	"github.com/davidho/media-explorer/internal/subs"
+)
 
 func TestSharedThingsNeedAnAdmin(t *testing.T) {
 	e := newEnv(t)
@@ -58,5 +63,40 @@ func TestSharedThingsNeedAnAdmin(t *testing.T) {
 	body := `{"path":"media/w/a.mp3","track":"` + tracks[0].ID + `","ms":500}`
 	if r := kid.do("PUT", "/api/subs/offset", body); r.StatusCode >= 300 {
 		t.Error("offset:", r.StatusCode)
+	}
+}
+
+func TestTranslationQueueHasALimit(t *testing.T) {
+	e := newEnv(t)
+	deps := e.deps
+	deps.Subs = &subs.Translator{DB: e.db}
+	e.srv.Config.Handler = New(deps)
+	e.add("W", "dir", 0, 1, false, "")
+	e.add("V", "dir", 0, 1, false, "")
+	for i := range 21 {
+		e.add(fmt.Sprintf("W/%02d.mp3", i), "audio", 1, 1, false, "")
+	}
+	e.add("V/a.mp3", "audio", 1, 1, false, "")
+	admin := e.login()
+	kid := e.user("kid")
+	ask := func(c *client, p string) int {
+		return c.json("POST", "/api/subs/translation", `{"path":"`+p+`","lang":"en"}`, nil)
+	}
+	if code := ask(kid, "media/W"); code != 429 || e.count(`SELECT COUNT(*) FROM subtitle_tasks`) != 0 {
+		t.Fatal("21 at once:", code)
+	}
+	for i := range 20 {
+		if code := ask(kid, fmt.Sprintf("media/W/%02d.mp3", i)); code != 200 {
+			t.Fatal(i, code)
+		}
+	}
+	if code := ask(kid, "media/W/00.mp3"); code != 200 { // already waiting: not counted twice
+		t.Fatal("again:", code)
+	}
+	if code := ask(kid, "media/V/a.mp3"); code != 429 {
+		t.Fatal("21st:", code)
+	}
+	if code := ask(admin, "media/V/a.mp3"); code != 200 {
+		t.Fatal("admin:", code)
 	}
 }
