@@ -38,7 +38,7 @@
 
   const tabs = $derived(
     ([
-      { v: 'browse', label: 'Browsing', hint: 'Hover previews, privacy and what lists show.' },
+      { v: 'browse', label: 'Browsing', hint: matchMedia('(hover: hover)').matches ? 'Hover previews, privacy and what lists show.' : 'Privacy and what lists show.' },
       { v: 'sound', label: 'Sound and subtitles', hint: 'These follow you to every device you sign in on.' },
       native && { v: 'phone', label: 'This phone', hint: 'Playing in MX Player and the server this app uses.' },
       { v: 'details', label: 'Titles and tags', hint: 'What has been looked up on DLsite and r18.dev.' },

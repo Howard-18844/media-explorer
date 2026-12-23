@@ -31,6 +31,8 @@
   .u { padding: 0 14px; }
   .x { width: 40px; display: grid; place-items: center; opacity: 0.7; }
   button:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); opacity: 1; }
+  /* No player bar, no room kept for it. */
+  @media (min-width: 768px) { :global(.app:not(:has(> footer.bar:not(.idle)))) .ut { bottom: 14px; } :global(.app:not(:has(> footer.bar:not(.idle))):has(.sb)) .ut { bottom: 78px; } }
   /* Above the selection bar when that is there. */
   :global(.app:has(.sb)) .ut { bottom: calc(var(--bar-h) + 78px); }
   @media (max-width: 767px) { .ut { bottom: calc(76px + env(safe-area-inset-bottom)); } :global(.app:has(> footer.bar:not(.idle))) .ut { bottom: calc(168px + env(safe-area-inset-bottom)); } }

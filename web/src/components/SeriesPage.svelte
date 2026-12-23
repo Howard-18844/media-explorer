@@ -16,12 +16,13 @@
 
   // A series: its episodes down the left, a preview of the one pointed at on the right; on a
   // phone one column, where a tapped episode opens in place. at is a folder, or ':series/<id>'.
-  let { at, onPlay, onOpen, onTerm, onFolders, onDeleted }: {
+  let { at, onPlay, onOpen, onTerm, onFolders, onRest, onDeleted }: {
     at: string
     onPlay: (episodes: Episode[], i: number, title: string) => void
     onOpen: (e: Entry) => void
     onTerm: (kind: TermKind, name: string) => void
     onFolders: (path: string) => void
+    onRest: (path: string) => void // look at the files that are in no episode
     onDeleted: () => void
   } = $props()
 
@@ -159,7 +160,7 @@
             {#if narrow && sel === i}<div class="inline">{@render detail(e, i)}</div>{/if}
           </li>
         {/each}
-        {#if rest}<li><button class="row rest" onclick={() => onFolders(at)}><Icon name="folder" /><span class="what">{rest}</span><Icon name="chevron" /></button></li>{/if}
+        {#if rest}<li><button class="row rest" onclick={() => onRest(at)}><Icon name="folder" /><span class="what">{rest}</span><Icon name="chevron" /></button></li>{/if}
       </ol>
       {#if !narrow && episodes[sel]}<aside>{@render detail(episodes[sel], sel)}</aside>{/if}
     </div>

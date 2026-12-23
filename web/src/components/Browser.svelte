@@ -274,20 +274,17 @@
   }
 
   let menu = $state<{ x: number; y: number; entry: Entry } | null>(null)
-  // A folder's menu is grouped and at most nine lines; what is used less is one step further.
+  // A folder's menu is grouped and at most nine lines. Whatever is not named here is under More,
+  // so no line can get lost.
   function folderItems(all: MenuItem[]): MenuItem[] {
-    const by = (l: RegExp) => all.filter((i) => l.test(i.label))
-    const head = (list: MenuItem[]) => list.map((i, n) => ({ ...i, rule: n === 0 }))
-    const series = by(/series|^Cover/i)
-    const more = by(/^(Open folder|Open file location|Select several|Tags|Properties|Name from details|Move up)/).map((i) => ({ ...i, rule: false }))
-    return [
-      ...by(/^Open$/),
-      ...head([...by(/watched$/), ...by(/favourites$/), ...by(/playlist/)]),
-      { label: 'Cover and series…', rule: true, sub: series.map((i) => ({ ...i, rule: false })) },
-      ...head(by(/^Download/)),
-      ...head(by(/^(Rename|Delete)/)),
-      { label: 'More…', sub: more },
-    ]
+    const groups = [[/^Open$/, /^Play$/], [/watched$/, /favourites$/], [], [/^Download/], [/^Rename/, /^Delete$/]]
+    const series = all.filter((i) => /series|^Cover/i.test(i.label))
+    const taken = new Set(series)
+    const out = groups.map((g) => g.flatMap((l) => all.filter((i) => l.test(i.label))))
+    out.flat().forEach((i) => taken.add(i))
+    out[2] = [{ label: 'Cover and series…', sub: series.map((i) => ({ ...i, rule: false })) }]
+    const more = all.filter((i) => !taken.has(i)).map((i) => ({ ...i, rule: false }))
+    return [...out.flatMap((g) => g.map((i, n) => ({ ...i, rule: n === 0 }))), { label: 'More…', sub: more }]
   }
   const menuItems = $derived.by(() => {
     const all: MenuItem[] = menu
@@ -394,7 +391,6 @@
   .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 12px 14px 16px; }
   .sortbar { container-type: inline-size; }
-  @media (max-width: 767px) { .sortbar { gap: 6px; padding: 10px 10px 10px 12px; } .sorts { gap: 2px; } .sortby select { max-width: 92px; } }
   .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .toggle:hover { background: var(--hover); }
   .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
@@ -407,4 +403,12 @@
   .empty.act { z-index: 1; display: grid; justify-items: center; gap: 14px; padding: 0 24px; pointer-events: auto; }
   .empty.act p { margin: 0; text-wrap: balance; }
   .browser { position: relative; }
+  /* One row on phones and wide windows; in between, the sort may take a second one. */
+  @media (min-width: 768px) and (max-width: 1100px) { .sortbar { flex-wrap: wrap; } }
+  @media (max-width: 767px) {
+    .sortbar { gap: 6px; padding: 10px 10px 10px 12px; }
+    .sorts { gap: 2px; flex: 0 1 auto; min-width: 0; }
+    .sortby { min-width: 0; }
+    .sortby select { min-width: 0; width: 100%; max-width: 92px; padding: 0 2px 0 6px; }
+  }
 </style>

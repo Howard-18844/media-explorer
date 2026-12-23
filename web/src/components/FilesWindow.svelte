@@ -68,7 +68,8 @@
   /* The pages' own headings and paddings follow the sheet's: the tab already names the page. */
   .pane :global(> header) { padding: 12px 22px; min-height: 0; }
   .pane :global(> header h3) { display: none; }
-  .pane :global(> .list) { padding-bottom: 18px; }
+  .pane :global(> .run) { padding-left: 22px; padding-right: 22px; }
+  .pane :global(> .list) { padding: 0 22px 18px; }
   .pane :global(> footer) { padding: 12px 22px 16px; }
   @media (max-width: 639px) {
     dialog { width: 100vw; height: 100dvh; max-width: none; border: 0; border-radius: 0; }

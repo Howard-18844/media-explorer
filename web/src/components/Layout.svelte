@@ -441,9 +441,17 @@
   let searchErr = $state('')
   let searchNonce = $state(0)
   const searching = $derived(filtersOpen || searchActive(searchQ, filters))
-  const showsSeries = $derived(seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current))))
+  // A series folder looked into for its other files: for this visit only, the saved choice stays.
+  let foldersFor = $state('')
+  $effect(() => { if (foldersFor && folderOf(current) !== foldersFor) foldersFor = '' })
+  async function lookInside(path: string) {
+    foldersFor = path
+    if (isItemPage(current)) await go(path)
+  }
+  const showsSeries = $derived(seriesId(current) !== null || (folderSeries === 'on' && foldersFor !== folderOf(current) && (isBrowseLoc(current) || isItemPage(current))))
+  const favEmpty = $derived(isFavorites(current) && entriesFor === current && !entries.length && favSeries === 0)
   // Files shown as a grid or a list: what the view controls of the top bar are about.
-  const showsFiles = $derived(searching || current === DRIVES || (isBrowseLoc(current) && !showsSeries))
+  const showsFiles = $derived(searching || current === DRIVES || (isBrowseLoc(current) && !showsSeries && !favEmpty))
   const activeTab = $derived<Tab>(searching ? 'search' : tab)
   const atStart = $derived(searching || Object.values(TAB_ROOT).includes(current) || (isListPage(current) && playlistId(current) === null))
   // A search replaces the folder view, so save it just before that happens.
@@ -1224,7 +1232,7 @@
       {:else if showsSeries}
         {#key current}
         <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
-          onFolders={(p) => showAs(p, false)} onDeleted={() => go(FAVORITES)} />
+          onFolders={(p) => showAs(p, false)} onRest={lookInside} onDeleted={() => go(FAVORITES)} />
         {/key}
       {:else if isItemPage(current) && folderData}
         <!-- A page of its own for each folder: going from one work to another starts at the top. -->
@@ -1237,11 +1245,11 @@
         {#if isFavorites(current)}<ListTabs loc={current} onGo={go} />{/if}
         {#if isFavorites(current)}<SeriesCards parent={null} onGo={go} bind:count={favSeries} />{:else if !isLibrary(current)}<SeriesCards parent={current} onGo={go} />{/if}
         <div class="grow">
-        {#if isFavorites(current) && entriesFor === current && !entries.length && favSeries === 0}
+        {#if favEmpty}
           <Empty icon="heart"><p>No favourites yet. Use the heart on a file or folder to add it.</p></Empty>
         {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => showAs(current, true) }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' || foldersFor === current ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
@@ -1251,7 +1259,7 @@
       {/if}
       {#if player.active}<PlayerStage visible={player.viewOpen} onMark={mark} />{/if}
     </main>
-    <aside class="preview" class:shut={paneShut && !player.viewOpen} class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || folderSeries === 'on')} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+    <aside class="preview" class:shut={paneShut && !player.viewOpen} class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || showsSeries || favEmpty)} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
       {#if !player.viewOpen}
         <button class="iconbtn paneb" aria-label={paneShut ? 'Show the details pane' : 'Hide the details pane'} title={paneShut ? 'Show details' : 'Hide details'} aria-expanded={!paneShut} onclick={() => setPane(!paneShut)}><Icon name={paneShut ? 'left' : 'chevron'} /></button>
       {/if}
@@ -1333,8 +1341,10 @@
   .paneb { position: absolute; top: 6px; right: 6px; z-index: 2; width: 32px; height: 32px; color: var(--muted); }
   @media (min-width: 768px) {
     .preview { position: relative; }
-    .preview.shut { width: 44px; }
-    .preview.shut > :global(:not(.paneb)) { display: none; }
+    .preview.shut:not(.spare) { width: 44px; }
+    .preview.shut:not(.spare) > :global(:not(.paneb)) { display: none; }
+    /* Without the player bar the panel keeps the gap it has at its sides. */
+    .app:not(.fs):has(> :global(footer.bar.idle)) main { margin-bottom: 12px; }
   }
   @media (max-width: 767px) { .paneb { display: none; } }
   .preview { user-select: text; -webkit-user-select: text; }
