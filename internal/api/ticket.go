@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/media"
 )
@@ -24,6 +25,7 @@ const (
 
 type ticket struct {
 	file  int64
+	user  int64 // who made it: it ends with their account
 	until time.Time
 }
 
@@ -40,7 +42,7 @@ func (t *tickets) clock() time.Time {
 	return time.Now()
 }
 
-func (t *tickets) issue(file int64) (string, error) {
+func (t *tickets) issue(file, user int64) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
@@ -63,8 +65,19 @@ func (t *tickets) issue(file int64) (string, error) {
 	if len(t.m) >= ticketMax {
 		delete(t.m, oldest)
 	}
-	t.m[tok] = ticket{file, now.Add(ticketLife)}
+	t.m[tok] = ticket{file: file, user: user, until: now.Add(ticketLife)}
 	return tok, nil
+}
+
+// drop ends every link a user made.
+func (t *tickets) drop(user int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, v := range t.m {
+		if v.user == user {
+			delete(t.m, k)
+		}
+	}
 }
 
 func (t *tickets) file(tok string) (int64, bool) {
@@ -92,7 +105,8 @@ func (s *server) postTicket(w http.ResponseWriter, r *http.Request) {
 		writeOffline(w, vol)
 		return
 	}
-	tok, err := s.links.issue(row.ID)
+	me, _ := auth.UserFrom(r.Context())
+	tok, err := s.links.issue(row.ID, me.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

@@ -53,17 +53,17 @@ func TestTicket_OpensOneFileWithoutSession(t *testing.T) {
 func TestTickets_ExpireAndAreLimited(t *testing.T) {
 	now := time.Unix(1000, 0)
 	ts := &tickets{now: func() time.Time { return now }}
-	first, _ := ts.issue(1)
+	first, _ := ts.issue(1, 1)
 	now = now.Add(time.Minute)
 	for range ticketMax {
-		if _, err := ts.issue(2); err != nil {
+		if _, err := ts.issue(2, 1); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, ok := ts.file(first); ok || len(ts.m) != ticketMax {
 		t.Fatalf("oldest kept, %d live", len(ts.m))
 	}
-	last, _ := ts.issue(3)
+	last, _ := ts.issue(3, 1)
 	if id, ok := ts.file(last); !ok || id != 3 {
 		t.Fatal("new link does not open")
 	}

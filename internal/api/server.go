@@ -146,6 +146,7 @@ func (s *server) handler() http.Handler {
 	s.registerHome(in)
 	s.registerPick(in)
 	s.registerSchedule(in)
+	s.registerUsers(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
