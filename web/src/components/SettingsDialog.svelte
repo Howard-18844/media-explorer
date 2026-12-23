@@ -9,6 +9,7 @@
   import BlockedList from './BlockedList.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import SoundSettings from './SoundSettings.svelte'
+  import BackgroundWork from './BackgroundWork.svelte'
 
   let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
     settings: UserSettings
@@ -162,6 +163,7 @@
         <ServicesSettings initial={services} onSaved={(s) => (services = s)} />
 
       {:else if current.v === 'about'}
+        <BackgroundWork admin={!!services} />
         <div class="group">
           <div class="item">
             <div class="txt"><span class="name">Hardware video</span><span class="hint">VAAPI, for converting videos quickly.</span></div>

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/davidho/media-explorer/internal/idle"
 )
 
 const (
@@ -190,7 +192,8 @@ func (q *Queue) worker(ctx context.Context) {
 				q.Log.Error("jobs: claim failed", "err", err)
 				retry = time.After(claimRetry)
 			} else if hold > 0 {
-				retry = time.After(hold + holdSlack)
+				// Looked at again before long: the times chosen may change.
+				retry = time.After(min(hold, idle.Recheck) + holdSlack)
 			}
 			select {
 			case <-ctx.Done():

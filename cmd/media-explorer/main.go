@@ -103,6 +103,11 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	q := jobs.New(database, cfg.ThumbWorkers)
 	q.BackgroundLimit = cfg.BackgroundWorkers
 	gate := idle.New(cfg.IdleWait)
+	if schedule, err := idle.Load(database); err != nil {
+		slog.Warn("background work runs at any time", "err", err)
+	} else {
+		gate.SetSchedule(schedule)
+	}
 	q.Hold = gate.Left
 	registerJobs(q, store, roots, runner, gen, bus)
 	q.Start(ctx)
