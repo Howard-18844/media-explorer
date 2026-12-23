@@ -38,12 +38,11 @@
   }
   dialog[open] { display: flex; flex-direction: column; }
   dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
-  header { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 8px 4px 20px; }
+  header { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 12px 8px 22px; }
   h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 18px/1.25 var(--font-display); letter-spacing: -0.012em; }
   header .iconbtn { width: 40px; height: 40px; }
-  .tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 12px 10px; border-bottom: 1px solid var(--border); }
+  .tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 22px 12px; border-bottom: 1px solid var(--border); }
   @media (max-width: 767px) {
     dialog { width: 100vw; max-width: none; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }
-    header { padding-left: 14px; }
   }
 </style>

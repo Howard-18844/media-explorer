@@ -37,15 +37,12 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dlg} aria-label="Clean up" onclose={() => { if (!gone) onClose() }} onclick={(e) => { if (e.target === dlg) dlg.close() }}>
   <div class="win">
-    <nav>
-      <h2>Clean up</h2>
-      <div class="tabs" role="tablist" tabindex="-1" onkeydown={tabKey}>
-        {#each TABS as t (t.v)}
-          <button role="tab" id="ft-{t.v}" aria-controls="ft-pane" aria-selected={files.page === t.v} tabindex={files.page === t.v ? 0 : -1} onclick={() => (files.page = t.v)}><Icon name={t.icon} size={16} />{t.label}</button>
-        {/each}
-      </div>
-    </nav>
-    <button class="iconbtn close" aria-label="Close" onclick={() => dlg.close()}><Icon name="close" size={16} /></button>
+    <header class="top"><h2>Clean up</h2><button class="iconbtn" aria-label="Close" onclick={() => dlg.close()}><Icon name="close" /></button></header>
+    <div class="tabs" role="tablist" tabindex="-1" onkeydown={tabKey}>
+      {#each TABS as t (t.v)}
+        <button role="tab" id="ft-{t.v}" aria-controls="ft-pane" aria-selected={files.page === t.v} tabindex={files.page === t.v ? 0 : -1} onclick={() => (files.page = t.v)}><Icon name={t.icon} size={16} />{t.label}</button>
+      {/each}
+    </div>
     <div class="pane" id="ft-pane" role="tabpanel" aria-labelledby="ft-{files.page}">
       {#if files.page === 'deleted'}<DeletedList />{:else if files.page === 'dupes'}<DupesList />{:else}<ChangesList />{/if}
     </div>
@@ -59,22 +56,25 @@
     border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(2px); }
-  .win { position: relative; display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; }
-  nav { display: flex; flex-direction: column; gap: 14px; padding: 20px 12px; background: var(--surface-2); border-right: 1px solid var(--border); }
-  h2 { margin: 0 10px; font: 600 18px/1.2 var(--font-display); }
-  .tabs { display: flex; flex-direction: column; gap: 2px; }
+  .win { display: flex; flex-direction: column; height: 100%; }
+  .top { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 8px 22px; }
+  h2 { margin: 0; font: 600 18px/1.25 var(--font-display); letter-spacing: -0.012em; }
+  .top .iconbtn { width: 40px; height: 40px; }
+  .tabs { flex: none; display: flex; gap: 2px; padding: 0 12px 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); }
   [role='tab'] { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: 14px; font-weight: 600; text-align: left; white-space: nowrap; }
   [role='tab']:hover { background: var(--hover); color: var(--text); }
   [role='tab'][aria-selected='true'] { background: var(--selected); color: var(--text); }
-  .close { position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; z-index: 3; }
-  .pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  /* The pages' own headings and paddings follow the sheet's: the tab already names the page. */
+  .pane :global(> header) { padding: 12px 22px; min-height: 0; }
+  .pane :global(> header h3) { display: none; }
+  .pane :global(> .list) { padding-bottom: 18px; }
+  .pane :global(> footer) { padding: 12px 22px 16px; }
   @media (max-width: 639px) {
     dialog { width: 100vw; height: 100dvh; max-width: none; border: 0; border-radius: 0; }
-    .win { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    nav { gap: 10px; padding: 16px 12px 0; border-right: 0; border-bottom: 1px solid var(--border); }
-    .tabs { flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
     [role='tab'] { min-height: 40px; }
     [role='tab'] :global(.ic) { display: none; }
-    .close { top: 6px; right: 8px; }
+    .pane :global(> footer) { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .pane :global(> footer .btn) { height: 44px; }
   }
 </style>

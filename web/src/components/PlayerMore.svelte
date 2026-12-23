@@ -33,7 +33,10 @@
   {#if look}
     <SubsLook />
   {:else if cur}
-    {#if player.info && player.info.mode !== 'unsupported'}<p class="how">{say(player.info.mode === 'direct' ? 'Playing: original file' : 'Playing: converted')}</p>{/if}
+    {#if player.info && player.info.mode !== 'unsupported'}
+      {@const asIs = player.info.mode === 'direct'}
+      <p class="how">{say(asIs ? 'Playing: original file' : 'Playing: converted')}</p>
+    {/if}
     <section><h3>{say('Your rating')}</h3><Stars entry={cur} {say} /></section>
     <section>
       <h3>{say('Queue')}</h3>

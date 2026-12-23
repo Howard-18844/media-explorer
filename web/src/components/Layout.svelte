@@ -678,8 +678,9 @@
   const watchedToggle = $derived({ label: 'Hide watched', on: hideWatched, title: 'Leave out what you have finished', onToggle: toggleHideWatched })
   const toggles = $derived([
     watchedToggle,
-    { label: 'Hide offline drives', on: hideOffline, title: 'Leave out what is on drives that are not connected',
-      onToggle: () => setHideOffline(!hideOffline) },
+    // Only where something is on a drive that is not connected.
+    ...(entries.some((e) => e.offline) ? [{ label: 'Hide offline drives', on: hideOffline, title: 'Leave out what is on drives that are not connected',
+      onToggle: () => setHideOffline(!hideOffline) }] : []),
   ])
   // Every file below the open folder in one list.
   let opening = $state(false)

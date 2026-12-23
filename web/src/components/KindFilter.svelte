@@ -17,9 +17,9 @@
     if (!left.length) return 'Nothing shown'
     return left.length <= 2 ? left.map((g) => g.label).join(', ') : `${left.length} of ${KIND_GROUPS.length} kinds`
   })
-  // The button says what is on: "Audio, Video", "Hide watched", or how many of them.
+  // The button counts what is set; its spoken name lists it.
   const active = $derived([...(hidden.length ? [kinds] : []), ...toggles.filter((t) => t.on).map((t) => t.label)])
-  const label = $derived(!active.length ? 'Filter' : active.length === 1 ? active[0] : `Filter · ${active.length}`)
+  const label = $derived(active.length ? `Filter · ${active.length}` : 'Filter')
   const toggle = (g: KindGroup) => onChange(hidden.includes(g) ? hidden.filter((x) => x !== g) : [...hidden, g])
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' && open) {
