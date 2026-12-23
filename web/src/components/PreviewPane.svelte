@@ -37,6 +37,7 @@
 
 <script lang="ts">
   import { t as tx } from '../lib/i18n.svelte'
+  import { files } from '../lib/files.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { untrack } from 'svelte'
   import ThumbImg from './ThumbImg.svelte'
@@ -150,7 +151,7 @@
     {#if offline}<p class="warn" role="status">{offlineMessage(entry.location || entry.path.split('/')[0])}</p>{/if}
     {#if entry.broken}<p class="warn" role="alert">{entry.broken}</p>{/if}
     <h3>{tx('Tags')}</h3>
-    <TagEditor path={entry.path} tags={entry.tags ?? []} disabled={offline} onChanged={(t) => onTagsChanged(entry!.path, t)} />
+    <TagEditor path={entry.path} tags={entry.tags ?? []} disabled={offline || !files.allowed} onChanged={(t) => onTagsChanged(entry!.path, t)} />
     {#if isItem && mains.length}
       <h3>{tx('Main files')}</h3>
       <ul class="mains">

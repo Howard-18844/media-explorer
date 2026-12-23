@@ -74,6 +74,7 @@
   let entriesFor = $state('') // the location they were last loaded for
   let favSeries = $state(-1) // series cards above the favourites
   let folderSeries = $state('') // 'on': the folder is shown as a series; 'off': someone chose folders
+  let truncated = $state(false) // the list of everything below was cut short
   let pathError = $state('')
   let previewOpen = $state(false)
   // The desktop's side pane can be shut to give the listing its room; remembered on this device.
@@ -767,7 +768,7 @@
 
   // A location is a folder path or 'lib:<id>' (a library, in its per-library view).
   // 'home' has no listing; a folder page ('item:<path>') loads its page data instead.
-  type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView; folder?: FolderData; series?: string }
+  type Listing = { entries: Entry[]; lib: Library | null; view: LibraryView; folder?: FolderData; series?: string; truncated?: boolean }
   async function fetchListing(path: string): Promise<Listing> {
     const l = await fetchPage(path)
     const f = l.folder
@@ -785,7 +786,10 @@
       }
       return { entries: [], lib: null, view: 'items', folder, series: folder.series }
     }
-    if (isBelow(path)) return { entries: (await filesApi.below(folderOf(path))).entries, lib: null, view: 'items' }
+    if (isBelow(path)) {
+      const r = await filesApi.below(folderOf(path))
+      return { entries: r.entries, truncated: r.truncated, lib: null, view: 'items' }
+    }
     const id = libraryId(path)
     if (id === null) {
       const l = await api.ls(path)
@@ -803,8 +807,9 @@
     libView = l.view
     folderData = l.folder ?? null
     folderSeries = l.series ?? ''
+    truncated = !!l.truncated
   }
-  const listing = (): Listing => ({ entries, lib: currentLib, view: libView, folder: folderData ?? undefined, series: folderSeries || undefined })
+  const listing = (): Listing => ({ entries, lib: currentLib, view: libView, folder: folderData ?? undefined, series: folderSeries || undefined, truncated })
   // Only the latest load's result is applied: 'ok', 'fail' or 'stale' (superseded).
   // A folder on an offline drive keeps the previous listing and says so in a toast.
   let loadSeq = 0
@@ -1250,7 +1255,7 @@
           <Empty icon="heart"><p>{tx('No favourites yet. Use the heart on a file or folder to add it.')}</p></Empty>
         {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' || foldersFor === current ? [...toggles, { label: tx('Show as series'), on: false, title: tx('Show this folder as a series'), onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+          capped={truncated && isBelow(current)} onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...((folderSeries === 'off' && files.allowed) || foldersFor === current ? [...toggles, { label: tx('Show as series'), on: false, title: tx('Show this folder as a series'), onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? tx('Everything here is hidden by the filters above.') : isFavorites(current) ? tx('No favourites yet. Use the heart on a file or folder to add it.') : tx('This folder is empty')}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />

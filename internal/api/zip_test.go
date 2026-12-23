@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -115,7 +117,7 @@ func TestZipCancelAndLimit(t *testing.T) {
 	e.writeFile("big.bin", make([]byte, 1<<20))
 	id := e.add("big.bin", "other", 1<<20, 1, false, "")
 	s := newServer(e.deps)
-	p, code, msg := s.planZip([]string{"media/big.bin"})
+	p, code, msg := s.planZip(context.Background(), []string{"media/big.bin"})
 	if code != 0 {
 		t.Fatal(msg, id)
 	}
@@ -125,12 +127,12 @@ func TestZipCancelAndLimit(t *testing.T) {
 	if err := s.writeZip(ctx, &out, p); err == nil || out.Len() > 0 {
 		t.Error("cancelled", err, out.Len())
 	}
-	if !s.zips.take() || !s.zips.take() || s.zips.take() {
-		t.Error("two at once")
+	if s.zips.take(1) != "" || s.zips.take(1) != zipMine || s.zips.take(2) != "" || s.zips.take(3) != zipBusy {
+		t.Error("two at once, one each")
 	}
 	rec := &codeWriter{header: http.Header{}}
 	req, _ := http.NewRequest("GET", "/api/zip", nil)
-	if s.sendZip(rec, req, []string{"media/big.bin"}); rec.code != 429 {
+	if s.sendZip(rec, req, []string{"media/big.bin"}, 3); rec.code != 429 {
 		t.Error("busy", rec.code)
 	}
 }
@@ -143,3 +145,39 @@ type codeWriter struct {
 func (c *codeWriter) Header() http.Header         { return c.header }
 func (c *codeWriter) WriteHeader(code int)        { c.code = code }
 func (c *codeWriter) Write(b []byte) (int, error) { return len(b), nil }
+
+// A client that takes nothing loses the download, and its place is free again.
+func TestZipGivesUpOnAStalledClient(t *testing.T) {
+	defer func(d time.Duration) { zipStall = d }(zipStall)
+	zipStall = 500 * time.Millisecond
+	e := newEnv(t)
+	const size = 64 << 20 // more than the connection buffers
+	e.writeFile("big.bin", make([]byte, size))
+	e.add("big.bin", "other", size, 1, false, "")
+	c := e.login()
+	var plan struct{ URL string }
+	if code := c.json("POST", "/api/zip", `{"paths":["media/big.bin"]}`, &plan); code != 200 {
+		t.Fatal(code)
+	}
+	conn, err := net.Dial("tcp", strings.TrimPrefix(e.srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.(*net.TCPConn).SetReadBuffer(4096)
+	fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: x\r\n\r\n", plan.URL)
+	head := func() int {
+		r := e.anon().do("HEAD", plan.URL, "")
+		r.Body.Close()
+		return r.StatusCode
+	}
+	time.Sleep(100 * time.Millisecond)
+	if code := head(); code != 429 {
+		t.Fatal("while it runs:", code)
+	}
+	for start := time.Now(); head() != 200; time.Sleep(100 * time.Millisecond) {
+		if time.Since(start) > 15*time.Second {
+			t.Fatal("never given up")
+		}
+	}
+}

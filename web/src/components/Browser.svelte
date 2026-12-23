@@ -43,7 +43,7 @@
 
   let {
     path, entries: given, left = 0, onSort = null, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = tx('This folder is empty'),
-    onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags,
+    onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags, capped = false,
     onMark, toggles = [], onTracks = null,
   }: {
     path: string
@@ -71,6 +71,7 @@
     onOffline: (e: Entry) => void
     onOpenLocation: (e: Entry) => void
     onTags: (e: Entry) => void
+    capped?: boolean // only the first of the files are listed
     onMark: OnMark
     toggles?: { label: string; pill?: boolean; on: boolean; title: string; onToggle: () => void }[] // filters; a pill stands beside the panel with the others
     onTracks?: (() => void) | null // set when this folder also has a tracks page
@@ -284,7 +285,7 @@
     const taken = new Set(series)
     const out = slots.map((s) => (s === 'series' ? [] : all.filter((i) => i.slot === s)))
     out.flat().forEach((i) => taken.add(i))
-    out[2] = [{ label: tx('Cover and series…'), sub: series.map((i) => ({ ...i, rule: false })) }]
+    out[2] = series.some((i) => !i.hidden) ? [{ label: tx('Cover and series…'), sub: series.map((i) => ({ ...i, rule: false })) }] : []
     const more = all.filter((i) => !taken.has(i)).map((i) => ({ ...i, rule: false }))
     return [...out.flatMap((g) => g.map((i, n) => ({ ...i, rule: n === 0 }))), { label: tx('More…'), sub: more }]
   }
@@ -312,13 +313,13 @@
             slot: 'mark', label: menu.entry.favorite ? tx('Remove from favourites') : tx('Add to favourites'),
             action: () => onMark('favorite', marked(), !menu!.entry.favorite),
           },
-          { slot: 'series', label: tx('Make a series'), hidden: marked().filter(isFolder).length < 2, action: () => (actions.series = { kind: 'make', entries: marked().filter(isFolder) }) },
-          { slot: 'series', label: tx('Add to series…'), hidden: !isFolder(menu.entry), action: () => (actions.series = { kind: 'add', entries: marked().filter(isFolder) }) },
-          { slot: 'series', label: tx('Show as series'), hidden: !isFolder(menu.entry) || !!menu.entry.item || marked().length > 1, action: () => { const p = menu!.entry.path; void seriesApi.show(p, true).then(() => onNavigate(p), () => {}) } },
+          { slot: 'series', label: tx('Make a series'), hidden: !files.allowed || marked().filter(isFolder).length < 2, action: () => (actions.series = { kind: 'make', entries: marked().filter(isFolder) }) },
+          { slot: 'series', label: tx('Add to series…'), hidden: !files.allowed || !isFolder(menu.entry), action: () => (actions.series = { kind: 'add', entries: marked().filter(isFolder) }) },
+          { slot: 'series', label: tx('Show as series'), hidden: !files.allowed || !isFolder(menu.entry) || !!menu.entry.item || marked().length > 1, action: () => { const p = menu!.entry.path; void seriesApi.show(p, true).then(() => onNavigate(p), () => {}) } },
           { label: tx('Add to playlist…'), hidden: !canQueue(menu.entry), action: () => (actions.addTo = marked().filter(canQueue)) },
           { label: tx('Select several'), touch: true, action: () => { picking = true } },
-          { slot: 'series', label: tx('Cover and PV…'), hidden: menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
-          { label: tx('Tags…'), disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
+          { slot: 'series', label: tx('Cover and PV…'), hidden: !files.allowed || menu.entry.kind !== 'dir' || !menu.entry.path.includes('/'), action: () => (actions.cover = { path: menu!.entry.path, name: menu!.entry.label ?? menu!.entry.name }) },
+          { label: tx('Tags…'), hidden: !files.allowed, disabled: !!menu.entry.offline, action: () => onTags(menu!.entry) },
           { label: tx('Properties'), action: () => onPreview(menu!.entry) },
           ...files.items(marked()),
         ]
@@ -328,7 +329,7 @@
 
   const barOpen = $derived(picking || (picked.length > 0 && (files.allowed || picked.length > 1)))
   const status = $derived(
-    tx(sorted.length === 1 ? '{n} item' : '{n} items', { n: sorted.length.toLocaleString() }) +
+    (capped ? tx('Showing the first 100,000 files') : tx(sorted.length === 1 ? '{n} item' : '{n} items', { n: sorted.length.toLocaleString() })) +
       (sorted.length < entries.length ? ' · ' + tx('{n} hidden by kind', { n: (entries.length - sorted.length).toLocaleString() }) : ''),
   )
 </script>

@@ -102,6 +102,7 @@ type server struct {
 
 	pointsMem    pointsCache                                         // jump points of files being played
 	pickMu       sync.Mutex                                          // one line written to the picks log at a time
+	transMu      sync.Mutex                                          // one request queues translations at a time
 	home         homeCache                                           // the rows of Home, by user
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions

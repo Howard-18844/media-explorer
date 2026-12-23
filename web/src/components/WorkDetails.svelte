@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t as tx } from '../lib/i18n.svelte'
+  import { files } from '../lib/files.svelte'
   import type { Entry, TermKind, Work, WorkEdition } from '../lib/api'
   import WorkFinder from './WorkFinder.svelte'
   import WorkFacts from './WorkFacts.svelte'
@@ -87,10 +88,10 @@
           <div class="row"><span class="lab">{tx('Also titled')}</span><span class="alts">{#each others as t (t)}<span class="alt" lang={t === work.altTitle ? 'en' : t === work.original || !work.original ? 'ja' : 'zh'}>{t}</span>{/each}</span></div>
         {/if}
         {@render names(rest)}
-        {#if own}<button class="btn fix" onclick={() => (finding = true)}>{tx('Wrong details? Find the right ones')}</button>{/if}
+        {#if own && files.allowed}<button class="btn fix" onclick={() => (finding = true)}>{tx('Wrong details? Find the right ones')}</button>{/if}
       </div>
     {/if}
-  {:else if !work && own}
+  {:else if !work && own && files.allowed}
     <button class="btn fix" onclick={() => (finding = true)}>{tx('Find details by title or code')}</button>
   {/if}
   {#if finding}<WorkFinder {path} {work} {onChanged} onClose={() => (finding = false)} />{/if}

@@ -29,7 +29,7 @@ func (s *server) registerServices(mux *http.ServeMux) {
 	mux.Handle("GET /api/services", admin(s.getServices))
 	mux.Handle("PUT /api/services", admin(s.putServices))
 	mux.Handle("POST /api/services/check", admin(s.checkService))
-	mux.HandleFunc("POST /api/work/by-cover", s.workByCover)
+	mux.Handle("POST /api/work/by-cover", s.adminOnly(s.workByCover))
 	mux.HandleFunc("GET /api/work/guesses", s.workGuesses)
 	mux.HandleFunc("POST /api/translate", s.translate)
 }
@@ -113,6 +113,9 @@ func (s *server) putServices(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
+	}
+	if s.Subs != nil {
+		s.Subs.Resume() // a new key or model: no need to sit out a rest
 	}
 	s.getServices(w, r)
 }

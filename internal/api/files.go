@@ -50,6 +50,9 @@ func (s *server) registerFiles(mux *http.ServeMux) {
 	admin("POST /api/dupes/delete", s.dupesDelete)
 }
 
+// maxBelow is how many files one list holds; a variable so tests can shrink it.
+var maxBelow = 100_000
+
 // filesBelow lists every file below a folder, whatever folder it is in.
 func (s *server) filesBelow(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
@@ -66,11 +69,14 @@ func (s *server) filesBelow(w http.ResponseWriter, r *http.Request) {
 	if rel != "" {
 		where, args = where+` AND f.rel>=? AND f.rel<?`, append(args, rel+"/", rel+"0")
 	}
-	rows, err := s.Store.Select(r.Context(), where, "", args, 0, nil)
+	// One more than is shown tells whether there are more.
+	rows, err := s.Store.Select(r.Context(), where, "f.name, f.rel", args, maxBelow+1, nil)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	truncated := len(rows) > maxBelow
+	rows = rows[:min(len(rows), maxBelow)]
 	entries, err := buildEntries(s.Deps, userID(r), rows, sortSpec{Key: "name"})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -83,7 +89,7 @@ func (s *server) filesBelow(w http.ResponseWriter, r *http.Request) {
 			entries[i].Location = strings.TrimPrefix(strings.TrimPrefix(f.ParentRel, rel), "/")
 		}
 	}
-	list := lsResponse{Path: p, Entries: entries}
+	list := lsResponse{Path: p, Entries: entries, Truncated: truncated}
 	// A whole drive is megabytes of much the same text.
 	if len(entries) < 500 || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		writeJSON(w, http.StatusOK, list)

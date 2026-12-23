@@ -1,6 +1,7 @@
 <script lang="ts">
   import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
+  import { files } from '../lib/files.svelte'
   import { tick, untrack } from 'svelte'
   import { api, type Entry, type TermKind } from '../lib/api'
   import { actions } from '../lib/actions.svelte'
@@ -111,9 +112,9 @@
     }
   }
   const items = $derived([
-    { label: tx('Edit'), hidden: !view?.id, action: () => (actions.series = { kind: 'edit', id: view!.id!, name: view!.title, entries: view!.episodes.map((e) => e.entry) }) },
-    { label: tx('Show as folders'), hidden: !view?.auto, action: () => onFolders(at) },
-    { label: tx('Delete series'), hidden: !view?.id, action: () => void remove() },
+    { label: tx('Edit'), hidden: !files.allowed || !view?.id, action: () => (actions.series = { kind: 'edit', id: view!.id!, name: view!.title, entries: view!.episodes.map((e) => e.entry) }) },
+    { label: tx('Show as folders'), hidden: !files.allowed || !view?.auto, action: () => onFolders(at) },
+    { label: tx('Delete series'), hidden: !files.allowed || !view?.id, action: () => void remove() },
   ])
 </script>
 
@@ -139,7 +140,7 @@
         <p>{episodes.length} {episodes.length === 1 ? tx('episode') : tx('episodes')}{total ? ` · ${fmtTime(total)}` : ''}</p>
       </div>
       <button class="btn primary" disabled={next < 0} onclick={() => play(next)}><Icon name="play" fill />{playLabel}</button>
-      <button class="iconbtn" aria-label={tx('More')} title={tx('More')} aria-haspopup="menu" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu = { x: r.right - 200, y: r.bottom + 4 } }}><Icon name="dots" /></button>
+      {#if items.some((i) => !i.hidden)}<button class="iconbtn" aria-label={tx('More')} title={tx('More')} aria-haspopup="menu" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu = { x: r.right - 200, y: r.bottom + 4 } }}><Icon name="dots" /></button>{/if}
     </header>
     {#if error}<p class="note" role="alert">{error}</p>{/if}
     {#if !episodes.length}<p class="note">{tx('No episodes to show. Use More to change the series.')}</p>{/if}

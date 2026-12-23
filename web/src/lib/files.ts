@@ -40,7 +40,7 @@ async function change(path: string, body: unknown): Promise<ChangeResult> {
   return r
 }
 export const filesApi = {
-  below: (path: string) => call<{ entries: Entry[] }>('GET', '/api/files/below?path=' + q(path)),
+  below: (path: string) => call<{ entries: Entry[]; truncated?: boolean }>('GET', '/api/files/below?path=' + q(path)),
   about: (path: string) => call<{ first?: string; beside: string[] }>('GET', '/api/files/about?path=' + q(path)),
   rename: (items: { path: string; name: string }[], beside = false) => change('/api/files/rename', { items, beside }),
   names: (paths: string[], template: string, signal?: AbortSignal) => call<{ items: NamePreview[] }>('POST', '/api/files/names', { paths, template }, signal),

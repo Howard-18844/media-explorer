@@ -42,6 +42,8 @@ var (
 	ErrNoKey = errors.New("no API key has been set for this service")
 	// ErrNoProxy: Google's services are only asked through the proxy.
 	ErrNoProxy = errors.New("Google's services are only used through the proxy, and none is set")
+	// ErrRefused: the service would not take this request; a smaller one may do.
+	ErrRefused = errors.New("the service refused the request")
 )
 
 // Settings is what the admin set. Keys and the proxy password never leave

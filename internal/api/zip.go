@@ -32,7 +32,12 @@ const (
 	zipMaxFiles = 100_000
 	zipMaxLinks = 100 // unused links; the oldest go first
 	zipBusy     = "Two ZIP downloads are already running. Try again when one has finished."
+	zipMine     = "You already have a ZIP download running. Try again when it has finished."
 )
+
+// zipStall is how long a client may take nothing before the download is given
+// up; a variable so tests can shorten it.
+var zipStall = 60 * time.Second
 
 type zipLink struct {
 	paths []string
@@ -43,7 +48,7 @@ type zipLink struct {
 type zips struct {
 	mu      sync.Mutex
 	links   map[string]zipLink
-	running int
+	running map[int64]bool // who has a ZIP being made; one each
 }
 
 func (z *zips) add(paths []string, user int64) (string, error) {
@@ -72,14 +77,15 @@ func (z *zips) add(paths []string, user int64) (string, error) {
 	return tok, nil
 }
 
-func (z *zips) get(tok string) ([]string, bool) {
+// get answers what a link is for, and whose it is.
+func (z *zips) get(tok string) (paths []string, user int64, ok bool) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	v, ok := z.links[tok]
 	if !ok || time.Now().After(v.until) {
-		return nil, false
+		return nil, 0, false
 	}
-	return v.paths, true
+	return v.paths, v.user, true
 }
 
 // drop ends every link a user made.
@@ -93,21 +99,28 @@ func (z *zips) drop(user int64) {
 	}
 }
 
-// take claims one of the places for a running download; give it back.
-func (z *zips) take() bool {
+// take claims a place for user's download and answers "", or why not. Give it
+// back.
+func (z *zips) take(user int64) string {
 	z.mu.Lock()
 	defer z.mu.Unlock()
-	if z.running >= zipAtOnce {
-		return false
+	switch {
+	case z.running[user]:
+		return zipMine
+	case len(z.running) >= zipAtOnce:
+		return zipBusy
 	}
-	z.running++
-	return true
+	if z.running == nil {
+		z.running = map[int64]bool{}
+	}
+	z.running[user] = true
+	return ""
 }
 
-func (z *zips) give() {
+func (z *zips) give(user int64) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
-	z.running--
+	delete(z.running, user)
 }
 
 type zipItem struct {
@@ -126,7 +139,7 @@ type zipPlan struct {
 
 // planZip works out what the ZIP of paths holds. Folders called Delete are
 // left out, unless one of them is what was asked for.
-func (s *server) planZip(paths []string) (zipPlan, int, string) {
+func (s *server) planZip(ctx context.Context, paths []string) (zipPlan, int, string) {
 	var p zipPlan
 	if len(paths) == 0 {
 		return p, http.StatusBadRequest, "path is required"
@@ -181,7 +194,7 @@ func (s *server) planZip(paths []string) (zipPlan, int, string) {
 			add(row, base)
 			continue
 		}
-		below, err := s.Store.Select(context.Background(), `f.root=? AND f.rel > ? AND f.rel < ?`, "",
+		below, err := s.Store.Select(ctx, `f.root=? AND f.rel > ? AND f.rel < ?`, "",
 			[]any{row.Root, row.Rel + "/", row.Rel + "0"}, zipMaxFiles+1, nil)
 		if err != nil {
 			return p, http.StatusInternalServerError, "internal error"
@@ -220,17 +233,18 @@ func (s *server) postZip(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body, true) {
 		return
 	}
-	p, code, msg := s.planZip(body.Paths)
+	me, _ := auth.UserFrom(r.Context())
+	// Planning a big folder is work too, so it needs the place already.
+	if msg := s.zips.take(me.ID); msg != "" {
+		writeErr(w, http.StatusTooManyRequests, msg)
+		return
+	}
+	p, code, msg := s.planZip(r.Context(), body.Paths)
+	s.zips.give(me.ID) // before the answer: the download asks for it next
 	if code != 0 {
 		writeErr(w, code, msg)
 		return
 	}
-	if !s.zips.take() {
-		writeErr(w, http.StatusTooManyRequests, zipBusy)
-		return
-	}
-	s.zips.give()
-	me, _ := auth.UserFrom(r.Context())
 	tok, err := s.zips.add(body.Paths, me.ID)
 	if err != nil {
 		internalErr(w, "making a ZIP link", err)
@@ -248,26 +262,27 @@ func (s *server) postZip(w http.ResponseWriter, r *http.Request) {
 
 // getZip is the signed-in way in, for ?path=…&path=…
 func (s *server) getZip(w http.ResponseWriter, r *http.Request) {
-	s.sendZip(w, r, r.URL.Query()["path"])
+	me, _ := auth.UserFrom(r.Context())
+	s.sendZip(w, r, r.URL.Query()["path"], me.ID)
 }
 
 // openZip serves a link from postZip. Like /api/open it needs no session.
 func (s *server) openZip(w http.ResponseWriter, r *http.Request) {
-	paths, ok := s.zips.get(r.PathValue("token"))
+	paths, user, ok := s.zips.get(r.PathValue("token"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	s.sendZip(w, r, paths)
+	s.sendZip(w, r, paths, user)
 }
 
-func (s *server) sendZip(w http.ResponseWriter, r *http.Request, paths []string) {
-	if !s.zips.take() {
-		writeErr(w, http.StatusTooManyRequests, zipBusy)
+func (s *server) sendZip(w http.ResponseWriter, r *http.Request, paths []string, user int64) {
+	if msg := s.zips.take(user); msg != "" {
+		writeErr(w, http.StatusTooManyRequests, msg)
 		return
 	}
-	defer s.zips.give()
-	p, code, msg := s.planZip(paths)
+	defer s.zips.give(user)
+	p, code, msg := s.planZip(r.Context(), paths)
 	if code != 0 {
 		writeErr(w, code, msg)
 		return
@@ -280,7 +295,14 @@ func (s *server) sendZip(w http.ResponseWriter, r *http.Request, paths []string)
 	if r.Method == http.MethodHead {
 		return
 	}
-	if err := s.writeZip(r.Context(), &playing{w, s.Idle}, p); err != nil {
+	rc := http.NewResponseController(w)
+	// The deadline would otherwise stay on a connection that is used again.
+	// What is still buffered is sent first, while it still counts.
+	defer func() {
+		_ = rc.Flush()
+		_ = rc.SetWriteDeadline(time.Time{})
+	}()
+	if err := s.writeZip(r.Context(), &stalling{&playing{w, s.Idle}, rc}, p); err != nil {
 		if r.Context().Err() == nil {
 			slog.Warn("zip", "err", err)
 		}
@@ -342,4 +364,16 @@ func (c *ctxReader) Read(b []byte) (int, error) {
 		return 0, err
 	}
 	return c.r.Read(b)
+}
+
+// stalling gives up when the client takes nothing for zipStall: each write
+// gets that long, however long the whole download is.
+type stalling struct {
+	w  io.Writer
+	rc *http.ResponseController
+}
+
+func (s *stalling) Write(b []byte) (int, error) {
+	_ = s.rc.SetWriteDeadline(time.Now().Add(zipStall)) // unsupported: no limit
+	return s.w.Write(b)
 }

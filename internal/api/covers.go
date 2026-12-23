@@ -28,9 +28,9 @@ import (
 func (s *server) registerCovers(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/cover/{name}", s.keptCover)
 	mux.HandleFunc("GET /api/covers", s.getCovers)
-	mux.HandleFunc("PUT /api/covers", s.putCover)
-	mux.HandleFunc("PUT /api/covers/position", s.putPosition)
-	mux.HandleFunc("PUT /api/covers/pv", s.putPV)
+	mux.Handle("PUT /api/covers", s.adminOnly(s.putCover))
+	mux.Handle("PUT /api/covers/position", s.adminOnly(s.putPosition))
+	mux.Handle("PUT /api/covers/pv", s.adminOnly(s.putPV))
 	mux.HandleFunc("GET /api/covers/dlsite", s.dlsiteMedia)
 	mux.HandleFunc("GET /api/covers/sample", s.sampleVideo)
 	mux.Handle("POST /api/covers/upload", s.Auth.RequireAdmin(http.HandlerFunc(s.uploadCover)))

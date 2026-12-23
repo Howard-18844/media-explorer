@@ -32,13 +32,24 @@ const (
 	matchRead = 20             // files opened to see whether their times fit
 )
 
+// What accounts may keep in the app's own data; variables so tests can shrink them.
+var (
+	maxAddedPerFile       = 20        // files added to one video or song
+	maxAddedBytes   int64 = 200 << 20 // all of one account's files
+)
+
+const (
+	msgAddedFull  = "This video or song already has 20 added subtitle files. Remove one first."
+	msgAddedQuota = "Your added subtitle files would pass 200 MB. Remove some first."
+)
+
 var addExts = map[string]bool{"srt": true, "vtt": true, "ass": true, "lrc": true, "txt": true}
 
 func (s *server) registerSubs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/subs/add", s.addSub)
 	mux.HandleFunc("DELETE /api/subs/added/{id}", s.deleteSub)
 	mux.HandleFunc("GET /api/subs/matches", s.subMatches)
-	mux.HandleFunc("PUT /api/subs/link", s.linkSub)
+	mux.Handle("PUT /api/subs/link", s.adminOnly(s.linkSub))
 	mux.HandleFunc("PUT /api/subs/offset", s.offsetSub)
 	mux.HandleFunc("GET /api/subs/translation", s.getTranslation)
 	mux.HandleFunc("POST /api/subs/translation", s.postTranslation)
@@ -274,7 +285,24 @@ func (s *server) addSub(w http.ResponseWriter, r *http.Request) {
 	if !beside {
 		var id int64
 		err := s.Store.DB.QueryRow(`INSERT INTO subtitle_added(root,rel,name,format,charset,body,user_id,at)
-			VALUES(?,?,?,?,?,?,?,?) RETURNING id`, row.Root, row.Rel, name, format, charset, body, u.ID, time.Now().UnixMilli()).Scan(&id)
+			SELECT ?,?,?,?,?,?,?,?
+			WHERE (SELECT COUNT(*) FROM subtitle_added WHERE root=? AND rel=?) < ?
+			AND (SELECT COALESCE(SUM(length(body)),0) FROM subtitle_added WHERE user_id=?) + ? <= ?
+			RETURNING id`, row.Root, row.Rel, name, format, charset, body, u.ID, time.Now().UnixMilli(),
+			row.Root, row.Rel, maxAddedPerFile, u.ID, len(body), maxAddedBytes).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) { // one of the two limits
+			var n int
+			if err := s.Store.DB.QueryRow(`SELECT COUNT(*) FROM subtitle_added WHERE root=? AND rel=?`, row.Root, row.Rel).Scan(&n); err != nil {
+				internalErr(w, "keeping a subtitle file", err)
+				return
+			}
+			msg := msgAddedQuota
+			if n >= maxAddedPerFile {
+				msg = msgAddedFull
+			}
+			writeErr(w, http.StatusRequestEntityTooLarge, msg)
+			return
+		}
 		if err != nil {
 			internalErr(w, "keeping a subtitle file", err)
 			return

@@ -26,7 +26,7 @@ import (
 
 func (s *server) registerWorks(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/terms", s.terms)
-	mux.HandleFunc("PUT /api/work", s.putWork)
+	mux.Handle("PUT /api/work", s.adminOnly(s.putWork))
 	mux.HandleFunc("GET /api/work/find", s.findWork)
 	mux.HandleFunc("GET /api/work/cover", s.workCover)
 	mux.HandleFunc("GET /api/chars", s.chars)
