@@ -26,8 +26,8 @@
 
   type From = 'here' | 'dlsite' | 'drives' | 'upload'
   type Pick = { key: string; change?: CoverChange; file?: File }
-  // The web view of the Android app has no file chooser.
-  const canUpload = $derived(now.canSave && !native)
+  // Android apps before 1.3.0 have no file chooser.
+  const canUpload = $derived(now.canSave && (!native || !!native.picksFiles?.()))
   const sources = $derived<{ v: From; label: string }[]>([
     { v: 'here', label: 'This folder' },
     ...(now.dlsite ? [{ v: 'dlsite' as const, label: 'DLsite' }] : []),

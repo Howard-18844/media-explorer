@@ -7,6 +7,11 @@ import org.json.JSONArray;
 import org.junit.Test;
 
 public class CuesTest {
+    @Test public void fileTypes() {
+        assertEquals(2, Rules.mimeTypes(new String[]{"image/png, video/mp4"}).length);
+        assertEquals(0, Rules.mimeTypes(new String[]{".srt,.vtt", "text/vtt"}).length);
+    }
+
     @Test public void linesAndTimes() {
         Cues c = Cues.parse("WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:03.000 line:0\r\n<i>one</i> &amp; two\r\n\r\n01:02.500 --> 01:04.000\r\nlater\r\nsecond\r\n");
         assertEquals("", c.at(999));

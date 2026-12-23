@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -31,6 +32,7 @@ import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -60,7 +62,7 @@ import org.json.JSONObject;
  * brightness, and playing with the screen off.
  */
 public class MainActivity extends Activity {
-    private static final int REQ_MX = 1, REQ_NOTIFY = 2, REQ_STORAGE = 3;
+    private static final int REQ_MX = 1, REQ_NOTIFY = 2, REQ_STORAGE = 3, REQ_FILE = 4;
     private static final String MX_PRO = "com.mxtech.videoplayer.pro", MX_FREE = "com.mxtech.videoplayer.ad";
 
     private SharedPreferences prefs;
@@ -75,6 +77,7 @@ public class MainActivity extends Activity {
     private Bitmap art;
     private volatile float brightness = -1; // -1: follows the phone
     private boolean askedNotify;
+    private ValueCallback<Uri[]> chooser; // a file field of the page that waits for its file
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -166,6 +169,10 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams params) {
+                return chooseFile(done, params);
+            }
+
             @Override public void onShowCustomView(View v, CustomViewCallback done) {
                 if (custom != null) {
                     done.onCustomViewHidden();
@@ -191,6 +198,36 @@ public class MainActivity extends Activity {
         web.setDownloadListener((url, agent, disposition, mime, length) -> download(url, disposition, mime));
         root.addView(web, full());
         web.loadUrl(server);
+    }
+
+    private boolean chooseFile(ValueCallback<Uri[]> done, WebChromeClient.FileChooserParams params) {
+        if (chooser != null) chooser.onReceiveValue(null);
+        chooser = done;
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        String[] types = Rules.mimeTypes(params.getAcceptTypes());
+        if (types.length == 1) i.setType(types[0]);
+        else if (types.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+        try {
+            startActivityForResult(i, REQ_FILE);
+        } catch (ActivityNotFoundException e) {
+            chooser = null;
+            done.onReceiveValue(null);
+        }
+        return true;
+    }
+
+    /** The page's field must hear something, also "nothing", or it won't open again. */
+    private void chosen(int code, Intent data) {
+        if (chooser == null) return;
+        List<Uri> files = new ArrayList<>();
+        if (code == RESULT_OK && data != null) {
+            ClipData many = data.getClipData();
+            if (many != null) for (int i = 0; i < many.getItemCount(); i++) files.add(many.getItemAt(i).getUri());
+            else if (data.getData() != null) files.add(data.getData());
+        }
+        chooser.onReceiveValue(files.isEmpty() ? null : files.toArray(new Uri[0]));
+        chooser = null;
     }
 
     private static ViewGroup.LayoutParams full() {
@@ -394,6 +431,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int code, Intent data) {
         super.onActivityResult(req, code, data);
+        if (req == REQ_FILE) chosen(code, data);
         if (req != REQ_MX) return;
         String path = prefs.getString("mxPath", null);
         if (path == null) return;
@@ -423,6 +461,11 @@ public class MainActivity extends Activity {
             } catch (PackageManager.NameNotFoundException e) {
                 return "";
             }
+        }
+
+        /** File fields of the page work (from app 1.3.0). */
+        @JavascriptInterface public boolean picksFiles() {
+            return true;
         }
 
         @JavascriptInterface public boolean hasMx() {
