@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { canChoose, chosenSize, pick, type Keep } from '../lib/dupes'
-  import { dirOf, filesApi, onDrive, nameOf, type DupeGroup, type DupeStatus } from '../lib/files'
+  import { dirOf, filesApi, onDrive, nameOf, type DupeGroup, type DupeStatus, type Smaller } from '../lib/files'
   import { files } from '../lib/files.svelte'
   import { tr } from '../lib/translate.svelte'
   import { humanSize } from './Details.svelte'
   import Icon from './Icon.svelte'
+  import Sheet from './Sheet.svelte'
   import RowThumb from './RowThumb.svelte'
 
   const MB = 1 << 20
@@ -94,16 +95,41 @@
     chosen = n
   }
   const bytes = $derived(chosenSize(groups ?? [], chosen))
+  // Works that hold more than the copy that stays: asked about, with both sides shown.
+  let ask = $state.raw<Smaller[]>([])
   async function remove() {
     const list = [...chosen], w = works
-    await files.run('delete', () => filesApi.dupesDelete(list, w), list.map((from) => ({ from })))
+    const r = await files.run('delete', () => filesApi.dupesDelete(list, w), w ? [] : list.map((from) => ({ from })))
     chosen = new Set()
+    ask = r?.ask ?? []
   }
+  function accept(close: () => void) {
+    const l = ask
+    close()
+    void files.run('delete', () => filesApi.dupesDelete(l.map((a) => a.path), true, l))
+  }
+  const holds = (n: number, b: number) => `${n.toLocaleString()} ${n === 1 ? 'track or video' : 'tracks and videos'} · ${humanSize(b)}`
   const headOf = (g: DupeGroup) => (works ? tr(g.title || g.key) : nameOf(g.copies[0].path))
   const sizeOf = (g: DupeGroup) =>
     works ? `${g.key} · ${g.copies.length} places` : `${g.copies.length} copies · ${humanSize(g.copies[0].total)} each`
 </script>
 
+{#if ask.length}
+  <Sheet title={ask.length === 1 ? 'The other copy holds less' : 'The other copies hold less'} hint="They may be different editions, or one may not be complete." onClose={() => (ask = [])}>
+    <ul class="ask">
+      {#each ask as a (a.path)}
+        <li><b title={a.path}>{a.name}</b>
+          <span><i>Goes to Delete</i><span>{holds(a.files, a.bytes)}</span></span>
+          <span><i>Stays</i><span>{holds(a.keepFiles, a.keepBytes)}</span></span>
+          <small title={a.keep}>{a.keep}</small></li>
+      {/each}
+    </ul>
+    {#snippet footer(close)}
+      <button class="btn" data-first onclick={close}>Keep {ask.length === 1 ? 'it' : 'them'}</button>
+      <button class="btn primary" onclick={() => accept(close)}>Move to Delete anyway</button>
+    {/snippet}
+  </Sheet>
+{/if}
 <header>
   <h3>Duplicates</h3>
   <div class="seg" role="group" aria-label="What to compare">
@@ -179,6 +205,12 @@
 {/if}
 
 <style>
+  .ask { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+  .ask li { display: grid; gap: 4px; min-width: 0; min-height: 0; padding: 0; }
+  .ask b, .ask small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .ask li > span { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ask i { font-style: normal; color: var(--muted); }
+  .ask small { font-weight: 400; }
   header { display: flex; align-items: center; gap: 16px; padding: 16px 64px 12px 24px; min-height: 60px; }
   h3 { margin: 0; font: 600 20px/1.25 var(--font-display); }
   .seg { display: inline-flex; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface-3); }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ApiError } from '../lib/api'
-  import { filesApi, type Deleted } from '../lib/files'
+  import { filesApi, nameOf, type Deleted, type Purging } from '../lib/files'
   import { files, LOST } from '../lib/files.svelte'
   import { humanSize } from './Details.svelte'
   import Icon from './Icon.svelte'
@@ -9,7 +9,9 @@
   let items = $state.raw<Deleted[] | null>(null)
   let error = $state('')
   let picked = $state.raw<Set<string>>(new Set())
-  let asked = $state.raw<Deleted[] | null>(null) // asking before removing exactly these for good
+  let asked = $state.raw<Purging[] | null>(null) // asking before removing exactly these for good
+  let left = $state('') // why some of them stay
+  let counting = $state(false)
   let going = $state(false)
 
   async function load() {
@@ -18,17 +20,16 @@
       items = l
       error = ''
       picked = new Set([...picked].filter((p) => l.some((d) => d.path === p)))
-      if (!going && asked?.some((a) => !l.some((d) => d.path === a.path && d.stamp === a.stamp))) asked = null
+      if (!going && asked?.some((a) => !l.some((d) => d.path === a.path && a.stamp.startsWith(d.stamp + '.')))) asked = null
     } catch (e) { error = (e as Error).message || 'The server could not be reached.' }
   }
   $effect(() => { void files.changes; void load() })
 
-  const free = $derived((items ?? []).filter((d) => !d.offline))
+  const free = $derived((items ?? []).filter((d) => !d.offline && d.id))
   const chosen = $derived(free.filter((d) => picked.has(d.path)))
-  const back = $derived(chosen.filter((d) => d.id))
-  // "Empty Delete" is only what this app put there; what somebody else did is chosen by hand.
-  const mine = $derived(free.filter((d) => d.id))
-  const doomed = $derived(chosen.length ? chosen : mine)
+  const back = $derived(chosen.filter((d) => !d.partial))
+  // Only what this app put there can go; the rest is somebody else's.
+  const doomed = $derived(chosen.length ? chosen : free)
   const size = (l: Deleted[]) => l.reduce((s, d) => s + d.size, 0)
   const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
 
@@ -42,9 +43,23 @@
     const ids = back.map((d) => d.id!)
     await files.run('restore', () => filesApi.restore(ids))
   }
+  // ask counts everything in them first: that is what goes, and nothing that comes later.
+  async function ask() {
+    counting = true
+    try {
+      const l = (await filesApi.purgePlan(doomed)).items
+      const ok = l.filter((p) => !p.error), bad = l.filter((p) => p.error)
+      left = bad.length ? `${bad.length === 1 ? `“${nameOf(bad[0].path)}” stays` : `${bad.length} stay`}: ${bad[0].error}` : ''
+      if (ok.length) asked = ok
+      else files.say('Nothing can be removed', bad[0]?.error ?? '')
+    } catch (e) { files.say('Nothing was removed', (e as Error).message) }
+    counting = false
+  }
+  const askFiles = $derived((asked ?? []).reduce((s, p) => s + p.files, 0))
+  const askBytes = $derived((asked ?? []).reduce((s, p) => s + p.bytes, 0))
   async function purge() {
     if (!asked || going) return
-    const list = asked, n = list.length, bytes = size(list)
+    const list = asked, n = list.length, bytes = askBytes
     going = true
     try {
       const r = await filesApi.purge(list)
@@ -53,12 +68,13 @@
         bad ? `${bad} of ${n} could not be removed. ${r.failed[0].error}` : bytes ? `${humanSize(bytes)} freed.` : '')
     } catch (e) { files.say(e instanceof ApiError ? 'Nothing was removed' : 'No answer from the server', e instanceof ApiError ? e.message : LOST) }
     going = false
+    files.working = null
     asked = null
     picked = new Set()
     void load()
   }
   const about = (d: Deleted) => [
-    d.from !== undefined ? `From ${d.from}` : 'Put there outside this app', d.at ? DAY.format(d.at) : '', d.dir && d.id ? `${d.files} ${d.files === 1 ? 'file' : 'files'}` : '',
+    d.partial ? 'Partly removed. What is left can only be removed too' : d.from !== undefined ? `From ${d.from}` : 'Not put there by this app, so it is left alone', d.at ? DAY.format(d.at) : '', d.dir && d.id ? `${d.files} ${d.files === 1 ? 'file' : 'files'}` : '',
     d.offline ? `${d.drive} is not connected` : '',
   ].filter(Boolean).join(' · ')
 </script>
@@ -74,9 +90,9 @@
   {:else}
     <ul>
       {#each items as d (d.path)}
-        <li class:off={d.offline}>
+        <li class:off={d.offline || !d.id}>
           <label>
-            <input class="tick" type="checkbox" checked={picked.has(d.path)} disabled={d.offline} onchange={() => toggle(d.path)} />
+            <input class="tick" type="checkbox" checked={picked.has(d.path)} disabled={d.offline || !d.id} onchange={() => toggle(d.path)} />
             <span class="ic"><KindIcon kind={d.kind} size={18} /></span>
             <span class="w"><span class="t" title={d.name}>{d.name}</span><small title={d.path}>{about(d)}</small></span>
             <span class="s">{d.size || d.id ? humanSize(d.size) : ''}</span>
@@ -89,12 +105,12 @@
 {#if items?.length}
   <footer class:ask={asked}>
     {#if asked}
-      <p role="alert"><b>Remove {asked.length === 1 ? `“${asked[0].name}”` : `${asked.length.toLocaleString()} items`} for good?</b> This can't be undone.</p>
+      <p role="alert"><b>Remove {asked.length === 1 ? `“${nameOf(asked[0].path)}”` : `${asked.length.toLocaleString()} items`} for good?</b> {askFiles.toLocaleString()} {askFiles === 1 ? 'file' : 'files'}, {humanSize(askBytes)}. This can't be undone.{#if left} {left}{/if}</p>
       <button class="btn" onclick={() => (asked = null)} disabled={going}>Keep them</button>
       <button class="btn danger" onclick={purge} disabled={going || files.busy}>{going ? 'Removing…' : 'Remove for good'}</button>
     {:else}
       <span class="sum">{chosen.length ? `${chosen.length.toLocaleString()} chosen · ${humanSize(size(chosen))}` : `${items.length.toLocaleString()} ${items.length === 1 ? 'item' : 'items'} · ${humanSize(size(items))}`}</span>
-      <button class="btn" disabled={!doomed.length || files.busy} onclick={() => (asked = doomed)}>{chosen.length ? 'Remove for good…' : 'Empty Delete…'}</button>
+      <button class="btn" disabled={!doomed.length || files.busy || counting} onclick={ask}>{counting ? 'Counting…' : chosen.length ? 'Remove for good…' : 'Empty Delete…'}</button>
       <button class="btn primary" disabled={!back.length || files.busy} onclick={restore}>Put back</button>
     {/if}
   </footer>

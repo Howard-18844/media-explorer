@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ApiError, type Entry } from './api'
-import { canGuess, onDrive, failures, movedEntries, movedPath, nameParts, told } from './files'
+import { filesApi, tasks, canGuess, onDrive, failures, movedEntries, movedPath, nameParts, told } from './files'
 import { files } from './files.svelte'
 
 const e = (path: string, p: Partial<Entry> = {}) => ({ id: 1, name: path.slice(path.lastIndexOf('/') + 1), path, kind: 'audio', size: 1, mtime: 1, ...p }) as Entry
@@ -41,6 +41,26 @@ describe('after a change', () => {
     files.changed = (done, sure) => { seen.push([sure, files.last]); return sure }
     await files.run('rename', () => Promise.reject(new ApiError('No.', 400)), guess)
     expect(seen[1]).toEqual([true, []])
+  })
+  it('waits for work that takes long, and says how far it is', async () => {
+    const done = { batch: 5, done: [{ from: 'M/a' }], failed: [] }
+    const answers = [{ task: 9, count: 0, total: 2 }, new TypeError('Failed to fetch'), { task: 9, count: 1, total: 2 }, { task: 9, count: 2, total: 2, result: done }]
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (u: string) => {
+      asked.push(u)
+      const a = answers.shift()!
+      if (a instanceof Error) throw a
+      return new Response(JSON.stringify(a), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const seen: string[] = []
+    const old = { ...tasks }
+    tasks.working = (n, t) => seen.push(`${n}/${t}`)
+    tasks.wait = 0
+    expect(await filesApi.delete(['M/a', 'M/b'])).toEqual(done)
+    expect(asked[3]).toContain('/api/files/task?id=9')
+    expect(seen).toEqual(['0/2', '0/2', '1/2'])
+    Object.assign(tasks, old)
+    vi.unstubAllGlobals()
   })
   it('names a copy without its drive', () => {
     expect(onDrive({ path: 'Movies/a/b.mkv', drive: 'Movies' })).toBe('a/b.mkv')

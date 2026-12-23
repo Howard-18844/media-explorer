@@ -2,7 +2,7 @@
 // says what was done, with Undo. Layout fills in `changed` and says who may use them.
 import { ApiError, type Entry } from './api'
 import type { MenuItem } from '../components/ContextMenu.svelte'
-import { failures, filesApi, nameOf, told, type Change, type ChangeResult, type Doing } from './files'
+import { failures, filesApi, nameOf, tasks, told, type Change, type ChangeResult, type Doing } from './files'
 
 export type Ask = { what: 'rename' | 'names' | 'up' | 'delete'; entries: Entry[] }
 export type Page = 'deleted' | 'dupes' | 'changes'
@@ -18,12 +18,15 @@ class Files {
   page = $state<Page | null>(null)
   said = $state.raw<Said | null>(null)
   busy = $state(false)
+  working = $state.raw<{ count: number; total: number } | null>(null) // work that takes longer
   changes = $state(0) // goes up with every change, for lists that are open
   // sure: the server did it, and what was only shown before is taken back; before that a list
   // shows what is about to be, or answers false and shows nothing yet.
   changed: (done: Change[], sure: boolean) => boolean = () => false
   last: Change[] = [] // the change being shown, so a selection can follow its files
   private seq = 0
+
+  constructor() { tasks.working = (count, total) => (this.working = { count, total }) }
 
   say(text: string, bad = '', batch?: number) { this.said = { text, bad, batch, seq: ++this.seq } }
 
@@ -42,7 +45,7 @@ class Files {
       const first = r.done[0]
       const name = first ? nameOf((kind === 'rename' ? first.to : first.from) || first.to || '') : ''
       const text = !n ? 'Nothing was changed' : kind === 'undo' ? 'Undone' : told(kind, n, name)
-      this.say(text, [failures(r.failed), r.note ?? ''].filter(Boolean).join(' '), n && kind !== 'undo' ? r.batch : undefined)
+      if (n || r.failed.length || !r.ask?.length) this.say(text, [failures(r.failed), r.note ?? ''].filter(Boolean).join(' '), n && kind !== 'undo' ? r.batch : undefined)
       return r
     } catch (e) {
       this.last = undone
@@ -53,6 +56,7 @@ class Files {
       return null
     } finally {
       this.busy = false
+      this.working = null
       this.changes++
       const mine = this.last
       setTimeout(() => { if (this.last === mine) this.last = [] }, 500)

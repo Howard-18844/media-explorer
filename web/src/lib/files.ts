@@ -1,14 +1,18 @@
 // Renaming, moving and deleting files, and finding copies: the calls, and what a change means for
 // paths a page still knows.
-import { call, type Entry, type FolderData } from './api'
+import { ApiError, call, type Entry, type FolderData } from './api'
 
 export type Change = { from?: string; to?: string; dir?: boolean } // no to: it went to Delete; no from: it came back
 export type Failure = { path: string; name: string; error: string }
-export type ChangeResult = { batch?: number; done: Change[]; failed: Failure[]; note?: string }
+export type ChangeResult = { batch?: number; done: Change[]; failed: Failure[]; note?: string; ask?: Smaller[] }
+// A work that is to go though the copy that stays holds less.
+export type Smaller = { path: string; name: string; files: number; bytes: number; keep: string; keepFiles: number; keepBytes: number }
+type Task = { task: number; count: number; total: number; result?: ChangeResult }
+export type Purging = { path: string; stamp: string; files: number; bytes: number; error?: string }
 export type UpPlan = { path: string; to: string; name: string; newName?: string; count: number; renamed?: { path: string; name: string }[]; error?: string }
 export type NamePreview = { path: string; name: string; dir?: boolean; newName?: string; missing?: string[]; cut?: boolean; error?: string }
 export type Deleted = {
-  id?: number; path: string; name: string; drive: string; from?: string; dir?: boolean; kind: Entry['kind']; size: number; files: number; at?: number; offline?: boolean; stamp?: string
+  id?: number; path: string; name: string; drive: string; from?: string; dir?: boolean; kind: Entry['kind']; size: number; files: number; at?: number; offline?: boolean; stamp?: string; partial?: boolean
 }
 export type Recent = { batch: number; kind: 'rename' | 'move' | 'delete' | 'restore'; count: number; from: string; to: string; at: number }
 export type DupeStatus = {
@@ -19,25 +23,41 @@ export type Copy = Entry & { drive: string; total: number; files: number }
 export type DupeGroup = { key: string; title?: string; wasted: number; copies: Copy[] }
 
 const q = encodeURIComponent
+// Work that takes long goes on in the server; working hears how far it is.
+export const tasks = { working: (_count: number, _total: number) => {}, wait: 400 }
+async function change(path: string, body: unknown): Promise<ChangeResult> {
+  let r = await call<ChangeResult | Task>('POST', path, body)
+  for (let lost = 0; 'task' in r; ) {
+    if (r.result) return r.result
+    tasks.working(r.count, r.total)
+    await new Promise((f) => setTimeout(f, tasks.wait))
+    try { r = await call<Task>('GET', '/api/files/task?id=' + r.task); lost = 0 } catch (e) {
+      if (e instanceof ApiError || ++lost > 20) throw new Error('lost') // how it ended is not known
+    }
+  }
+  return r
+}
 export const filesApi = {
   below: (path: string) => call<{ entries: Entry[] }>('GET', '/api/files/below?path=' + q(path)),
   about: (path: string) => call<{ first?: string; beside: string[] }>('GET', '/api/files/about?path=' + q(path)),
-  rename: (items: { path: string; name: string }[], beside = false) => call<ChangeResult>('POST', '/api/files/rename', { items, beside }),
+  rename: (items: { path: string; name: string }[], beside = false) => change('/api/files/rename', { items, beside }),
   names: (paths: string[], template: string, signal?: AbortSignal) => call<{ items: NamePreview[] }>('POST', '/api/files/names', { paths, template }, signal),
   planUp: (paths: string[], contents: boolean) => call<{ items: UpPlan[] }>('POST', '/api/files/up/plan', { paths, contents }),
-  up: (paths: string[], contents: boolean) => call<ChangeResult>('POST', '/api/files/up', { paths, contents }),
-  delete: (paths: string[]) => call<ChangeResult>('POST', '/api/files/delete', { paths }),
-  undo: (batch: number) => call<ChangeResult>('POST', '/api/files/undo', { batch }),
+  up: (paths: string[], contents: boolean) => change('/api/files/up', { paths, contents }),
+  delete: (paths: string[]) => change('/api/files/delete', { paths }),
+  undo: (batch: number) => change('/api/files/undo', { batch }),
   changes: () => call<{ changes: Recent[] }>('GET', '/api/files/changes'),
   deleted: () => call<{ items: Deleted[] }>('GET', '/api/files/deleted'),
-  restore: (ids: number[]) => call<ChangeResult>('POST', '/api/files/restore', { ids }),
-  purge: (list: Deleted[]) => call<ChangeResult>('POST', '/api/files/purge', { items: list.map(({ path, stamp }) => ({ path, stamp })), forGood: true }),
+  restore: (ids: number[]) => change('/api/files/restore', { ids }),
+  // purgePlan counts all that would go for good; only what it answers can be sent to purge.
+  purgePlan: (list: Deleted[]) => call<{ items: Purging[] }>('POST', '/api/files/purge/plan', { items: list.map(({ path, stamp }) => ({ path, stamp })) }),
+  purge: (list: Purging[]) => change('/api/files/purge', { items: list.map(({ path, stamp }) => ({ path, stamp })), forGood: true }),
   dupes: () => call<DupeStatus>('GET', '/api/dupes'),
   dupesStart: (minSize: number, now: boolean) => call<DupeStatus>('POST', '/api/dupes/start', { minSize, now }),
   dupesStop: () => call<DupeStatus>('POST', '/api/dupes/stop'),
   dupeGroups: (works: boolean, offset = 0) =>
     call<{ groups: DupeGroup[]; total: number; wasted: number }>('GET', `/api/dupes/groups?offset=${offset}` + (works ? '&works=1' : '')),
-  dupesDelete: (paths: string[], works: boolean) => call<ChangeResult>('POST', '/api/dupes/delete', { paths, works }),
+  dupesDelete: (paths: string[], works: boolean, accept: Smaller[] = []) => change('/api/dupes/delete', { paths, works, accept }),
 }
 
 export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)

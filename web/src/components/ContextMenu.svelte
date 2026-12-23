@@ -44,8 +44,8 @@
 
 <div class="veil" aria-hidden="true"></div>
 <div class="menu" role="menu" bind:this={el} style="left:{left}px; top:{top}px">
-  {#each shown as it (it.label)}
-    {#if it.rule}<hr />{/if}
+  {#each shown as it, i (it.label)}
+    {#if it.rule && i}<hr />{/if}
     <button role="menuitem" class:touch={it.touch} disabled={it.disabled} onclick={() => { it.action(); onClose() }}><span>{it.label}</span>{#if it.key}<kbd>{it.key}</kbd>{/if}</button>
   {/each}
 </div>
