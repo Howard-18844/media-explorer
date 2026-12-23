@@ -114,7 +114,7 @@ func (s *server) trackID(key string) string {
 func fileTrack(f index.FileRow, from string) subTrack {
 	_, e := splitExt(f.Name)
 	id := strconv.FormatInt(f.ID, 10)
-	return subTrack{ID: "f" + id, Label: f.Name, Format: e, URL: "/api/subtitle/" + id, From: from}
+	return subTrack{ID: "f" + id, Label: f.Name, Format: e, URL: "/api/subtitle/" + id, From: from, Path: join(f.Root, f.Rel)}
 }
 
 // tracksOf are all the tracks of a video or song for one user: those beside

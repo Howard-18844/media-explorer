@@ -40,6 +40,7 @@ type subTrack struct {
 	Forced  bool   `json:"forced,omitempty"`
 	// From is where it is: "beside", "inside" the video, "added" or "found" elsewhere.
 	From      string `json:"from,omitempty"`
+	Path      string `json:"path,omitempty"` // where a found file is
 	Offset    int64  `json:"offset,omitempty"` // ms later than written; the player applies it
 	Untimed   bool   `json:"untimed,omitempty"`
 	Removable bool   `json:"removable,omitempty"`
