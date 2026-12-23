@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -124,8 +125,28 @@ func adts(row index.FileRow, acodec string) bool {
 	return false
 }
 
+// viewerName is what a page calls itself in ?v=; it names a stream and is
+// written into playlists, so nothing longer or stranger gets through.
+var viewerName = regexp.MustCompile(`^[a-z0-9]{0,32}$`)
+
+// badPieceQuery names the parameter of a piece request that is not allowed.
+func badPieceQuery(q url.Values) string {
+	switch {
+	case !viewerName.MatchString(q.Get("v")):
+		return "invalid v"
+	case q.Get("mode") != "" && q.Get("mode") != "remux":
+		return "invalid mode"
+	case q.Get("vcopy") != "" && q.Get("vcopy") != "0" && q.Get("vcopy") != "1":
+		return "invalid vcopy"
+	}
+	return ""
+}
+
 // pieceOpts reads which stream is wanted.
 func pieceOpts(row index.FileRow, q url.Values) (o transcodeOpts, msg string) {
+	if msg = badPieceQuery(q); msg != "" {
+		return o, msg
+	}
 	o = transcodeOpts{Pieces: true, AudioOnly: row.Kind == media.KindAudio, VCopy: q.Get("vcopy") == "1"}
 	if q.Get("mode") == "remux" {
 		o.VCopy, o.ACopy = true, true
@@ -310,6 +331,10 @@ func (s *server) sendPiece(w http.ResponseWriter, r *http.Request, sp pieces.Spe
 
 // leavePieces: a player was closed, so nothing more is made for it.
 func (s *server) leavePieces(w http.ResponseWriter, r *http.Request) {
+	if msg := badPieceQuery(r.URL.Query()); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
 	if s.Pieces != nil {
 		s.Pieces.Leave(viewerOf(r))
 	}
