@@ -7,7 +7,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
   // The watched and favourite toggles of one entry.
-  let { entry, onMark, compact = false, say = (s) => s }: { entry: Entry; onMark: OnMark; compact?: boolean; say?: (s: string) => string } = $props()
+  let { entry, onMark, compact = false, say = t }: { entry: Entry; onMark: OnMark; compact?: boolean; say?: (s: string) => string } = $props()
   const canWatch = $derived(entry.kind === 'dir' || entry.kind === 'video' || entry.kind === 'audio')
   const partly = $derived(entry.kind === 'dir' && !entry.watched && !!entry.watchedCount)
 </script>

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { Entry } from '../lib/api'
   import { actions } from '../lib/actions.svelte'
   // The user's own rating; the same star again takes it away.
-  let { entry, say = (s) => s }: { entry: Entry; say?: (s: string) => string } = $props()
+  let { entry, say = t }: { entry: Entry; say?: (s: string) => string } = $props()
   const n = $derived(entry.stars ?? 0)
 </script>
 
