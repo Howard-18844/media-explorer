@@ -106,7 +106,10 @@ public class DownloadService extends Service {
             stop = false;
             try {
                 fetch(next);
-                if (!stop) Offline.state(this, current, Offline.DONE, "");
+                if (!stop) {
+                    Offline.state(this, current, Offline.DONE, "");
+                    Offline.tidy(this, current);
+                }
             } catch (Stopped e) {
                 if (!stop) Offline.state(this, current, Offline.PAUSED, e.getMessage());
             } catch (Api.Failed e) {

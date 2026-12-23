@@ -160,7 +160,8 @@ public class OfflineActivity extends Activity {
 
     private void card(JSONObject w) {
         String path = w.optString("path"), state = w.optString("state");
-        boolean done = Offline.DONE.equals(state);
+        // All there is playable, also when asking for a newer version failed.
+        boolean done = Offline.DONE.equals(state) || (w.optLong("size") > 0 && !Offline.QUEUED.equals(state) && Offline.here(this, w) >= w.optLong("size"));
         LinearLayout card = new LinearLayout(ui);
         card.setPadding(0, dp(16), 0, 0);
         ImageView cover = new ImageView(ui);

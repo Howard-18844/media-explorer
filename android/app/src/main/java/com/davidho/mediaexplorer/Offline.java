@@ -85,6 +85,23 @@ final class Offline {
         return n;
     }
 
+    /** Takes away what an earlier version of a work left behind. */
+    static synchronized void tidy(Context c, String path) {
+        File dir = dir(c, path);
+        JSONObject w = read(dir);
+        JSONArray files = w == null ? null : w.optJSONArray("files");
+        File[] there = dir.listFiles();
+        if (files == null || there == null) return;
+        java.util.Set<String> keep = new java.util.HashSet<>(java.util.Arrays.asList("work.json", "cover"));
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject f = files.optJSONObject(i);
+            keep.add(f.optString("local"));
+            JSONArray subs = f.optJSONArray("subs");
+            for (int k = 0; subs != null && k < subs.length(); k++) keep.add(subs.optJSONObject(k).optString("local"));
+        }
+        for (File f : there) if (!keep.contains(f.getName())) f.delete();
+    }
+
     static synchronized void delete(Context c, String path) {
         File dir = dir(c, path);
         File[] files = dir.listFiles();
