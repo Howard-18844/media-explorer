@@ -8,6 +8,8 @@
   import { files } from '../lib/files.svelte'
   import { cards } from '../lib/cards.svelte'
   import ServicesSettings from './ServicesSettings.svelte'
+  import Segmented from './Segmented.svelte'
+  import { theme } from '../lib/theme.svelte'
   import BlockedList from './BlockedList.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import SoundSettings from './SoundSettings.svelte'
@@ -114,6 +116,14 @@
       </header>
 
       {#if current.v === 'browse'}
+        <div class="group">
+          <h4>Appearance</h4>
+          <div class="item">
+            <div class="txt"><span class="name">Theme</span><span class="hint">Black is for OLED screens. For this device.</span></div>
+            <div class="ctl choice"><Segmented label="Theme" value={theme.choice} onPick={(v) => theme.set(v)}
+              options={[{ v: 'system', label: 'System' }, { v: 'dark', label: 'Dark' }, { v: 'light', label: 'Light' }, { v: 'black', label: 'Black' }]} /></div>
+          </div>
+        </div>
         {#if canHover}
         <div class="group">
           <h4>Hover previews</h4>
@@ -137,7 +147,7 @@
         <div class="group">
           <h4>Privacy and lists</h4>
           {@render toggle('s-priv', player.privacy, 'Blur covers', 'Also hides what plays from the notification.', (v) => player.setPrivacy(v))}
-          {@render toggle('s-click', clicks.single, 'Open with one click', 'A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.', (v) => clicks.set(v))}
+          {#if canHover}{@render toggle('s-click', clicks.single, 'Open with one click', 'A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.', (v) => clicks.set(v))}{/if}
           {@render toggle('s-sfw', sfw.on, 'SFW mode', 'Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.', (v) => sfw.set(v))}
           {@render toggle('s-cards', !cards.compact, 'Full work cards', 'Circle, voices and tags under each work in the grid. Off: only the title.', (v) => cards.setCompact(!v))}
           {@render toggle('s-off', hideOffline, 'Hide offline items', 'Leave out what is on drives that are not plugged in.', onHideOffline)}
@@ -289,5 +299,6 @@
     .tabs:global(.more-left) { mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent); }
     .tabs:global(.more-left.more-right) { mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
     .ctl input[type='range'] { flex: 1; width: auto; }
+    .ctl.choice :global(.seg) { flex: 1; }
   }
 </style>

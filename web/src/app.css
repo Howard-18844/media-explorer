@@ -50,33 +50,41 @@
   --bar-h: 80px;
   color-scheme: dark;
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    --accent: #84601e;
-    --accent-strong: #6d4d12;
-    --accent-fg: #ffffff;
-    --accent-soft: rgba(132, 96, 30, 0.13);
-    --bg: #e9e9e8;
-    --surface: #f7f7f6;
-    --surface-2: #f7f7f6;
-    --surface-3: #dfdfdd;
-    --text: #1b1a18;
-    --muted: #59564f;
-    --faint: #605d56;
-    --border: rgba(30, 26, 16, 0.12);
-    --border-strong: rgba(30, 26, 16, 0.24);
-    --hover: rgba(30, 26, 16, 0.05);
-    --selected: rgba(30, 26, 16, 0.1);
-    --edge: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
-    --tint-fill: 0.9 0.03;
-    --tint-ink: 0.38 0.07;
-    --danger: #b3322b;
-    --ok: #2d7443;
-    --shadow-sm: 0 1px 2px rgba(30, 26, 16, 0.1);
-    --shadow: 0 10px 28px rgba(30, 26, 16, 0.14);
-    --shadow-lg: 0 24px 64px rgba(30, 26, 16, 0.22);
-    color-scheme: light;
-  }
+/* The theme is set on <html> before the first paint (public/theme.js); dark is the base. */
+:root[data-theme="light"] {
+  --accent: #84601e;
+  --accent-strong: #6d4d12;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(132, 96, 30, 0.13);
+  --bg: #e9e9e8;
+  --surface: #f7f7f6;
+  --surface-2: #f7f7f6;
+  --surface-3: #dfdfdd;
+  --text: #1b1a18;
+  --muted: #59564f;
+  --faint: #605d56;
+  --border: rgba(30, 26, 16, 0.12);
+  --border-strong: rgba(30, 26, 16, 0.24);
+  --hover: rgba(30, 26, 16, 0.05);
+  --selected: rgba(30, 26, 16, 0.1);
+  --edge: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --tint-fill: 0.9 0.03;
+  --tint-ink: 0.38 0.07;
+  --danger: #b3322b;
+  --ok: #2d7443;
+  --shadow-sm: 0 1px 2px rgba(30, 26, 16, 0.1);
+  --shadow: 0 10px 28px rgba(30, 26, 16, 0.14);
+  --shadow-lg: 0 24px 64px rgba(30, 26, 16, 0.22);
+  color-scheme: light;
+}
+/* For OLED screens: a true black ground, the same graphite surfaces one step darker. */
+:root[data-theme="black"] {
+  --bg: #000000;
+  --surface: #0e0e0d;
+  --surface-2: #111110;
+  --surface-3: #1c1c1a;
+  --tint-fill: 0.24 0.028;
+  --tint-ink: 0.84 0.055;
 }
 
 * { box-sizing: border-box; }

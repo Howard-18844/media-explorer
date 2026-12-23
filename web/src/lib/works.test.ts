@@ -79,11 +79,11 @@ describe('hue', () => {
     expect(hue('Rain')).toBe(hue('rain'))
     expect(new Set(Array.from({ length: 200 }, (_, i) => hue('tag ' + i))).size).toBe(12)
   })
-  it('reads in both themes at every hue', () => {
+  it('reads in every theme at every hue', () => {
     const css = readFileSync('src/app.css', 'utf8')
     const all = (name: string) => [...css.matchAll(new RegExp(`--${name}: ([\\d.]+) ([\\d.]+);`, 'g'))].map((m) => [Number(m[1]), Number(m[2])])
     const fills = all('tint-fill'), inks = all('tint-ink')
-    expect(fills).toHaveLength(2) // dark, light
+    expect(fills).toHaveLength(3) // dark, light, black
     fills.forEach(([fl, fc], i) => {
       for (let h = 0; h < 360; h += 30) {
         const [x, y] = [luminance(fl, fc, h), luminance(inks[i][0], inks[i][1], h)].sort((p, q) => q - p)
