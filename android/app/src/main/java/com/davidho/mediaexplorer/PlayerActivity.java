@@ -50,7 +50,6 @@ import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
@@ -94,17 +93,14 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private TextView title, hud, unlock;
     private AudioManager audio;
     private LoudnessEnhancer louder;
+    private PlayerSound sound;
     PlaybackService.Buttons pageButtons; // who gets the notification's buttons afterwards
     private boolean background, quiet, closed, locked, vertical, chinese, scrubbing, resumeAfterScrub;
     private float brightness = -1, rate = 1;
     private int boost = 100, fit;
-    private long sleepAt, jumpedAt, startAt; // startAt: where a file just come to is about to go on
+    private long jumpedAt, startAt; // startAt: where a file just come to is about to go on
     private final Runnable hideHud = () -> fade(hud, false);
     private final Runnable hideUnlock = () -> fade(unlock, false);
-    private final Runnable sleep = () -> {
-        sleepAt = 0;
-        player.pause();
-    };
     private final Runnable save = new Runnable() {
         @Override public void run() {
             if (player.isPlaying()) report(player.getCurrentMediaItemIndex(), player.getCurrentPosition(), false, false, "");
@@ -161,14 +157,13 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         // What was read stays on the phone for a while, so going back costs nothing.
         CacheDataSource.Factory data = new CacheDataSource.Factory().setCache(cache(this)).setUpstreamDataSourceFactory(http)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        player = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        sound = new PlayerSound(this, new Api(server, cookie));
+        player = new ExoPlayer.Builder(this, sound.renderers())
             .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
             .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 120_000, 500, 1_500).build())
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
             .build();
         // A keyframe this close is as good as the exact spot, and much quicker to show.
         player.setSeekParameters(new SeekParameters(NEAR_US, NEAR_US));
@@ -194,7 +189,9 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         int index = Math.max(0, Math.min(queue.size() - 1, r.optInt("index")));
         player.addListener(listener);
         player.setMediaItems(queue, index, Math.max(0, r.optLong("positionMs")));
-        view.setPlayer(player);
+        view.setPlayer(sound.buttons(player));
+        sound.use(player, this::soundChanged);
+        sound.track(items.get(index).optString("path"));
         boost(r.optInt("boost", 100));
         long left = r.optLong("sleepMs");
         if (left > 0) sleepIn(left);
@@ -257,6 +254,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             report(from.mediaItemIndex, from.positionMs, ended, false, "");
             gestures.resetZoom();
             named();
+            sound.track(items.get(to.mediaItemIndex).optString("path"));
             // The next one goes on where it was left, like in the page.
             long at = ended ? items.get(to.mediaItemIndex).optLong("positionMs") : 0;
             startAt = at;
@@ -340,7 +338,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             Events.post(this, new JSONObject().put("type", "video").put("path", o.optString("path")).put("positionMs", Math.max(0, pos))
                 .put("durationMs", dur).put("finished", finished).put("closed", last)
                 .put("fallback", "page".equals(then) || "video".equals(then)).put("noPicture", "video".equals(then)).put("vertical", vertical).put("lang", chinese ? "zh" : "en").put("mx", "mx".equals(then))
-                .put("sleepMs", sleepAt > 0 ? Math.max(1, sleepAt - System.currentTimeMillis()) : 0)
+                .put("sleepMs", sound.sleepAt > 0 ? Math.max(1, sound.sleepAt - System.currentTimeMillis()) : 0)
                 .put("sleepTrack", player.getPauseAtEndOfMediaItems()));
         } catch (JSONException ignored) { }
     }
@@ -590,7 +588,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         view.setPlayer(null);
         build();
         view.setResizeMode(FITS[fit]);
-        view.setPlayer(player);
+        view.setPlayer(sound.buttons(player));
         named();
         view.showController();
         report(player.getCurrentMediaItemIndex(), player.getCurrentPosition(), false, false, ""); // the page remembers it
@@ -620,7 +618,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private void menu() {
         List<String> names = new ArrayList<>();
         List<Runnable> does = new ArrayList<>();
-        names.add(ui.getString(R.string.sleep) + (sleepAt > 0 ? " · " + Gestures.time(sleepAt - System.currentTimeMillis()) : ""));
+        names.add(ui.getString(R.string.sleep) + (sound.sleepAt > 0 ? " · " + Gestures.time(sound.sleepAt - System.currentTimeMillis()) : ""));
         does.add(this::sleepMenu);
         names.add(ui.getString(R.string.louder) + " · " + boost + " %");
         does.add(this::boostMenu);
@@ -648,9 +646,19 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     }
 
     private void sleepIn(long ms) {
-        handler.removeCallbacks(sleep);
-        sleepAt = ms > 0 ? System.currentTimeMillis() + ms : 0;
-        if (ms > 0) handler.postDelayed(sleep, ms);
+        sound.sleepIn(ms);
+    }
+
+    /** Skip lengths and the cap may be new. */
+    private void soundChanged() {
+        if (closed || view == null) return;
+        if (sound.store.now.volumeCap < 1 && boost > 100) boost(100);
+        view.setPlayer(null);
+        view.setPlayer(sound.buttons(player));
+    }
+
+    @Override public long skipMs(boolean forward) {
+        return sound.skipMs(forward);
     }
 
     private void boostMenu() {
@@ -660,7 +668,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     }
 
     private void boost(int percent) {
-        boost = Math.max(100, Math.min(300, percent));
+        // Below a volume cap of 100 % there is no boost either.
+        boost = sound.store.now.volumeCap < 1 ? 100 : Math.max(100, Math.min(300, percent));
         if (louder != null) {
             louder.release();
             louder = null;
@@ -803,6 +812,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             if (louder != null) louder.release();
             gestures.destroy();
             view.setPlayer(null);
+            sound.stop();
             player.release();
         }
         super.onDestroy();
