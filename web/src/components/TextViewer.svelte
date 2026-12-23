@@ -99,6 +99,7 @@
   .group { display: flex; align-items: center; gap: 2px; }
   .find { flex: 1 1 200px; min-width: 0; }
   .find input { flex: 1; min-width: 0; height: 40px; }
+  @media (max-width: 767px) { .find { flex-basis: 100%; } }
   select { height: 40px; }
   .iconbtn { min-width: 40px; height: 40px; }
   .mono.btn { height: 40px; }
