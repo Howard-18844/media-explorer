@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
@@ -154,7 +155,7 @@
       </div>
     {/if}
   </div>
-  <div class="label" title={tipOf(entry)}>{card.title}</div>
+  <div class="label" lang={jaLang(card.title)} title={tipOf(entry)}>{card.title}</div>
   {#if words}<WorkWords {card} own={tags} />{/if}
 </div>
 

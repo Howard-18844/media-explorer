@@ -784,7 +784,6 @@ export const ZH: Record<string, string> = {
   'Skip': '略過',
   'B': 'B',
   'A': 'A',
-  'Show the player in English': '以英文顯示播放器',
   'Playing from': '播放來源',
   'Now playing': '正在播放',
   'Could not load your playlists.': '無法載入播放清單。',
@@ -1267,4 +1266,5 @@ export const ZH: Record<string, string> = {
   'type a title or a code': '請輸入標題或代碼',
   'request body too large': '傳送的內容太大',
   'setup already completed': '已完成初始設定',
+  'Names of works and tags stay as they are.': '作品和標籤名稱保持原樣。',
 }

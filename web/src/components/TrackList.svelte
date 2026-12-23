@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { t } from '../lib/i18n.svelte'
   import { tick, untrack } from 'svelte'
   import type { Entry } from '../lib/api'
@@ -77,7 +78,7 @@
               <span class="lead" class:on><Icon name="chevron" size={14} /></span>
               <RowThumb entry={e} track />
               <span class="words">
-                <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
+                <span class="name" lang={jaLang(nameOf(e))} title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side"><span>{count(n)}</span>{#if n.ms}<span class="time">{fmtTime(n.ms)}</span>{/if}</span>
               </span>
             </button>
@@ -99,7 +100,7 @@
               </span>
               <RowThumb entry={e} {poster} track />
               <span class="words">
-                <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
+                <span class="name" lang={jaLang(nameOf(e))} title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side">
                   {#if resumeAt(p) > 0}<span class="prog" title={t('Stopped at {time}', { time: fmtTime(p!.positionMs) })}><span style="width:{fraction(p) * 100}%"></span></span>{/if}
                   <span class="time">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>

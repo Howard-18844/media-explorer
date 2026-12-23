@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t as tx } from '../lib/i18n.svelte'
+  import { t as tx, i18n } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { api, type Health, type MetadataStatus, type ServiceSettings, type UserSettings } from '../lib/api'
   import { setOverlay } from '../lib/overlay'
@@ -123,6 +123,11 @@
             <div class="txt"><span class="name">{tx('Theme')}</span><span class="hint">{tx('Black is for OLED screens. For this device.')}</span></div>
             <div class="ctl choice"><Segmented label={tx('Theme')} value={theme.choice} onPick={(v) => theme.set(v)}
               options={[{ v: 'system', label: tx('System') }, { v: 'dark', label: tx('Dark') }, { v: 'light', label: tx('Light') }, { v: 'black', label: tx('Black') }]} /></div>
+          </div>
+          <div class="item">
+            <div class="txt"><span class="name">{tx('Language')}</span><span class="hint">{tx('Names of works and tags stay as they are.')}</span></div>
+            <div class="ctl choice"><Segmented label={tx('Language')} value={i18n.choice} onPick={(v) => void i18n.set(v)}
+              options={[{ v: 'system', label: tx('System') }, { v: 'en', label: 'English' }, { v: 'zh', label: '繁體中文' }]} /></div>
           </div>
         </div>
         {#if canHover}

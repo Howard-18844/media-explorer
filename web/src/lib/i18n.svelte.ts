@@ -47,3 +47,6 @@ export const msg = (key: string): string => key
 
 // locale is what dates and numbers are written in.
 export const locale = (): string => (i18n.lang === 'zh' ? 'zh-HK' : device().startsWith('en') ? device() : 'en-GB')
+
+// jaLang marks a Japanese name (it has kana), so it keeps Japanese letter shapes on a Chinese page.
+export const jaLang = (s: string | undefined): 'ja' | undefined => (s && /[\u3040-\u30ff]/.test(s) ? 'ja' : undefined)

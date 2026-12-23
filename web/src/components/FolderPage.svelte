@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import { tr } from '../lib/translate.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
@@ -122,7 +123,7 @@
         <div class="poster icon"><KindIcon kind={tracks[0]?.kind ?? 'dir'} size={56} />{@render tools()}</div>
       {/if}
       <div class="info">
-        <h1>{name.title}{#if (work || name.code) && !secret}{' '}<span class="hcode"><CodeChip code={work?.code ?? name.code} /></span>{/if}</h1>
+        <h1 lang={jaLang(name.title)}>{name.title}{#if (work || name.code) && !secret}{' '}<span class="hcode"><CodeChip code={work?.code ?? name.code} /></span>{/if}</h1>
         {#if work && !own}<p class="of">{tx('In {name}', { name: sfw.name(data.entry.path, tr(work.title)) })}</p>{/if}
         {#if work}<WorkFacts {work} {secret} playMs={total} {onTerm} />{/if}
         {#if !work || data.entry.tags?.length}
@@ -168,7 +169,7 @@
           <li>
             <button class="folder" data-go={f.offline ? undefined : itemLoc(f.path)} class:off={tileBadges(f, false).offline} onclick={() => onOpenFolder(f)}>
               <span class="fart" data-cover={f.path}>{#if art}<ThumbImg url={art + '&v=256'} kind="dir" iconSize={24} />{:else}<KindIcon kind="dir" size={24} />{/if}</span>
-              <span class="fname" title={tipOf(f)}>{nameOf(f)}</span>
+              <span class="fname" lang={jaLang(nameOf(f))} title={tipOf(f)}>{nameOf(f)}</span>
               {#if f.watched}<span class="seen" role="img" aria-label={tx('Watched')}><Icon name="check" /></span>{:else if f.watchedCount}<span class="part">{f.watchedCount}/{f.mediaCount}</span>{/if}
             </button>
           </li>

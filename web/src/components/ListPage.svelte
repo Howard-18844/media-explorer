@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import { docs, isDoc } from '../lib/docs.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
@@ -197,7 +198,7 @@
           <button class="row" aria-current={player.current?.path === e.path ? 'true' : undefined} onclick={() => open(e)}>
             <span class="th">{#if e.thumb}<ThumbImg url={e.thumb + '&v=256'} kind={e.kind} iconSize={20} />{:else}<KindIcon kind={e.kind} size={20} />{/if}</span>
             <span class="txt">
-              <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
+              <span class="name" lang={jaLang(nameOf(e))} title={tipOf(e)}>{nameOf(e)}</span>
               <span class="sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location?.split('/').pop())}{e.offline ? tx(' · offline') : ''}</span>
             </span>
             <span class="dur">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>

@@ -50,6 +50,10 @@
   --bar-h: 80px;
   color-scheme: dark;
 }
+/* Chinese pages take traditional letter shapes; a Japanese name on one keeps the Japanese shapes.
+   The variables are redone where the language is set, or they would be the root's. */
+:root:lang(zh-Hant) { --font: "Inter UI", "Kana", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans CJK TC", system-ui, sans-serif; }
+:root:lang(zh-Hant) :lang(ja) { --font: "Inter UI", "Kana", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Noto Sans CJK JP", system-ui, sans-serif; --font-display: var(--font); font-family: var(--font); }
 /* The theme is set on <html> before the first paint (public/theme.js); dark is the base. */
 :root[data-theme="light"] {
   --accent: #84601e;

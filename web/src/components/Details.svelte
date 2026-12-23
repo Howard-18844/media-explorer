@@ -19,6 +19,7 @@
 </script>
 
 <script lang="ts">
+  import { jaLang } from '../lib/i18n.svelte'
   import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
@@ -84,7 +85,7 @@
 
 {#snippet name(e: Entry)}
   <span class="words">
-    <span class="t main" title={tipOf(e)}>{nameOf(e)}</span>
+    <span class="t main" lang={jaLang(nameOf(e))} title={tipOf(e)}>{nameOf(e)}</span>
     {#if e.favorite}<span class="fav" role="img" aria-label={t('Favourite')}><Icon name="heart" size={13} fill /></span>{/if}
     {#if e.watched}<span class="seen" role="img" aria-label={t('Watched')}><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}
   </span>
