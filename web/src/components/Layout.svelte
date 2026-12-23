@@ -1084,7 +1084,7 @@
           </div>
         </div>
       {:else if isHome(current)}
-        {#key blockedTags.changed}<Home {libs} onOpen={openContinue} onGo={go} onOffline={offlineToast} />{/key}
+        {#key blockedTags.changed}<Home {libs} onOpen={openContinue} onWork={openWork} onGo={go} onOffline={offlineToast} />{/key}
       {:else if current === DRIVES}
         <DrivesPage {libs} {isAdmin} {view} {hideOffline} signal={volumeSignal?.seq ?? 0} onGo={go} onOffline={offlineToast} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       {:else if isListPage(current)}

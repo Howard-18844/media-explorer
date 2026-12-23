@@ -4,7 +4,8 @@
   import { blockedTags } from '../lib/blocked.svelte'
   import BlockedNote from './BlockedNote.svelte'
   import { onMount } from 'svelte'
-  import { api, type ContinueItem, type Library } from '../lib/api'
+  import { api, type ContinueItem, type Entry, type Library } from '../lib/api'
+  import HomeRows from './HomeRows.svelte'
   import { FAVORITES, HISTORY, PLAYLISTS } from '../lib/nav'
   import { fraction } from '../lib/progress'
   import { player } from '../lib/player.svelte'
@@ -15,15 +16,17 @@
   import { keptLists } from '../lib/kept'
   import { splitCode } from '../lib/code'
 
-  let { libs, onOpen, onGo, onOffline }: {
+  let { libs, onOpen, onWork, onGo, onOffline }: {
     libs: Library[]
     onOpen: (c: ContinueItem) => void
+    onWork: (e: Entry) => void
     onGo: (loc: string) => void
     onOffline: (location: string) => void
   } = $props()
 
   let items = $state.raw<ContinueItem[] | null>(null)
   let failed = $state(false)
+  let choosing = $state(false)
   // A save made this session (e.g. the pause on the way here) may land after the fetch.
   const withLocal = (r: ContinueItem[]) =>
     r.map((c) => {
@@ -44,7 +47,10 @@
   const open = (c: ContinueItem) => (c.entry.offline ? onOffline(c.entry.location || c.entry.path.split('/')[0]) : onOpen(c))
 </script>
 
-<div class="home">
+<div class="home" data-scroll>
+  <div class="top">
+    <button class="btn" onclick={() => (choosing = true)}>Folders</button>
+  </div>
   {#if items === null}
     <div class="lead" aria-hidden="true"><div class="cover wait"></div></div>
   {:else if first}
@@ -108,6 +114,8 @@
     </section>
   {/if}
 
+  <HomeRows {libs} bind:choosing onOpen={onWork} {onGo} />
+
   {#if libs.length}
     <section aria-labelledby="lib-title">
       <h2 id="lib-title">Libraries</h2>
@@ -128,7 +136,9 @@
 </div>
 
 <style>
-  .home { position: relative; isolation: isolate; height: 100%; overflow: hidden auto; padding: 40px clamp(18px, 4vw, 48px) 48px; }
+  .home { --gutter: clamp(18px, 4vw, 48px); position: relative; isolation: isolate; height: 100%; overflow: hidden auto; padding: 16px var(--gutter) 48px; }
+  .top { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+  .top .btn { height: 40px; }
   .glow {
     position: absolute; inset: -60px -60px auto; height: 520px; z-index: -1; filter: blur(70px) saturate(1.35); opacity: 0.38; pointer-events: none;
     -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent);
@@ -183,7 +193,7 @@
   .lname { font-weight: 500; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lcount { color: var(--muted); font-size: 13px; }
   @media (max-width: 767px) {
-    .home { padding: 20px 18px 32px; }
+    .home { --gutter: 18px; padding: 12px 18px 32px; }
     .lead { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-bottom: 30px; }
     h1 { font-size: 25px; }
     .line { margin: 18px 0 16px; max-width: none; }

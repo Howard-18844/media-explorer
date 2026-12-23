@@ -31,6 +31,7 @@ func (s *server) registerHome(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/home", s.getHome)
 	mux.HandleFunc("GET /api/home/filter", s.getHomeFilter)
 	mux.HandleFunc("PUT /api/home/filter", s.putHomeFilter)
+	mux.HandleFunc("GET /api/home/folders", s.findFolders)
 }
 
 // homeRow is a row as it is remembered: paths, not entries, so progress and
@@ -114,6 +115,35 @@ func (s *server) putHomeFilter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// findFolders lists folders of every drive by a part of their name, for
+// choosing what Home takes from. Without one, those at the top.
+func (s *server) findFolders(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	top := q == "" || r.URL.Query().Get("top") == "1"
+	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+	rows, err := s.Store.DB.Query(`SELECT root, rel FROM files WHERE is_dir=1 AND rel<>'' AND name NOT LIKE '.%'
+		AND name LIKE ? ESCAPE '\' AND (NOT ? OR parent_rel='') ORDER BY root, rel LIMIT 100`, like, top)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var root, rel string
+		if err := rows.Scan(&root, &rel); err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		out = append(out, join(root, rel))
+	}
+	if rows.Err() != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"folders": out})
 }
 
 // within is a filter made ready for asking: the folders it allows. nil allows
