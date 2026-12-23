@@ -26,6 +26,8 @@ var langNames = map[string]string{"zh-hant": "Traditional Chinese as used in Tai
 
 const (
 	batchLines = 40
+	batchChars = 6000
+	lineChars  = 500 // a longer line is left as it is
 	around     = 5 // lines before and after that are shown for context
 	retryFirst = 5 * time.Minute
 	retryMost  = time.Hour
@@ -70,13 +72,21 @@ func (t *Translator) woken() chan struct{} {
 	return t.wake
 }
 
+// Resume ends the rest after a service's failures, because the services were
+// set up anew.
+func (t *Translator) Resume() {
+	t.mu.Lock()
+	t.paused = retry{}
+	t.mu.Unlock()
+	t.Wake()
+}
+
 // Wake looks at the tasks again, those waiting for a retry too: something was
-// asked for, or a service was set up.
+// asked for. A service that rests after failures goes on resting.
 func (t *Translator) Wake() {
 	ch := t.woken()
 	t.mu.Lock()
 	clear(t.later)
-	t.paused = retry{}
 	t.mu.Unlock()
 	select {
 	case ch <- struct{}{}:
@@ -187,13 +197,23 @@ func (t *Translator) Step(ctx context.Context) (time.Duration, error) {
 		return 0, err
 	}
 	var batch []int
-	missing := 0
+	missing, size := 0, 0
+	full := false
 	for i := range cues {
-		if !have[i] {
-			missing++
-			if len(batch) < batchLines {
-				batch = append(batch, i)
+		if have[i] {
+			continue
+		}
+		n := utf8.RuneCountInString(cues[i].Text)
+		if n > lineChars { // never sent: '' shows the line as it is
+			if _, err := t.DB.Exec(`INSERT OR REPLACE INTO subtitle_lines(doc,lang,n,text) VALUES(?,?,?,'')`, doc, k.lang, i); err != nil {
+				return 0, err
 			}
+			continue
+		}
+		missing++
+		if full = full || len(batch) == batchLines || size+n > batchChars; !full {
+			batch = append(batch, i)
+			size += n
 		}
 	}
 	if len(batch) == 0 {
@@ -262,40 +282,83 @@ func notSetUp(err error) bool {
 // errUnusable: a service answered, but not with these lines.
 var errUnusable = errors.New("no usable answer")
 
+// refusedAlone is how many single lines are refused, with nothing translated,
+// before the service is taken to refuse everything.
+const refusedAlone = 6
+
 // translate asks for the lines of batch; when the answer won't do, once more
-// in halves. A line no service would do is "". An error means nobody answered:
+// in halves, and when the request is refused, in halves down to the line at
+// fault. A line no service would do is "". An error means nobody answered:
 // the lines not returned are still to do.
 func (t *Translator) translate(ctx context.Context, cues []Cue, batch []int, lang string) (map[int]string, error) {
-	got, err := t.ask(ctx, cues, batch, lang)
-	if err == nil || !errors.Is(err, errUnusable) {
-		return got, err
-	}
 	out := map[int]string{}
-	half := (len(batch) + 1) / 2
-	for _, part := range [][]int{batch[:half], batch[half:]} {
-		if len(part) == 0 {
-			continue
+	got, alone, probed := 0, 0, false
+	keep := func(lines map[int]string) {
+		for n, s := range lines {
+			out[n] = s
+			got++
 		}
-		got, err := t.ask(ctx, cues, part, lang)
+	}
+	var do func(part []int, halved bool) error
+	do = func(part []int, halved bool) error {
+		if _, done := out[part[0]]; done && len(part) == 1 {
+			return nil
+		}
+		lines, err := t.ask(ctx, cues, part, lang)
 		switch {
-		case errors.Is(err, errUnusable):
+		case err == nil:
+			keep(lines)
+			return nil
+		case errors.Is(err, errUnusable) && (halved || len(part) == 1):
 			for _, n := range part {
 				out[n] = ""
 			}
-		case err != nil:
-			return out, err
+			return nil
+		case errors.Is(err, services.ErrRefused) && len(part) == 1:
+			out[part[0]] = ""
+			if alone++; alone >= refusedAlone && got == 0 && !probed {
+				// One more line, from the far end: refused too, and it is not the lines.
+				probed = true
+				lines, err := t.ask(ctx, cues, batch[len(batch)-1:], lang)
+				if err != nil {
+					clear(out)
+					return err
+				}
+				keep(lines)
+			}
+			return nil
+		case errors.Is(err, services.ErrRefused), errors.Is(err, errUnusable):
+			halved = halved || errors.Is(err, errUnusable)
+			half := (len(part) + 1) / 2
+			if err := do(part[:half], halved); err != nil {
+				return err
+			}
+			return do(part[half:], halved)
 		}
-		for n, s := range got {
-			out[n] = s
-		}
+		return err
 	}
-	return out, nil
+	// With one line there is nothing to halve, so it is asked twice.
+	if len(batch) == 1 {
+		lines, err := t.ask(ctx, cues, batch, lang)
+		if errors.Is(err, errUnusable) {
+			return out, do(batch, true)
+		}
+		if err == nil {
+			return lines, nil
+		}
+		if errors.Is(err, services.ErrRefused) {
+			return map[int]string{batch[0]: ""}, nil
+		}
+		return out, err
+	}
+	err := do(batch, false)
+	return out, err
 }
 
 func (t *Translator) ask(ctx context.Context, cues []Cue, batch []int, lang string) (map[int]string, error) {
 	prompt, size := prompt(cues, batch, lang)
 	var failed error = services.ErrNoKey
-	unusable := false
+	unusable, refused := false, false
 	for _, s := range t.Services {
 		answer, err := s.Text(ctx, prompt, 3*size+30*len(batch)+500)
 		if ctx.Err() != nil {
@@ -309,12 +372,17 @@ func (t *Translator) ask(ctx context.Context, cues []Cue, batch []int, lang stri
 			unusable = true
 		case errors.Is(err, metadata.ErrBlocked):
 			unusable = true
+		case errors.Is(err, services.ErrRefused):
+			refused = true
 		case notSetUp(failed) || !notSetUp(err):
 			failed = err // the one that says most
 		}
 	}
 	if unusable {
 		return nil, errUnusable
+	}
+	if refused && notSetUp(failed) { // no other service failed to answer
+		return nil, services.ErrRefused
 	}
 	return nil, failed
 }
@@ -329,7 +397,9 @@ func prompt(cues []Cue, batch []int, lang string) (string, int) {
 	texts := func(from, to int) string {
 		out := []string{}
 		for i := max(0, from); i < min(len(cues), to); i++ {
-			out = append(out, cues[i].Text)
+			if utf8.RuneCountInString(cues[i].Text) <= lineChars {
+				out = append(out, cues[i].Text)
+			}
 		}
 		b, _ := json.Marshal(out)
 		return string(b)

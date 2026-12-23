@@ -161,3 +161,25 @@ func TestTranslate(t *testing.T) {
 		t.Fatal("a short answer was taken")
 	}
 }
+
+func TestARefusedTextDoesNotRestTheService(t *testing.T) {
+	c := setup(t)
+	c.S.Save(services.Change{NVIDIAKey: ptr("k")})
+	status, body := 422, "no"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	NVIDIABase = srv.URL
+	for _, st := range []int{400, 413, 422} {
+		status = st
+		if _, err := (NVIDIA{c}).Text(context.Background(), "x", 10); !errors.Is(err, services.ErrRefused) {
+			t.Fatal(st, err)
+		}
+	}
+	status, body = 400, `{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}`
+	if _, err := (NVIDIA{c}).Text(context.Background(), "x", 10); err == nil || errors.Is(err, services.ErrRefused) {
+		t.Fatal(err)
+	}
+}

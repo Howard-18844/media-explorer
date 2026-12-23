@@ -122,6 +122,10 @@ func (c *Clients) post(ctx context.Context, service, u string, header http.Heade
 	if err != nil {
 		return fmt.Errorf("%s: answer cut off", service)
 	}
+	// A text to translate can be refused for what is in it; Google also
+	// answers 400 for a bad key or an account that is not ready.
+	text := ctx.Value(textKey{}) != nil
+	bad := resp.StatusCode == http.StatusBadRequest && keyRe.Match(raw)
 	switch {
 	case resp.StatusCode == http.StatusOK:
 	case resp.StatusCode == http.StatusPaymentRequired,
@@ -136,13 +140,16 @@ func (c *Clients) post(ctx context.Context, service, u string, header http.Heade
 		}
 		c.S.RestFor(service, wait, "too many requests at once; going on shortly")
 		return services.ErrLimit
-	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
+	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden, text && bad:
 		why := "the key was not accepted"
 		if strings.Contains(string(raw), "FREE_TIER") || strings.Contains(string(raw), "BILLING") || strings.Contains(string(raw), "billing") {
 			why = "the service wants something set up in its account (billing or verification)"
 		}
 		c.S.Rest(service, why)
 		return errors.New(service + ": " + why)
+	case text && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusRequestEntityTooLarge ||
+		resp.StatusCode == http.StatusUnprocessableEntity):
+		return services.ErrRefused // the translator sends less; the service does not rest
 	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusNotFound, resp.StatusCode == http.StatusUnprocessableEntity:
 		// Most likely a model it does not have: nothing more is sent until
 		// the settings change (or a day has passed), so no allowance goes on it.
@@ -209,6 +216,12 @@ Answer with JSON only, no other text: {"title":"","circle":"","code":""}.
 Write the text exactly as printed, in its own language; do not translate. Use "" for anything not on the picture.`
 
 var objRe = regexp.MustCompile(`(?s)\{.*\}`)
+
+// textKey marks a request made by Text.
+type textKey struct{}
+
+// keyRe is a 400 that is about the key or the account, not the request.
+var keyRe = regexp.MustCompile(`(?i)API_KEY_INVALID|API key not valid|API key expired|FAILED_PRECONDITION`)
 
 // quotaRe is an answer that says a day's or month's allowance is used up,
 // rather than too many in a minute.
@@ -304,6 +317,7 @@ func (n NVIDIA) Translate(ctx context.Context, names []string) ([]string, error)
 
 // Text answers a prompt with the text model.
 func (n NVIDIA) Text(ctx context.Context, prompt string, maxTokens int) (string, error) {
+	ctx = context.WithValue(ctx, textKey{}, true)
 	return n.chat(ctx, n.S.Get().NVIDIATextModel, prompt, maxTokens)
 }
 
@@ -333,7 +347,7 @@ func (g Gemini) ReadCover(ctx context.Context, pic []byte) (metadata.CoverText, 
 // Text answers a prompt that asks for JSON.
 func (g Gemini) Text(ctx context.Context, prompt string, maxTokens int) (string, error) {
 	// No token limit: thinking models spend it before they write.
-	return g.generate(ctx, []any{map[string]any{"text": prompt}},
+	return g.generate(context.WithValue(ctx, textKey{}, true), []any{map[string]any{"text": prompt}},
 		map[string]any{"temperature": 0.1, "responseMimeType": "application/json"})
 }
 

@@ -100,7 +100,7 @@ func TestTranslateStopsAtTheLimitAndGoesOn(t *testing.T) {
 		t.Fatal(state, problem, kept, empty)
 	}
 	f.err, f.mangle = nil, nil
-	tr.Wake() // as the next day
+	tr.Resume() // as the next day
 	if state, _, kept, _ := run(t, tr); state != "done" || kept != 60 {
 		t.Fatal(state, kept)
 	}
@@ -149,5 +149,65 @@ func TestAnOutageCostsOneRequest(t *testing.T) {
 	tr.DB.QueryRow(`SELECT COUNT(*) FROM subtitle_tasks WHERE state='waiting'`).Scan(&waiting)
 	if f.calls != 1 || waiting != 2 || state != "waiting" || kept != 0 {
 		t.Fatal(f.calls, waiting, state, kept)
+	}
+}
+
+// picky refuses, as a whole, a request holding a line it will not take.
+type picky struct {
+	fake
+	bad func(line string) bool
+}
+
+func (p *picky) Text(ctx context.Context, prompt string, n int) (string, error) {
+	var lines map[string]string
+	json.Unmarshal([]byte(prompt[strings.LastIndex(prompt, "Lines to translate: ")+20:]), &lines)
+	for _, l := range lines {
+		if p.bad(l) {
+			p.calls++
+			return "", services.ErrRefused
+		}
+	}
+	return p.fake.Text(ctx, prompt, n)
+}
+
+func TestARefusedLineIsFoundAndNothingRests(t *testing.T) {
+	p := &picky{bad: func(l string) bool { return l == "line 7" }}
+	tr := newTranslator(t, 40, p)
+	state, _, kept, empty := run(t, tr)
+	if state != "done" || kept != 40 || empty != 1 || !tr.paused.at.IsZero() || p.calls > 14 {
+		t.Fatal(state, kept, empty, p.calls, tr.paused)
+	}
+}
+
+func TestAServiceThatRefusesEverythingRests(t *testing.T) {
+	p := &picky{bad: func(string) bool { return true }}
+	tr := newTranslator(t, 40, p)
+	state, _, kept, _ := run(t, tr)
+	if state != "waiting" || kept != 0 || tr.paused.at.IsZero() || p.calls > 20 {
+		t.Fatal(state, kept, p.calls)
+	}
+	tr.Wake() // a request does not end the rest
+	if tr.paused.at.IsZero() {
+		t.Fatal("rest ended")
+	}
+}
+
+func TestLongLinesStayAndBatchesAreBounded(t *testing.T) {
+	f := &fake{}
+	tr := newTranslator(t, 0, f)
+	cues := []Cue{{0, 1, strings.Repeat("長", 501)}}
+	for i := range 20 {
+		cues = append(cues, Cue{int64(i + 1), int64(i + 2), strings.Repeat("a", 500)})
+	}
+	tr.Read = func(context.Context, string, string, string, string) ([]Cue, string, error) { return cues, "1", nil }
+	state, _, kept, empty := run(t, tr)
+	if state != "done" || kept != 21 || empty != 1 || fmt.Sprint(f.asked) != "[12 8]" {
+		t.Fatal(state, kept, empty, f.asked)
+	}
+	// Only a long line: done without asking anyone.
+	cues = []Cue{{0, 1, strings.Repeat("b", 501)}}
+	tr.DB.Exec(`UPDATE subtitle_tasks SET state='waiting'`)
+	if state, _, _, _ := run(t, tr); state != "done" || len(f.asked) != 2 {
+		t.Fatal(state, f.asked)
 	}
 }
