@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { docs, isDoc } from '../lib/docs.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { api, type Entry, type PlaylistInfo } from '../lib/api'
   import { PLAYLISTS, playlistId, playlistLoc } from '../lib/nav'
@@ -84,6 +85,7 @@
     const i = tracks.findIndex((t) => t.path === e.path)
     if (i >= 0) play(tracks, i)
     else if (e.offline) onOffline(e.location || e.path.split('/')[0])
+    else if (isDoc(e)) docs.show(e, entries)
   }
   // Changes show at once and are sent one after the other; a refused one loads the list again.
   let queue: Promise<unknown> = Promise.resolve()

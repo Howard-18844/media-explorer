@@ -47,6 +47,7 @@ func (s *server) userFail(w http.ResponseWriter, err error) {
 // sessions: the links it made for outside players and its rows of Home.
 func (s *server) signedOut(user int64) {
 	s.links.drop(user)
+	s.zips.drop(user)
 	s.home.mu.Lock()
 	delete(s.home.made, user)
 	s.home.mu.Unlock()
@@ -145,5 +146,6 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.links.drop(me.ID)
+	s.zips.drop(me.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
