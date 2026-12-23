@@ -50,6 +50,20 @@ final class Offline {
         Files.move(tmp.toPath(), new File(dir, "work.json").toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
+    /** For what the downloader finds out: a pause made meanwhile stays. */
+    static synchronized void stateIfQueued(Context c, String path, String state, String error) {
+        JSONObject w = read(dir(c, path));
+        if (w != null && QUEUED.equals(w.optString("state"))) state(c, path, state, error);
+    }
+
+    /** The list of files made anew, keeping what was set on the work meanwhile. False when it was deleted. */
+    static synchronized boolean replace(File dir, JSONObject made) throws IOException, JSONException {
+        JSONObject old = read(dir);
+        if (old == null) return false;
+        write(dir, made.put("state", old.optString("state")).put("hidden", old.optBoolean("hidden")));
+        return true;
+    }
+
     /** Changes the state of a work, if it is still there. */
     static synchronized void state(Context c, String path, String state, String error) {
         File dir = dir(c, path);

@@ -90,4 +90,19 @@ public class RulesTest {
         assertFalse(Rules.placeGone(302, "{\"error\":\"moved\"}"));
         assertFalse(Rules.placeGone(409, "{\"error\":\"offline\"}"));
     }
+
+    @Test public void downloadRules() {
+        assertEquals(1, Rules.blocked(false, false, false, false));
+        assertEquals(2, Rules.blocked(true, false, false, true));
+        assertEquals(0, Rules.blocked(true, false, true, true));
+        assertEquals(0, Rules.blocked(true, true, false, true));
+        assertEquals(0, Rules.blocked(true, false, false, false));
+        assertEquals("\"a\"", Rules.validator("\"a\"", "Mon"));
+        assertEquals("Mon", Rules.validator("W/\"a\"", "Mon"));
+        assertEquals("", Rules.validator(null, null));
+        assertEquals(0, Rules.writeAt(200, null, 40));
+        assertEquals(40, Rules.writeAt(206, "bytes 40-99/100", 40));
+        assertEquals(-1, Rules.writeAt(206, "bytes 0-99/100", 40));
+        assertEquals(-1, Rules.writeAt(416, null, 40));
+    }
 }

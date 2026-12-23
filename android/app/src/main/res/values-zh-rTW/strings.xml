@@ -100,8 +100,9 @@
     <string name="dl_signin">請先在網頁登入，再試一次。（%1$d）</string>
     <string name="dl_server">伺服器回應 %1$d，請再試一次。</string>
     <string name="dl_broken">下載中斷，請按「繼續」。</string>
-    <string name="dl_offline">沒有網路。連線後請按「繼續」。</string>
-    <string name="dl_wifi">需要 Wi-Fi。連上後請按「繼續」。</string>
+    <string name="dl_offline">等待網路連線</string>
+    <string name="dl_wifi">等待 Wi-Fi</string>
+    <string name="hidden_title">隱藏的標題</string>
     <string name="dl_space">空間不足：還需要 %1$d MB。</string>
     <string name="cannot_play">沒有伺服器時，這支手機無法播放這個檔案。</string>
 </resources>

@@ -705,6 +705,11 @@ public class MainActivity extends Activity {
         });
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        DownloadService.goOn(this); // what was still waiting when the app was last closed
+    }
+
     @Override protected void onPause() {
         super.onPause();
         // The page is left running, so sound goes on with the screen off.

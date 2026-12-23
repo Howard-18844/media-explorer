@@ -4,6 +4,24 @@ package com.davidho.mediaexplorer;
 final class Rules {
     private Rules() {}
 
+    /** Why nothing may be downloaded: 0 it may, 1 no network, 2 Wi-Fi is wanted. Unmetered counts as Wi-Fi. */
+    static int blocked(boolean network, boolean wifi, boolean unmetered, boolean wifiOnly) {
+        if (!network) return 1;
+        return wifiOnly && !wifi && !unmetered ? 2 : 0;
+    }
+
+    /** What to send as If-Range later; "" when the answer names no version. A weak ETag is not allowed there. */
+    static String validator(String etag, String lastModified) {
+        if (etag != null && !etag.isEmpty() && !etag.startsWith("W/")) return etag;
+        return lastModified == null ? "" : lastModified;
+    }
+
+    /** Where in the part the answer's bytes belong, having asked from "asked"; -1: not usable. */
+    static long writeAt(int status, String contentRange, long asked) {
+        if (status == 200) return 0; // the whole file again
+        return status == 206 && asked > 0 && contentRange != null && contentRange.startsWith("bytes " + asked + "-") ? asked : -1;
+    }
+
     /** True when the server's own JSON error says a place will never be taken. */
     static boolean placeGone(int status, String body) {
         if (status != 400 && status != 404 && status != 410) return false;

@@ -86,7 +86,7 @@ public class OfflineActivity extends Activity {
         OfflineAudio.changed = this::showBar;
         String server = getSharedPreferences("app", MODE_PRIVATE).getString("server", null);
         if (server != null) Offline.send(this, new Api(server, CookieManager.getInstance().getCookie(server)));
-        if (Offline.all(this).stream().anyMatch(w -> Offline.QUEUED.equals(w.optString("state")))) DownloadService.run(this);
+        DownloadService.goOn(this);
         again.run();
         showBar();
     }
@@ -147,6 +147,7 @@ public class OfflineActivity extends Activity {
         boolean wifi = DownloadService.wifiOnly(this);
         chip(options, ui.getString(R.string.wifi_only) + " · " + ui.getString(wifi ? R.string.on : R.string.off), false, () -> {
             getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("wifiOnly", !wifi).apply();
+            DownloadService.goOn(this); // a waiting download may be allowed now
             fill();
         });
         list.addView(options);
