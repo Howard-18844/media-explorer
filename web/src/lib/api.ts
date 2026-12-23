@@ -187,7 +187,7 @@ export async function needsSetup(): Promise<boolean> {
 
 export const api = {
   ls: (path: string, sort?: string, order?: string) =>
-    call<{ path: string; entries: Entry[] }>(
+    call<{ path: string; entries: Entry[]; series?: 'on' | 'off' }>(
       'GET',
       `/api/ls?path=${q(path)}` + (sort ? `&sort=${q(sort)}` : '') + (order ? `&order=${q(order)}` : ''),
     ),

@@ -84,8 +84,11 @@ export const isListPage = (loc: string) => loc === PLAYLISTS || loc === HISTORY 
 export const DRIVES = ':drives'
 export const TRENDING = ':trend'
 export const ASK = ':ask'
+// A series made by hand. A folder that is one keeps its own path.
+export const seriesLoc = (id: number) => ':series/' + id
+export const seriesId = (loc: string): number | null => (/^:series\/\d+$/.test(loc) ? Number(loc.slice(8)) : null)
 // loadsItself: a page that asks the server for what it shows, so there is no listing to load for it.
-export const loadsItself = (loc: string) => isHome(loc) || isListPage(loc) || loc === DRIVES || loc === TRENDING || loc === ASK
+export const loadsItself = (loc: string) => isHome(loc) || isListPage(loc) || loc === DRIVES || loc === TRENDING || loc === ASK || seriesId(loc) !== null
 export const isItemPage = (loc: string) => loc.startsWith('item:')
 export const itemLoc = (path: string) => 'item:' + path
 // folderOf: the folder path a location shows ('' for home and libraries).
@@ -106,6 +109,7 @@ export function libraryId(loc: string): number | null {
 export function parentOf(path: string): string | null {
   if (playlistId(path) !== null) return PLAYLISTS
   if (path === TRENDING || path === ASK) return HOME
+  if (seriesId(path) !== null) return FAVORITES
   if (isLibrary(path) || loadsItself(path) || isFavorites(path)) return null
   if (isItemPage(path)) path = path.slice(5)
   const k = path.lastIndexOf('/')
@@ -131,6 +135,7 @@ export function toHash(path: string): string {
   if (path === HISTORY) return '#/history'
   for (const [loc, h] of PAGES) if (path === loc) return h
   if (playlistId(path) !== null) return '#/playlist/' + playlistId(path)
+  if (seriesId(path) !== null) return '#/series/' + seriesId(path)
   if (isItemPage(path)) return '#/i/' + enc(path.slice(5))
   return '#/b/' + enc(path)
 }
@@ -146,6 +151,8 @@ export function fromHash(hash: string): string {
   for (const [loc, h] of PAGES) if (hash === h) return loc
   const pl = /^#\/playlist\/(\d+)$/.exec(hash)
   if (pl) return playlistLoc(Number(pl[1]))
+  const series = /^#\/series\/(\d+)$/.exec(hash)
+  if (series) return seriesLoc(Number(series[1]))
   const item = hash.startsWith('#/i/')
   const pre = item ? '#/i/' : '#/b/'
   if (!hash.startsWith(pre)) return ''
