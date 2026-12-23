@@ -79,6 +79,8 @@ public class MainActivity extends Activity {
     private boolean askedNotify;
     private ValueCallback<Uri[]> chooser; // a file field of the page that waits for its file
 
+    private PlaybackService.Buttons buttons; // the page's own, for the notification
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("app", MODE_PRIVATE);
@@ -96,7 +98,7 @@ public class MainActivity extends Activity {
             }
             return in;
         });
-        PlaybackService.Buttons buttons = (action, pos) -> {
+        buttons = (action, pos) -> {
             try {
                 JSONObject e = new JSONObject().put("type", "media").put("action", action);
                 if (pos >= 0) e.put("positionMs", pos);
@@ -732,9 +734,11 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         Events.listener = null;
         // Audio kept on the phone plays on without this page: its buttons and notification stay.
-        if (OfflineAudio.live != null) OfflineAudio.live.pageButtons = null;
-        else if (PlayerActivity.live == null) {
-            PlaybackService.buttons = null;
+        // A newer window of the app may have set its own already: only this one's are taken back.
+        if (OfflineAudio.live != null) {
+            if (OfflineAudio.live.pageButtons == buttons) OfflineAudio.live.pageButtons = null;
+        } else if (PlayerActivity.live == null) {
+            if (PlaybackService.buttons == buttons) PlaybackService.buttons = null;
             PlaybackService.update(this, null);
         }
         if (PlayerActivity.live == null) Overlay.hide(); // nobody feeds the lyrics window any more

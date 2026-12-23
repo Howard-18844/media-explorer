@@ -184,6 +184,8 @@ public class DownloadService extends Service {
                 // Paused, deleted, the service ends or the network went: the loop sees to it.
             } catch (Api.Failed e) {
                 Offline.stateIfQueued(this, current, Offline.FAILED, say(e.status == 401 ? R.string.dl_signin : R.string.dl_server, e.status));
+            } catch (Changed e) {
+                Offline.stateIfQueued(this, current, Offline.FAILED, say(R.string.dl_broken));
             } catch (IOException e) {
                 // Broke off. Without a network it waits; else a few more tries, as a network that
                 // has just come back may not carry anything yet.
@@ -217,6 +219,9 @@ public class DownloadService extends Service {
             over = true;
         }
     }
+
+    /** The file is not the one that was listed: trying again would bring the same. Resume asks for the list anew. */
+    private static final class Changed extends IOException { }
 
     /** Not a failure: it goes on when the reason is gone. */
     private static final class Stopped extends IOException { }
@@ -336,9 +341,10 @@ public class DownloadService extends Service {
                 if (radio.isHeld()) radio.release();
             }
         }
-        if (part.length() != size) {
-            if (part.length() > size) part.delete(); // the file changed on the server
-            throw new IOException("short");
+        if (part.length() != size) { // the answer ended as it should, but is not the listed file
+            part.delete();
+            tag.delete();
+            throw new Changed();
         }
         if (!part.renameTo(to)) throw new IOException("rename");
         tag.delete();
@@ -363,6 +369,8 @@ public class DownloadService extends Service {
                 tag.delete();
                 throw new IOException("range");
             }
+            long whole = Rules.whole(status, c.getContentLengthLong(), c.getHeaderField("Content-Range"));
+            if (whole >= 0 && whole != size) throw new Changed(); // before the part is touched
             if (at == 0) {
                 part.delete(); // before the new tag: an old piece must never pass for the new file
                 String v = Rules.validator(c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"));

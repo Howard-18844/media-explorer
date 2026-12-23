@@ -4,6 +4,17 @@ package com.davidho.mediaexplorer;
 final class Rules {
     private Rules() {}
 
+    /** How long the whole file is by the answer; -1 when it does not say. */
+    static long whole(int status, long contentLength, String contentRange) {
+        if (status == 200) return contentLength;
+        if (contentRange == null) return -1;
+        try {
+            return Long.parseLong(contentRange.substring(contentRange.indexOf('/') + 1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     /** How much to shrink a picture while reading it, so both sides stay at least "want" pixels. */
     static int sample(int width, int height, int want) {
         int n = 1;

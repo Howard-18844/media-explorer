@@ -107,6 +107,9 @@ public class RulesTest {
         assertEquals("\"a\"", Rules.validator("\"a\"", "Mon"));
         assertEquals("Mon", Rules.validator("W/\"a\"", "Mon"));
         assertEquals("", Rules.validator(null, null));
+        assertEquals(100, Rules.whole(200, 100, null));
+        assertEquals(100, Rules.whole(206, 60, "bytes 40-99/100"));
+        assertEquals(-1, Rules.whole(206, 60, "bytes 40-99/*"));
         assertEquals(0, Rules.writeAt(200, null, 40));
         assertEquals(40, Rules.writeAt(206, "bytes 40-99/100", 40));
         assertEquals(-1, Rules.writeAt(206, "bytes 0-99/100", 40));

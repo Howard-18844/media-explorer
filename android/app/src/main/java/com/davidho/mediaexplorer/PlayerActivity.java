@@ -282,6 +282,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             gestures.resetZoom();
             named();
             sound.track(items.get(to.mediaItemIndex).optString("path"));
+            if (soundPanel != null) soundPanel.fill(); // point A was of the file before
             pictureSubs = false;
             nativeSubs(true); // until the server's list is there
             subs.file(items.get(to.mediaItemIndex), subPref);
@@ -570,12 +571,16 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         ((ViewGroup) view.getParent()).addView(s, full());
     }
 
+    private SoundSheet soundPanel; // while it is open
+
     private void soundSheet() {
         SoundSheet s = new SoundSheet(ui, sound, player::getCurrentPosition, () -> {
+            soundPanel = null;
             sheet = null;
             hideBars();
         });
         open(s.view);
+        soundPanel = s;
     }
 
     private static final DecelerateInterpolator SOFT = new DecelerateInterpolator(2);
