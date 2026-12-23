@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
-  import type { Entry, TermKind } from '../lib/api'
+  import { api, type Entry, type TermKind } from '../lib/api'
   import { actions } from '../lib/actions.svelte'
   import { seriesId } from '../lib/nav'
   import { player } from '../lib/player.svelte'
@@ -16,9 +16,8 @@
 
   // A series: its episodes down the left, a preview of the one pointed at on the right; on a
   // phone one column, where a tapped episode opens in place. at is a folder, or ':series/<id>'.
-  let { at, here = [], onPlay, onOpen, onTerm, onFolders, onDeleted }: {
+  let { at, onPlay, onOpen, onTerm, onFolders, onDeleted }: {
     at: string
-    here?: Entry[] // the folder's own listing
     onPlay: (episodes: Episode[], i: number, title: string) => void
     onOpen: (e: Entry) => void
     onTerm: (kind: TermKind, name: string) => void
@@ -28,6 +27,7 @@
 
   let view = $state.raw<SeriesView | null>(null)
   let error = $state('')
+  let here = $state.raw<Entry[]>([]) // everything in a detected series' folder
   let sel = $state(0) // the episode previewed (phone: opened; -1 none)
   let menu = $state<{ x: number; y: number } | null>(null)
   let list: HTMLOListElement | undefined = $state()
@@ -65,6 +65,8 @@
       const first = !view
       view = v
       error = ''
+      // All files too, which a folder's page does not list; without them there is just no last line.
+      if (v.auto) void api.ls(at).then((l) => { if (n === asked) here = l.entries }, () => {})
       if (first) sel = narrow ? -1 : Math.max(0, nextEpisode(v.episodes.filter((e) => !e.entry.blocked)))
     } catch (e) {
       if (n === asked) error = (e as Error).message || 'Could not load this series.'

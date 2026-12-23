@@ -444,8 +444,6 @@
   const showsSeries = $derived(seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current))))
   // Files shown as a grid or a list: what the view controls of the top bar are about.
   const showsFiles = $derived(searching || current === DRIVES || (isBrowseLoc(current) && !showsSeries))
-  // What the folder of the series page holds, as last listed.
-  const seriesHere = $derived(isItemPage(current) ? folderData?.tree ?? [...(folderData?.folders ?? []), ...(folderData?.tracks ?? [])] : entries)
   const activeTab = $derived<Tab>(searching ? 'search' : tab)
   const atStart = $derived(searching || Object.values(TAB_ROOT).includes(current) || (isListPage(current) && playlistId(current) === null))
   // A search replaces the folder view, so save it just before that happens.
@@ -1225,7 +1223,7 @@
         </div>
       {:else if showsSeries}
         {#key current}
-        <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} here={seriesHere} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
+        <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
           onFolders={(p) => showAs(p, false)} onDeleted={() => go(FAVORITES)} />
         {/key}
       {:else if isItemPage(current) && folderData}
