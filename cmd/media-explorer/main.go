@@ -171,6 +171,8 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		art.C, meta.Then = meta.C, art.Pass
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.Run(ctx) }()
+		wg.Add(1)
+		go func() { defer wg.Done(); meta.RunRankings(ctx) }()
 	}
 
 	ui, err := fs.Sub(web.Dist, "dist")

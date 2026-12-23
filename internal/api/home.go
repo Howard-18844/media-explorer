@@ -32,6 +32,7 @@ func (s *server) registerHome(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/home/filter", s.getHomeFilter)
 	mux.HandleFunc("PUT /api/home/filter", s.putHomeFilter)
 	mux.HandleFunc("GET /api/home/folders", s.findFolders)
+	mux.HandleFunc("GET /api/trending", s.getTrending)
 }
 
 // homeRow is a row as it is remembered: paths, not entries, so progress and
@@ -350,7 +351,8 @@ func (d *Deps) homeSigns(uid int64) (hard, soft string, err error) {
 			||'|'||(SELECT count(*)||','||total(stars*rowid) FROM ratings WHERE user_id=?1)
 			||'|'||(SELECT count(*)||','||total(plays) FROM play_history WHERE user_id=?1)
 			||'|'||(SELECT count(*) FROM watched WHERE user_id=?1)
-			||'|'||(SELECT count(*)||','||total(weight) FROM taste_terms WHERE user_id=?1)`, uid, homeFilterKey).Scan(&hard, &soft)
+			||'|'||(SELECT count(*)||','||total(weight) FROM taste_terms WHERE user_id=?1)
+			||'|'||(SELECT total(at) FROM ranking_tries)`, uid, homeFilterKey).Scan(&hard, &soft)
 	return hard, soft, err
 }
 

@@ -10,6 +10,7 @@
   import Tabs from './Tabs.svelte'
   import ListTabs from './ListTabs.svelte'
   import DrivesPage from './DrivesPage.svelte'
+  import TrendingPage from './TrendingPage.svelte'
   import ListPage from './ListPage.svelte'
   import PlaylistDialog from './PlaylistDialog.svelte'
   import Home from './Home.svelte'
@@ -1085,6 +1086,8 @@
         </div>
       {:else if isHome(current)}
         {#key blockedTags.changed}<Home {libs} onOpen={openContinue} onWork={openWork} onGo={go} onOffline={offlineToast} />{/key}
+      {:else if current === TRENDING}
+        <TrendingPage onOpen={openWork} />
       {:else if current === DRIVES}
         <DrivesPage {libs} {isAdmin} {view} {hideOffline} signal={volumeSignal?.seq ?? 0} onGo={go} onOffline={offlineToast} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       {:else if isListPage(current)}

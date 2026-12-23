@@ -7,7 +7,11 @@ export type HomeRow = { id: string; kind: string; name?: string; about?: Entry; 
 // Folders are "root/rel", libraries "lib:ID"; an empty list means everywhere.
 export type HomeFilter = { default: string[]; rows: Record<string, string[]> }
 
+export type Period = 'day' | 'week' | 'month' | 'year'
+export type Place = { pos: number; code: string; title: string; circle?: string; owned: boolean; entry?: Entry }
+
 export const homeApi = {
+  trending: (period: Period) => call<{ works: Place[] }>('GET', '/api/trending?period=' + period),
   rows: () => call<{ rows: HomeRow[] }>('GET', '/api/home'),
   filter: () => call<HomeFilter>('GET', '/api/home/filter'),
   setFilter: (f: HomeFilter) => call<void>('PUT', '/api/home/filter', f),
