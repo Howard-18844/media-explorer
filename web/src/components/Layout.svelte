@@ -5,6 +5,7 @@
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
   import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, folderOf, childToward, FAVORITES, isFavorites, HISTORY, PLAYLISTS, isListPage } from '../lib/nav'
   import { actions } from '../lib/actions.svelte'
+  import FloatingLyrics from './FloatingLyrics.svelte'
   import ListPage from './ListPage.svelte'
   import PlaylistDialog from './PlaylistDialog.svelte'
   import Home from './Home.svelte'
@@ -1021,6 +1022,8 @@
     <div class="backdrop" onclick={() => { treeOpen = false; previewOpen = false }}></div>
   {/if}
 </div>
+
+<FloatingLyrics />
 
 <style>
   .app { --safe-left: env(safe-area-inset-left); --safe-right: env(safe-area-inset-right); --safe-bottom: env(safe-area-inset-bottom); }

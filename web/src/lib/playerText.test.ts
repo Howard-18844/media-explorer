@@ -25,7 +25,7 @@ it('turns what the server adds to a subtitle label, not its name', () => {
 it('has Chinese for every word the player shows', () => {
   const read = (f: string) => readFileSync(`src/${f}`, 'utf8')
   const used = new Set<string>()
-  for (const f of ['PlayerBar', 'PlayerMore', 'PlayerStage', 'MarkButtons', 'Stars', 'BarPanel', 'SoundPanel', 'SoundControls', 'EqEditor', 'SubsLook', 'HearingDialog', 'HearingChart', 'HearingTones', 'HearingMatch', 'SoundSettings', 'SubsPanel']) {
+  for (const f of ['PlayerBar', 'PlayerMore', 'PlayerStage', 'MarkButtons', 'Stars', 'BarPanel', 'SoundPanel', 'SoundControls', 'EqEditor', 'SubsLook', 'HearingDialog', 'HearingChart', 'HearingTones', 'HearingMatch', 'SoundSettings', 'SubsPanel', 'FloatingLine', 'FloatingLyrics']) {
     for (const call of read(`components/${f}.svelte`).matchAll(/say\(([^()]*(?:\([^()]*\))?[^()]*)\)/g))
       for (const m of call[1].matchAll(/'((?:[^'\\]|\\.)+)'|"([^"]+)"/g)) used.add(m[1] ?? m[2])
   }

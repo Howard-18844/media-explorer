@@ -4,6 +4,7 @@
   import { say, sayTrack } from '../lib/playerText.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import { subsApi, workOf, type Lang, type Match, type Show, type Translation } from '../lib/subsApi'
+  import { subsNow } from '../lib/subsNow.svelte'
   import type { SubTrack } from '../lib/subtitles'
   import BarPanel from './BarPanel.svelte'
   import SubsLook from './SubsLook.svelte'
@@ -243,6 +244,9 @@
           {#each ENCODINGS as c (c)}<option value={c}>{c}</option>{/each}
         </select>
       </label>
+    {/if}
+    {#if track && !track.untimed}
+      <button class="link" aria-pressed={subsNow.open} onclick={() => subsNow.toggle()}><span>{say(subsNow.open ? 'Close floating lyrics' : 'Floating lyrics')}</span></button>
     {/if}
     <button class="link" onclick={() => (view = 'look')}><span>{say('Subtitle look')}</span><Icon name="chevron" size={14} /></button>
   {/if}

@@ -246,6 +246,9 @@ export const ZH: Record<string, string> = {
   'MX Player could not play this file.': 'MX Player 無法播放此檔案。',
   'MX Player is not installed on this phone.': '這部手機沒有安裝 MX Player。',
   // the subtitle panel
+  'Floating lyrics': '浮動歌詞',
+  'Close floating lyrics': '關閉浮動歌詞',
+  'Floating lyrics, move with the arrow keys': '浮動歌詞，可用方向鍵移動',
   'In the video': '影片內',
   'Added': '自行加入',
   'Found in your folders': '在資料夾中找到',
