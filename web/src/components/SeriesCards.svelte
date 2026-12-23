@@ -7,7 +7,12 @@
 
   // The series made by hand, above a listing: all of them (parent null, in My list), or those
   // whose folders all lie in this one.
-  let { parent, onGo }: { parent: string | null; onGo: (loc: string) => void } = $props()
+  let { parent, onGo, count = $bindable(-1) }: {
+    parent: string | null
+    onGo: (loc: string) => void
+    count?: number // how many are shown; -1 until they are known
+  } = $props()
+  let known = $state(false)
 
   let all = $state.raw<SeriesCard[]>([])
   $effect(() => {
@@ -16,9 +21,11 @@
     seriesApi.list().then(async (l) => {
       await sfw.know(l.flatMap((s) => (s.cover ? [s.cover] : [])))
       all = l
-    }, () => (all = []))
+      known = true
+    }, () => { all = []; known = true })
   })
   const shown = $derived(parent === null ? all : all.filter((s) => s.parent === parent))
+  $effect(() => { count = known ? shown.length : -1 })
 </script>
 
 {#if shown.length}

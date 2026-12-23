@@ -10,6 +10,7 @@
   import { keptLists } from '../lib/kept'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import Empty from './Empty.svelte'
 
   // All playlists, one playlist, or the play history: lists kept in their own order.
   let { loc, onGo, onOffline, onToast }: {
@@ -76,6 +77,8 @@
   }
 
   const tracks = $derived(playable(entries))
+  // Nothing to show: then only one message, without counts or buttons that could do nothing.
+  const empty = $derived(ready && !error && (loc === PLAYLISTS ? !lists.length : !entries.length))
   const total = $derived(entries.reduce((n, e) => n + (e.durationMs ?? 0), 0))
   function play(list: Entry[], i: number, shuffle = false) {
     if (shuffle) player.setShuffle(true)
@@ -134,14 +137,24 @@
   }
 </script>
 
-<div class="page" data-scroll>
+{#snippet createForm()}
+  <form onsubmit={(e) => { e.preventDefault(); if (newName.trim()) void create() }}>
+    <input class="field" placeholder="New playlist" aria-label="New playlist name" maxlength="100" required bind:value={newName} />
+    <button class="btn primary">Create</button>
+  </form>
+{/snippet}
+
+<div class="page" class:empty data-scroll>
   {#if loc === PLAYLISTS}
-    <form onsubmit={(e) => { e.preventDefault(); if (newName.trim()) void create() }}>
-      <input class="field" placeholder="New playlist" aria-label="New playlist name" maxlength="100" bind:value={newName} />
-      <button class="btn primary" disabled={!newName.trim()}>Create</button>
-    </form>
-    {#if error}<p class="none" role="alert">{error}</p>
-    {:else if ready && !lists.length}<p class="none">No playlists yet. Create one here, or use “Add to playlist” on a file or folder.</p>{/if}
+    {#if empty}
+      <Empty icon="list">
+        <p>No playlists yet. Use “Add to playlist” on a file or folder, or start one here.</p>
+        {@render createForm()}
+      </Empty>
+    {:else}
+      {@render createForm()}
+    {/if}
+    {#if error}<p class="none" role="alert">{error}</p>{/if}
     <ul>
       {#each lists as l (l.id)}
         <li><button class="row" onclick={() => onGo(playlistLoc(l.id))}>
@@ -158,18 +171,25 @@
         <button class="btn" type="button" onclick={() => (renaming = null)}>Cancel</button>
       </form>
     {:else if id !== null}<h1>{title || 'Playlist'}</h1>{/if}
-    {#if ready && !error}<p class="sub">{entries.length} {entries.length === 1 ? 'file' : 'files'}{total ? ' · ' + fmtTime(total) : ''}{gone ? ` · ${gone} can't be found right now` : ''}</p>{/if}
-    <div class="acts">
-      <button class="btn primary" disabled={!tracks.length} onclick={() => play(tracks, 0)}>Play</button>
-      <button class="btn" disabled={tracks.length < 2} onclick={() => play(tracks, Math.floor(Math.random() * tracks.length), true)}>Shuffle</button>
-      {#if id !== null}<button class="btn" onclick={() => (renaming = title)}>Rename</button>{/if}
-      <button class="btn" class:danger={sure} disabled={id === null && !entries.length} onclick={remove}>
-        {sure ? (id !== null ? 'Delete this playlist?' : 'Clear it all?') : id !== null ? 'Delete' : 'Clear'}
-      </button>
-      {#if sure}<button class="btn" onclick={() => (sure = false)}>Keep</button>{/if}
-    </div>
+    {#if ready && !error && !empty}<p class="sub">{entries.length} {entries.length === 1 ? 'file' : 'files'}{total ? ' · ' + fmtTime(total) : ''}{gone ? ` · ${gone} can't be found right now` : ''}</p>{/if}
+    {#if !empty || id !== null}
+      <div class="acts">
+        {#if !empty}
+          <button class="btn primary" disabled={!tracks.length} onclick={() => play(tracks, 0)}>Play</button>
+          <button class="btn" disabled={tracks.length < 2} onclick={() => play(tracks, Math.floor(Math.random() * tracks.length), true)}>Shuffle</button>
+        {/if}
+        {#if id !== null}<button class="btn" onclick={() => (renaming = title)}>Rename</button>{/if}
+        <button class="btn" class:danger={sure} onclick={remove}>
+          {sure ? (id !== null ? 'Delete this playlist?' : 'Clear it all?') : id !== null ? 'Delete' : 'Clear'}
+        </button>
+        {#if sure}<button class="btn" onclick={() => (sure = false)}>Keep</button>{/if}
+      </div>
+    {/if}
     {#if error}<p class="none" role="alert">{error}</p>
-    {:else if ready && !entries.length}<p class="none">{id !== null ? 'Nothing in here yet. Use “Add to playlist” on a file or folder.' : 'Nothing played yet.'}</p>{/if}
+    {:else if empty}
+      {#if id !== null}<Empty icon="list"><p>Nothing in here yet. Use “Add to playlist” on a file or folder.</p></Empty>
+      {:else}<Empty icon="clock"><p>Nothing played yet. Play a video or a song and it is listed here.</p></Empty>{/if}
+    {/if}
     <ol>
       {#each entries as e, i (e.path)}
         <li class:off={e.offline}>
@@ -194,6 +214,11 @@
 
 <style>
   .page { height: 100%; overflow: hidden auto; padding: 16px clamp(16px, 4vw, 40px) 40px; }
+  /* The message of an empty list takes the middle of what is left. */
+  .page.empty { display: flex; flex-direction: column; }
+  .page.empty > :global(.nothing) { flex: 1; min-height: auto; }
+  .page.empty form { justify-content: center; }
+  .page.empty > :global(.nothing form) { max-width: 360px; margin: 0; }
   h1 { margin: 0 0 8px; font: 600 28px/1.2 var(--font-display); letter-spacing: -0.022em; word-break: break-word; }
   .sub { margin: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   form, .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; max-width: 480px; }

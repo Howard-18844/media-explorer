@@ -33,3 +33,27 @@ export function prevIndex(i: number, len: number, posSec: number, order: number[
   if (posSec > 3 || at <= 0) return { index: i, restart: true }
   return { index: order ? order[at - 1] : at - 1, restart: false }
 }
+
+// workQueue: the queue of a work, without its PV and without second copies of a track in another
+// format (same name without the extension, same length within a second). The copy next to the
+// pressed track stays; the pressed track itself always does, and so does what has no known length.
+export function workQueue(list: Entry[], pressed: Entry, pv?: string): Entry[] {
+  const cut = (e: Entry) => {
+    const dot = e.name.lastIndexOf('.')
+    return dot > 0 ? [e.name.slice(0, dot).toLowerCase(), e.name.slice(dot + 1).toLowerCase()] : [e.name.toLowerCase(), '']
+  }
+  const dir = (e: Entry) => e.path.slice(0, e.path.lastIndexOf('/'))
+  const near = (e: Entry) => (e.path === pressed.path ? 0 : dir(e) === dir(pressed) ? 1 : 2)
+  const kept = new Map<string, { ext: string; ms: number }[]>() // by name without extension
+  const out = new Set<string>()
+  for (const e of [...list].sort((a, b) => near(a) - near(b))) {
+    if (e.path !== pressed.path && e.path === pv) continue
+    const [name, ext] = cut(e)
+    const ms = e.durationMs ?? 0
+    const same = kept.get(name) ?? []
+    if (e.path !== pressed.path && ms && same.some((k) => k.ext !== ext && k.ms && Math.abs(k.ms - ms) <= 1000)) continue
+    kept.set(name, [...same, { ext, ms }])
+    out.add(e.path)
+  }
+  return list.filter((e) => out.has(e.path))
+}

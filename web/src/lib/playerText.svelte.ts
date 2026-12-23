@@ -25,6 +25,8 @@ export const ZH: Record<string, string> = {
   'Original': '原始',
   'How the server is sending this file': '伺服器傳送此檔案的方式',
   'Direct': '直接播放',
+  'Playing: original file': '播放：原始檔案',
+  'Playing: converted': '播放：已轉檔',
   'Remux': '重新封裝',
   'Converting audio': '轉換音訊',
   'Transcoding': '轉檔',

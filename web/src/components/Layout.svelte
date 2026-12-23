@@ -28,6 +28,7 @@
   import CoverDialog from './CoverDialog.svelte'
   import PlayerStage from './PlayerStage.svelte'
   import PlayerBar from './PlayerBar.svelte'
+  import Empty from './Empty.svelte'
   import Playlist from './Playlist.svelte'
   import SearchBar from './SearchBar.svelte'
   import TagDialog from './TagDialog.svelte'
@@ -35,7 +36,8 @@
   import { player } from '../lib/player.svelte'
   import { native } from '../lib/native'
   import { watchActivity } from '../lib/active'
-  import { playable } from '../lib/playlist'
+  import { playable, workQueue } from '../lib/playlist'
+  import { firstTrack } from '../lib/covers'
   import { tracksOf } from '../lib/tree'
   import { debounce } from '../lib/debounce'
   import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, search, searchActive, searchQuery, type Filters, type SearchSort } from '../lib/search'
@@ -68,9 +70,17 @@
   let canBack = $state(false)
   let canForward = $state(false)
   let entries = $state.raw<Entry[]>([]) // always replaced, never changed in place
+  let entriesFor = $state('') // the location they were last loaded for
+  let favSeries = $state(-1) // series cards above the favourites
   let folderSeries = $state('') // 'on': the folder is shown as a series; 'off': someone chose folders
   let pathError = $state('')
   let previewOpen = $state(false)
+  // The desktop's side pane can be shut to give the listing its room; remembered on this device.
+  let paneShut = $state(readFlag('me.paneShut'))
+  function setPane(shut: boolean) {
+    paneShut = shut
+    try { localStorage.setItem('me.paneShut', shut ? '1' : '0') } catch { /* storage unavailable */ }
+  }
   let treeWidth = $state(readWidth())
   let roots: string[] = []
   let view = $state<UserSettings['view']>('grid')
@@ -253,7 +263,7 @@
   }
   // Once per page session, if sound is on but the page was never clicked, say how to enable it.
   $effect(() => {
-    if (sound.needsHint(settings)) {
+    if (sound.needsHint(settings) && matchMedia('(hover: hover)').matches) { // nothing to hover with on touch
       sound.markHintShown()
       toast = 'Click anywhere once to allow hover sound'
     }
@@ -266,6 +276,7 @@
   function showEntry(e: Entry) {
     previewEntry = e
     previewOpen = true
+    if (paneShut) setPane(false)
   }
 
   // Folder pages: the open page's data, and a track to point out (from Continue watching).
@@ -327,7 +338,7 @@
   function playFolder(t: Entry, startMs?: number) {
     const d = folderData
     if (!d) return
-    const queue = playable(tracksOf(d))
+    const queue = workQueue(playable(tracksOf(d)), t, d.pv?.entry?.path)
     const i = queue.findIndex((x) => x.path === t.path)
     if (i < 0) {
       if (t.offline) offlineToast(t.location || t.path.split('/')[0])
@@ -377,7 +388,7 @@
   async function playWork(e: Entry) {
     if (e.kind !== 'dir') return void player.play([e], 0, { folder: parentOf(e.path) ?? '', title: nameOf(e) })
     if (!(await go(itemLoc(e.path)))) return
-    const t = folderData?.entry.path === e.path ? playable(tracksOf(folderData))[0] : undefined
+    const t = folderData?.entry.path === e.path ? firstTrack(playable(tracksOf(folderData)), folderData.pv, false) : undefined
     if (t) playFolder(t)
   }
   // openWork: a work offered on another's page; one that is a single file is pointed out in its folder.
@@ -430,6 +441,17 @@
   let searchErr = $state('')
   let searchNonce = $state(0)
   const searching = $derived(filtersOpen || searchActive(searchQ, filters))
+  // A series folder looked into for its other files: for this visit only, the saved choice stays.
+  let foldersFor = $state('')
+  $effect(() => { if (foldersFor && folderOf(current) !== foldersFor) foldersFor = '' })
+  async function lookInside(path: string) {
+    foldersFor = path
+    if (isItemPage(current)) await go(path)
+  }
+  const showsSeries = $derived(seriesId(current) !== null || (folderSeries === 'on' && foldersFor !== folderOf(current) && (isBrowseLoc(current) || isItemPage(current))))
+  const favEmpty = $derived(isFavorites(current) && entriesFor === current && !entries.length && favSeries === 0)
+  // Files shown as a grid or a list: what the view controls of the top bar are about.
+  const showsFiles = $derived(searching || current === DRIVES || (isBrowseLoc(current) && !showsSeries && !favEmpty))
   const activeTab = $derived<Tab>(searching ? 'search' : tab)
   const atStart = $derived(searching || Object.values(TAB_ROOT).includes(current) || (isListPage(current) && playlistId(current) === null))
   // A search replaces the folder view, so save it just before that happens.
@@ -662,8 +684,9 @@
   const watchedToggle = $derived({ label: 'Hide watched', on: hideWatched, title: 'Leave out what you have finished', onToggle: toggleHideWatched })
   const toggles = $derived([
     watchedToggle,
-    { label: 'Hide offline drives', on: hideOffline, title: 'Leave out what is on drives that are not connected',
-      onToggle: () => setHideOffline(!hideOffline) },
+    // Only where something is on a drive that is not connected.
+    ...(entries.some((e) => e.offline) ? [{ label: 'Hide offline drives', on: hideOffline, title: 'Leave out what is on drives that are not connected',
+      onToggle: () => setHideOffline(!hideOffline) }] : []),
   ])
   // Every file below the open folder in one list.
   let opening = $state(false)
@@ -818,6 +841,7 @@
     const kept = fresh ? undefined : pages.get(path)
     if (kept) {
       apply(kept)
+      entriesFor = path
       pathError = goneAt = ''
       fromMemory = true
       recheck(path)
@@ -829,6 +853,7 @@
       coming.delete(path)
       if (seq !== loadSeq) return 'stale'
       apply(l)
+      entriesFor = path
       pathError = goneAt = ''
       fromMemory = false
       if (early) recheck(path)
@@ -1163,8 +1188,8 @@
 <div class="app" class:inapp={!!native && !player.fullscreen} class:fs={player.fullscreen} class:hidectl={player.controlsHidden}
   onpointerdowncapture={pressed}
   onpointermove={(e) => { if (player.fullscreen && e.pointerType === 'mouse') player.poke() }}>
-  <Toolbar bind:this={toolbar} path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} canBack={canBack || (narrow && !atStart)} {canForward} start={atStart} listing={searching || isBrowseLoc(current) || current === DRIVES} canUp={parentOf(current) !== null}
-    onBack={back} onForward={forward} onUp={up} onGo={(p) => go(p)} {username} {onLogout} {view} {tileSize} onView={setView} onSize={setSize}
+  <Toolbar bind:this={toolbar} path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} canBack={canBack || (narrow && !atStart)} {canForward} start={atStart} listing={showsFiles} canUp={parentOf(current) !== null}
+    onBack={back} onForward={forward} onUp={up} onGo={(p) => go(p)} {view} {tileSize} onView={setView} onSize={setSize}
     hoverSound={settings.hoverSound} onToggleSound={toggleSound} onSettings={() => (settingsOpen = true)}
     search={searchQ} onSearch={(q) => { searchQ = q; searchEdits++ }} onSearchClear={() => (filtersOpen ? (searchQ = '') : clearSearch())}
     filtersOpen={searching} onFilters={() => { if (searching) clearSearch(true); else openSearch() }}
@@ -1204,10 +1229,10 @@
           {#if playlistId(current) === null}<ListTabs loc={current} onGo={go} />{/if}
           <div class="grow"><ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} /></div>
         </div>
-      {:else if seriesId(current) !== null || (folderSeries === 'on' && (isBrowseLoc(current) || isItemPage(current)))}
+      {:else if showsSeries}
         {#key current}
         <SeriesPage at={seriesId(current) !== null ? current : folderOf(current)} onPlay={playSeries} onOpen={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : void go(itemLoc(e.path)))} onTerm={showTerm}
-          onFolders={(p) => showAs(p, false)} onDeleted={() => go(FAVORITES)} />
+          onFolders={(p) => showAs(p, false)} onRest={lookInside} onDeleted={() => go(FAVORITES)} />
         {/key}
       {:else if isItemPage(current) && folderData}
         <!-- A page of its own for each folder: going from one work to another starts at the top. -->
@@ -1218,25 +1243,33 @@
       {:else}
         <div class="col">
         {#if isFavorites(current)}<ListTabs loc={current} onGo={go} />{/if}
-        {#if isFavorites(current)}<SeriesCards parent={null} onGo={go} />{:else if !isLibrary(current)}<SeriesCards parent={current} onGo={go} />{/if}
+        {#if isFavorites(current)}<SeriesCards parent={null} onGo={go} bind:count={favSeries} />{:else if !isLibrary(current)}<SeriesCards parent={current} onGo={go} />{/if}
         <div class="grow">
+        {#if favEmpty}
+          <Empty icon="heart"><p>No favourites yet. Use the heart on a file or folder to add it.</p></Empty>
+        {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => showAs(current, true) }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+          onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...(folderSeries === 'off' || foldersFor === current ? [...toggles, { label: 'Show as series', on: false, title: 'Show this folder as a series', onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? 'Everything here is hidden by the filters above.' : isFavorites(current) ? 'No favourites yet. Use the heart on a file or folder to add it.' : 'This folder is empty'}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
+        {/if}
         </div>
         </div>
       {/if}
       {#if player.active}<PlayerStage visible={player.viewOpen} onMark={mark} />{/if}
     </main>
-    <aside class="preview" class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || folderSeries === 'on')} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+    <aside class="preview" class:shut={paneShut && !player.viewOpen} class:open={previewOpen} class:spare={!searching && !player.viewOpen && (loadsItself(current) || isItemPage(current) || showsSeries || favEmpty)} aria-label={player.viewOpen ? 'Playlist' : 'Preview'}>
+      {#if !player.viewOpen}
+        <button class="iconbtn paneb" aria-label={paneShut ? 'Show the details pane' : 'Hide the details pane'} title={paneShut ? 'Show details' : 'Hide details'} aria-expanded={!paneShut} onclick={() => setPane(!paneShut)}><Icon name={paneShut ? 'left' : 'chevron'} /></button>
+      {/if}
       {#if player.viewOpen}
         <Playlist />
       {:else}
         <PreviewPane entry={shown} selection={selected} onPlay={previewPlay} onTagsChanged={tagsChanged} onMark={mark} onTerm={showTerm} onWork={workChanged} />
       {/if}
     </aside>
+    {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   </div>
   <PlayerBar />
   {#if narrow && !player.viewOpen && !player.fullscreen}<Tabs bottom tab={activeTab} onPick={pickTab} />{/if}
@@ -1264,7 +1297,6 @@
   {#if actions.cover}
     {#key actions.cover}<CoverDialog {...actions.cover} onChanged={coversChanged} onToast={(m) => (toast = m)} onClose={() => (actions.cover = null)} />{/key}
   {/if}
-  {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   {#if previewOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (previewOpen = false)}></div>
@@ -1306,6 +1338,15 @@
   .preview { width: 300px; flex: none; overflow: hidden; }
   /* Pages where nothing can be selected use the whole width. */
   @media (min-width: 768px) { .preview.spare { width: 12px; visibility: hidden; } }
+  .paneb { position: absolute; top: 6px; right: 6px; z-index: 2; width: 32px; height: 32px; color: var(--muted); }
+  @media (min-width: 768px) {
+    .preview { position: relative; }
+    .preview.shut:not(.spare) { width: 44px; }
+    .preview.shut:not(.spare) > :global(:not(.paneb)) { display: none; }
+    /* Without the player bar the panel keeps the gap it has at its sides. */
+    .app:not(.fs):has(> :global(footer.bar.idle)) main { margin-bottom: 12px; }
+  }
+  @media (max-width: 767px) { .paneb { display: none; } }
   .preview { user-select: text; -webkit-user-select: text; }
   .app.fs { position: fixed; inset: 0; z-index: 50; }
   /* Fullscreen: the bar floats over the bottom of the video on a dark fade and hides when idle. */

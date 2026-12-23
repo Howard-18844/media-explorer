@@ -3,7 +3,7 @@
   import { blockedTags } from '../lib/blocked.svelte'
   import { near } from '../lib/near'
   import { nameOf, sfw } from '../lib/sfw.svelte'
-  import { rowTitle, whyLine, type HomeRow } from '../lib/home'
+  import { rowTitle, sharedWhy, whyLine, type HomeRow } from '../lib/home'
   import WorkCard from './WorkCard.svelte'
   import Icon from './Icon.svelte'
 
@@ -15,6 +15,9 @@
   let count = $state(10) // how many cards have been built
   const entries = $derived(row.entries.filter((e) => blockedTags.show || !e.blocked))
   const title = $derived(rowTitle(row, entries.some((e) => sfw.hides(e.path)), row.about ? nameOf(row.about) : ''))
+
+  const shared = $derived(sharedWhy(row))
+  const reason = (e: Entry) => { const l = whyLine(row.why[e.path]); return shared.has(l) ? '' : l }
 
   // More cards as the row is pushed along, so pictures are loaded only near what is looked at.
   function more() {
@@ -48,7 +51,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <ul bind:this={list} data-row={row.id} onscroll={more} onkeydown={keys}>
           {#each entries as e, i (e.path)}
-            <li>{#if i < count}<WorkCard entry={e} why={whyLine(row.why[e.path])} small={width < 768} {onOpen} />{/if}</li>
+            <li>{#if i < count}<WorkCard entry={e} why={reason(e)} small={width < 768} {onOpen} />{/if}</li>
           {/each}
         </ul>
         <button class="arrow back" tabindex="-1" aria-label="Scroll back" onclick={() => push(-1)}><Icon name="chevron" /></button>
