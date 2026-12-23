@@ -147,8 +147,12 @@ final class Offline {
                     api.call("PUT", "/api/progress", new JSONObject().put("path", path).put("positionMs", p.optLong("positionMs"))
                         .put("durationMs", p.optLong("durationMs")).put("at", p.optLong("at")).toString());
                 } catch (Api.Failed e) {
-                    // Signed out or a fault: another time. Anything else would never be taken: let it go.
-                    if (e.status == 401 || e.status == 403 || e.status >= 500) return;
+                    // Only the server itself saying this place will never be taken lets it go. A redirect,
+                    // a sign-in page or a proxy's answer says nothing about the place: it is kept.
+                    if (!Rules.placeGone(e.status, e.body)) {
+                        if (e.status < 400 || e.status == 401 || e.status == 403 || e.status >= 500) return;
+                        continue; // this one waits (its drive is away); the others may go
+                    }
                 } catch (IOException | JSONException e) {
                     return; // no server
                 }

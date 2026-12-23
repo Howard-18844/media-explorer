@@ -79,4 +79,15 @@ public class RulesTest {
         assertEquals("1:02:03", Gestures.time(3_723_000));
         assertEquals("0:09", Gestures.time(9_900));
     }
+
+    @Test public void placesAreOnlyDroppedOnTheServersOwnWord() {
+        assertTrue(Rules.placeGone(404, "{\"error\":\"not found\"}"));
+        assertTrue(Rules.placeGone(400, "{\"error\":\"not an audio or video file\"}"));
+        assertTrue(Rules.placeGone(410, "{\"error\":\"gone\"}"));
+        assertFalse(Rules.placeGone(404, "<html>Not here</html>"));
+        assertFalse(Rules.placeGone(404, ""));
+        assertFalse(Rules.placeGone(404, "{\"message\":\"proxy\"}"));
+        assertFalse(Rules.placeGone(302, "{\"error\":\"moved\"}"));
+        assertFalse(Rules.placeGone(409, "{\"error\":\"offline\"}"));
+    }
 }

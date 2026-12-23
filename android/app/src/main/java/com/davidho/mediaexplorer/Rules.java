@@ -4,6 +4,16 @@ package com.davidho.mediaexplorer;
 final class Rules {
     private Rules() {}
 
+    /** True when the server's own JSON error says a place will never be taken. */
+    static boolean placeGone(int status, String body) {
+        if (status != 400 && status != 404 && status != 410) return false;
+        try {
+            return new org.json.JSONObject(body).opt("error") instanceof String;
+        } catch (org.json.JSONException e) {
+            return false;
+        }
+    }
+
     /** A page's accept list as types for the phone's file chooser; empty: any file. Endings like
      * ".srt" have no type the phone knows, so then every file is offered. */
     static String[] mimeTypes(String[] accept) {
