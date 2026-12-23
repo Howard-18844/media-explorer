@@ -16,6 +16,7 @@ import (
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/power"
+	"github.com/davidho/media-explorer/internal/volumes"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -30,11 +31,11 @@ const (
 // is limited).
 type Watcher struct {
 	S              *Scanner
-	Debounce       time.Duration // quiet period per directory before it is rescanned
-	StableWait     time.Duration // gap between the two size checks of a changed file
-	RescanInterval time.Duration // interval of the full rescan
-	Warn           func(string)  // called once when watching becomes limited
-	Idle           *idle.Gate    // full scans wait until nobody uses the app; nil: they never wait
+	Debounce       time.Duration  // quiet period per directory before it is rescanned
+	StableWait     time.Duration  // gap between the two size checks of a changed file
+	RescanInterval time.Duration  // interval of the full rescan
+	Warn           func(string)   // called once when watching becomes limited
+	Idle           *idle.Gate     // full scans wait until nobody uses the app; nil: they never wait
 	Power          *power.Monitor // full scans leave resting drives alone; nil: none rests
 
 	// Test hooks; nil means the default.
@@ -47,6 +48,7 @@ type Watcher struct {
 
 	treeMu sync.Mutex         // serialises addTree walks; guards addFn
 	addFn  func(string) error // resolved in Run; nil while Run is not active
+	fsw    *fsnotify.Watcher  // guarded by treeMu; nil while Run is not active
 
 	scanMu   sync.Mutex // serialises every scan (event-driven and periodic)
 	inflight map[dirKey]bool
@@ -150,7 +152,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 		fsw = nil
 	}
 	w.treeMu.Lock()
-	w.addFn = w.add
+	w.addFn, w.fsw = w.add, fsw
 	if w.addFn == nil && fsw != nil {
 		w.addFn = fsw.Add
 	}
@@ -193,7 +195,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 	w.mu.Unlock()
 	w.wg.Wait()
 	w.treeMu.Lock()
-	w.addFn = nil
+	w.addFn, w.fsw = nil, nil
 	w.treeMu.Unlock()
 	if fsw != nil {
 		fsw.Close()
@@ -228,6 +230,39 @@ func (w *Watcher) WatchTree(path string) {
 	defer w.treeMu.Unlock()
 	if w.addFn != nil {
 		w.addTree(path)
+	}
+}
+
+// Unwatch stops watching path and everything below it, and forgets changes
+// seen there that have not been scanned yet. Call it before moving a folder:
+// Windows refuses while a folder below is watched, and Linux would go on
+// reporting changes under the old name. WatchTree starts again.
+func (w *Watcher) Unwatch(path string) {
+	w.treeMu.Lock()
+	fsw := w.fsw
+	w.treeMu.Unlock()
+	// Without the lock: on Windows Remove waits for events to be read, and
+	// reading them may take it.
+	if fsw != nil {
+		for _, p := range fsw.WatchList() {
+			if p == path || strings.HasPrefix(p, path+string(filepath.Separator)) {
+				_ = fsw.Remove(p)
+			}
+		}
+	}
+	root, rel, ok := w.locate(path)
+	if !ok || rel == "" {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for k, e := range w.pending {
+		if k.root == root.Name && (k.rel == rel || strings.HasPrefix(k.rel, rel+"/")) {
+			if e.timer != nil {
+				e.timer.Stop()
+			}
+			delete(w.pending, k)
+		}
 	}
 }
 
@@ -335,6 +370,9 @@ func (w *Watcher) addTree(dir string) {
 		if p != dir && w.hiddenSkipped(d.Name()) {
 			return filepath.SkipDir
 		}
+		if volumes.IsTrash(p) {
+			return filepath.SkipDir
+		}
 		addOne(p)
 		return nil
 	})
@@ -401,7 +439,7 @@ func (w *Watcher) handleEvent(ev fsnotify.Event) {
 		return
 	}
 	root, rel, ok := w.locate(ev.Name)
-	if !ok || rel == "" {
+	if !ok || rel == "" || volumes.InTrash(root, rel) {
 		return
 	}
 	for _, seg := range strings.Split(rel, "/") {

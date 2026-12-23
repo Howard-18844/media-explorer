@@ -7,11 +7,13 @@
   import { onMount, tick, untrack, type Snippet } from 'svelte'
   import { computeLayout, fillTile, fitTile, NARROW, visibleRange, indicesInRect, type Layout } from '../lib/virtual'
   import { click, clear, selectAll, moveFocus, rubberBand, type Sel } from '../lib/selection'
+  import { clicks, firstClick } from '../lib/clicks.svelte'
+  import Icon from './Icon.svelte'
 
   // Generic virtual scroller with Explorer selection. Grid mode: wrapped tiles;
   // rows mode (Details): one column of fixed-height rows.
   let {
-    items, sel = $bindable(), dragging = $bindable(false), tileSize = 160, labelH = 44, rowsMode = false, rowH = 28, headerH = 0, minWidth = 0,
+    items, sel = $bindable(), dragging = $bindable(false), tileSize = 160, labelH = 44, rowsMode = false, rowH = 28, headerH = 0, minWidth = 0, picking = false, tail = 0,
     label, cell, header, onOpen, onContext, tile,
   }: {
     items: Entry[]
@@ -23,6 +25,8 @@
     rowH?: number
     headerH?: number
     minWidth?: number
+    picking?: boolean // each press adds or takes away, as with Ctrl held
+    tail?: number // empty room after the last row
     label: string
     cell?: Snippet<[Cell]>
     header?: Snippet
@@ -113,15 +117,19 @@
   let band = $state<{ x: number; y: number; w: number; h: number } | null>(null)
   $effect(() => { dragging = band !== null })
 
+  let pressedBy = '' // the kind of pointer of the last press
   function onPointerDown(e: PointerEvent) {
+    pressedBy = e.pointerType
     if (e.button !== 0) return
     const r = box.getBoundingClientRect()
     // Ignore presses on the scrollbars and the sticky header.
     if (e.clientX - r.left >= box.clientWidth || e.clientY - r.top >= box.clientHeight) return
     if ((e.target as HTMLElement).closest('[data-header]')) return
     box.focus({ preventScroll: true })
-    const mods = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }
+    const check = !!(e.target as HTMLElement).closest('.check')
+    const mods = { ctrl: e.ctrlKey || e.metaKey || picking || check, shift: e.shiftKey }
     const i = cellOf(e.target)
+    if (i !== null && opensAtOnce(e)) return // the click after this opens it
     if (i !== null) {
       sel = click(sel, i, mods)
       return
@@ -157,7 +165,15 @@
     box.addEventListener('pointercancel', done)
   }
 
+  // With "open with one click", a plain press of the mouse on an entry only opens it.
+  const opensAtOnce = (e: MouseEvent) =>
+    clicks.single && !picking && pressedBy === 'mouse' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !(e.target as HTMLElement).closest('button')
+  function onClick(e: MouseEvent) {
+    const i = cellOf(e.target)
+    if (i !== null && items[i] && opensAtOnce(e) && firstClick(e)) onOpen(items[i], false)
+  }
   function onDblClick(e: MouseEvent) {
+    if (picking || opensAtOnce(e) || (e.target as HTMLElement).closest('.check')) return
     const i = cellOf(e.target)
     if (i !== null && items[i]) onOpen(items[i], e.ctrlKey)
   }
@@ -202,11 +218,11 @@
   export async function focusBox() { await tick(); box?.focus({ preventScroll: true }) }
 </script>
 
-<div class="box" bind:this={box} role="listbox" tabindex="0" aria-label={label} aria-multiselectable="true"
-  onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)} onpointerdown={onPointerDown} ondblclick={onDblClick}
+<div class="box" class:single={clicks.single} class:picking class:some={sel.selected.size > 0} bind:this={box} role="listbox" tabindex="0" aria-label={label} aria-multiselectable="true"
+  onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)} onpointerdown={onPointerDown} onclick={onClick} ondblclick={onDblClick}
   oncontextmenu={onContextMenu} onkeydown={onKeyDown}>
   {#if header}<div class="hdr" data-header style="height:{headerH}px; min-width:{minWidth}px">{@render header()}</div>{/if}
-  <div class="content" style="height:{layout.totalH}px; min-width:{minWidth}px">
+  <div class="content" style="height:{layout.totalH}px; margin-bottom:{tail}px; min-width:{minWidth}px">
     {#each visible as e, k (e.path)}
       {@const i = start + k}
       {@const p = pos(i)}
@@ -214,6 +230,7 @@
       <div class="cell" class:rows={rowsMode} class:selected class:focused={sel.focus === i} role="option" aria-selected={selected}
         aria-disabled={e.offline ? 'true' : undefined} data-i={i} style="left:{p.left}px; top:{p.top}px; width:{p.w}px; height:{p.h}px">
         {#if cell}{@render cell({ entry: e, index: i, selected })}{:else if tile}{@render tile(e, layout.tile, selected)}{/if}
+        {#if clicks.single || picking}<button class="check" tabindex="-1" aria-label={selected ? 'Take ' + e.name + ' out of the selection' : 'Select ' + e.name}><span><Icon name="check" size={13} /></span></button>{/if}
       </div>
     {/each}
     {#if band}<div class="band" style="left:{band.x}px; top:{band.y}px; width:{band.w}px; height:{band.h}px"></div>{/if}
@@ -229,9 +246,18 @@
   .content { position: relative; overflow: hidden; }
   .cell { position: absolute; border-radius: var(--radius); }
   .cell.rows:hover { background: var(--hover); }
-  .cell.selected { background: var(--accent-soft); }
+  .cell.selected, .cell.rows.selected { background: var(--accent-soft); }
   .cell.selected:not(.rows)::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
   .cell.rows { border-radius: var(--radius-sm); overflow: hidden; }
   .box:focus-visible .cell.focused { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+  /* The circle that selects, where a click opens. */
+  .check { position: absolute; z-index: 2; top: 0; left: 0; display: none; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; background: transparent; }
+  .check span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85); color: transparent; }
+  .check:hover span { background: rgba(0, 0, 0, 0.75); color: rgba(255, 255, 255, 0.85); }
+  .cell.selected .check span { background: var(--accent); box-shadow: none; color: var(--accent-fg); }
+  .rows .check { top: 50%; left: 16px; translate: 0 -50%; }
+  .picking .check, .some .check { display: grid; }
+  @media (hover: hover) { .single .cell:hover .check { display: grid; } }
+  .single .cell { cursor: pointer; }
   .band { position: absolute; z-index: 1; pointer-events: none; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 4px; }
 </style>

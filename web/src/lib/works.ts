@@ -83,7 +83,8 @@ export function whyText(why: Term[] | undefined, w?: Work): string {
 // rowPicture: the small picture of a row in a list of files. poster is the work's cover, for a
 // song without a picture of its own. '' leaves the kind's icon.
 export function rowPicture(e: Entry, poster = ''): string {
-  const url = e.kind === 'dir' ? e.item?.tile || e.cover || (e.mosaic?.length ? `/api/thumb/${e.mosaic[0]}` : '') : e.thumb || (e.kind === 'audio' ? poster : '')
+  if (e.kind !== 'dir' && e.broken) return ''
+  const url = e.kind === 'dir' ? e.item?.tile || e.cover || (e.mosaic?.length ? `/api/thumb/${e.mosaic[0]}` : '') : e.thumb || e.cover || (e.kind === 'audio' ? poster : '')
   if (!url) return ''
   const [path, query = ''] = url.split('?')
   if (!/^\/api\/(thumb|art|cover)\//.test(path)) return url

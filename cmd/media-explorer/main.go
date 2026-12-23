@@ -25,8 +25,10 @@ import (
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/db"
+	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
+	"github.com/davidho/media-explorer/internal/fileops"
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
@@ -141,6 +143,9 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	copies.Start()
 	q.Handle(jumps.Job, points.Handler())
 	q.Handle(helpers.Job, copies.Handler())
+	files := &fileops.Service{DB: database, Roots: roots, Bus: bus, Online: monitor.Online, Renamed: gen.Moved, Keep: []string{dataDir}}
+	finder := &dupes.Service{DB: database, Roots: roots, Online: monitor.Online, Q: q, Idle: gate, Files: files}
+	q.Handle(dupes.Kind, finder.Handle)
 	q.Start(ctx)
 
 	// Drive state must be known before the first scan so an unplugged drive
@@ -149,10 +154,15 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		slog.Error("initial volume check failed", "err", err)
 	}
 
-	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor}
+	scanner := &index.Scanner{Store: store, Roots: roots, Q: q, Bus: bus, ShowHidden: cfg.ShowHidden, Gate: monitor, Moving: &volumes.Locks{}}
 	watcher := index.NewWatcher(scanner, 0, 0, cfg.RescanInterval, func(m string) { slog.Warn("file watching degraded", "reason", m) })
 	watcher.Idle = gate
 	watcher.Power = drives
+	files.Scan, files.Watch = scanner, watcher
+	// What was cut off is put right in the background, each root on its own.
+	// Until then changes and scans leave that root alone (scanGate).
+	recovered := files.RecoverInBackground()
+	scanner.Gate = scanGate{monitor, files}
 	var wg sync.WaitGroup
 	wg.Add(4)
 	// Registered after the first Check: drives already online are covered by
@@ -167,6 +177,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			files.RecoverDrive(root, v.Name)
 			watcher.WatchTree(filepath.Join(root.Path, v.Rel))
 			if err := watcher.Rescan(ctx, root, v.Rel); err != nil && ctx.Err() == nil {
 				slog.Error("rescan of returned volume failed", "root", v.Root, "volume", v.Name, "err", err)
@@ -176,6 +187,38 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	go func() { defer wg.Done(); monitor.Run(ctx, volumeCheckEvery) }()
 	go func() {
 		defer wg.Done()
+		// The first scan waits a little for that; a root that takes longer is
+		// scanned on its own once it is through.
+		var late []string
+		soon := time.After(recoverWait)
+		for name, done := range recovered {
+			select {
+			case <-done:
+			case <-soon:
+				late = append(late, name)
+				soon = time.After(0)
+			case <-ctx.Done():
+			}
+		}
+		for _, name := range late {
+			for _, r := range roots.List() {
+				if r.Name != name {
+					continue
+				}
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					select {
+					case <-recovered[name]:
+					case <-ctx.Done():
+						return
+					}
+					if err := watcher.Rescan(ctx, r, ""); err != nil && ctx.Err() == nil {
+						slog.Error("scan of a recovered root failed", "root", name, "err", err)
+					}
+				}()
+			}
+		}
 		// Through the watcher so it holds the scan lock: the initial scan
 		// never overlaps an event-driven or periodic scan.
 		if err := watcher.ScanAll(ctx); err != nil && ctx.Err() == nil {
@@ -275,7 +318,8 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate, Power: drives,
 		Covers: art, Rescan: watcher.RescanDir, DataDir: dataDir,
 		AdultFolders: append(append([]string{}, cfg.ASMRFolders...), cfg.JAVFolders...),
-		Services: svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Pieces: streamer, Helpers: copies,
+		Services:     svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Pieces: streamer, Helpers: copies,
+		Files: files, Dupes: finder,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
 				"volumes": volumeCounts(monitor.List())}
@@ -309,13 +353,26 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	// Stop background work and wait for it before the db closes (deferred).
 	cancel()
 	drained := make(chan struct{})
-	go func() { wg.Wait(); close(drained) }()
+	go func() { files.Stop(); wg.Wait(); close(drained) }()
 	select {
 	case <-drained:
 	case <-shutCtx.Done():
 		slog.Warn("background goroutines did not stop in time")
 	}
 	return result
+}
+
+// recoverWait is how long the first scan waits for roots to be put right.
+const recoverWait = 3 * time.Second
+
+// scanGate keeps scans off a root until what was cut off there is put right.
+type scanGate struct {
+	*volumes.Monitor
+	files *fileops.Service
+}
+
+func (g scanGate) Online(root, name string) bool {
+	return g.files.Recovered(root) && g.Monitor.Online(root, name)
 }
 
 // registerJobs installs the probe and thumb handlers. A finished probe queues

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type MenuItem = { label: string; hidden?: boolean; disabled?: boolean; action: () => void }
+  export type MenuItem = { label: string; key?: string; rule?: boolean; touch?: boolean; hidden?: boolean; disabled?: boolean; action: () => void }
 </script>
 
 <script lang="ts">
@@ -42,9 +42,11 @@
   })
 </script>
 
+<div class="veil" aria-hidden="true"></div>
 <div class="menu" role="menu" bind:this={el} style="left:{left}px; top:{top}px">
-  {#each shown as it (it.label)}
-    <button role="menuitem" disabled={it.disabled} onclick={() => { it.action(); onClose() }}>{it.label}</button>
+  {#each shown as it, i (it.label)}
+    {#if it.rule && i}<hr />{/if}
+    <button role="menuitem" class:touch={it.touch} disabled={it.disabled} onclick={() => { it.action(); onClose() }}><span>{it.label}</span>{#if it.key}<kbd>{it.key}</kbd>{/if}</button>
   {/each}
 </div>
 
@@ -54,6 +56,20 @@
     position: fixed; z-index: 100; min-width: 200px; padding: 6px; background: var(--surface-3);
     border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg);
   }
-  button { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 12px; border-radius: var(--radius-sm); }
+  .menu { max-height: calc(100dvh - 8px); overflow-y: auto; }
+  hr { margin: 6px 12px; border: 0; border-top: 1px solid var(--border); }
+  kbd { font: inherit; font-size: 12px; color: var(--faint); }
+  .touch, .veil { display: none; }
+  button { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 12px; border-radius: var(--radius-sm); }
   button:hover:not(:disabled), button:focus-visible { background: var(--hover); outline: none; }
+  @media (pointer: coarse) { button.touch { display: flex; } kbd { display: none; } button { min-height: 44px; } }
+  /* A phone gets a sheet at the bottom, in reach of the thumb. */
+  @media (max-width: 639px) {
+    .veil { display: block; position: fixed; inset: 0; z-index: 99; background: rgba(0, 0, 0, 0.5); animation: me-fade 0.2s var(--ease); }
+    .menu {
+      left: 0 !important; right: 0; top: auto !important; bottom: 0; max-height: 80dvh; padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+      border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    }
+    button { min-height: 46px; font-size: 15px; }
+  }
 </style>

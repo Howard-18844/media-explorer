@@ -1,5 +1,19 @@
 import { describe, it, expect } from 'vitest'
-import { HOME, createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf, childToward } from './nav'
+import { HOME, createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf, childToward, belowLoc, folderOf } from './nav'
+
+describe('all files below a folder', () => {
+  it('has an address of its own and goes up to the folder', () => {
+    const loc = belowLoc('M/作品 #1')
+    expect(fromHash(toHash(loc))).toBe(loc)
+    expect(folderOf(loc)).toBe('M/作品 #1')
+    expect(parentOf(loc)).toBe('M/作品 #1')
+  })
+  it('changes with anything below it', () => {
+    expect(affectsListing('M/a/b/c', belowLoc('M/a'))).toBe(true)
+    expect(affectsListing('M/a', belowLoc('M/a'))).toBe(true)
+    expect(affectsListing('M/ab', belowLoc('M/a'))).toBe(false)
+  })
+})
 
 describe('affectsListing', () => {
   it('matches the folder itself and its direct children only', () => {

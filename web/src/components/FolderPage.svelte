@@ -10,6 +10,8 @@
   import { resumeAt } from '../lib/progress'
   import { fmtTime } from '../lib/time'
   import KindIcon from './KindIcon.svelte'
+  import ContextMenu from './ContextMenu.svelte'
+  import { files } from '../lib/files.svelte'
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
   import { titleOf } from '../lib/works'
@@ -28,7 +30,6 @@
   import SimilarWorks from './SimilarWorks.svelte'
   import PosterTools from './PosterTools.svelte'
   import SampleVideo from './SampleVideo.svelte'
-  import ContextMenu from './ContextMenu.svelte'
   import { firstTrack, positionOf } from '../lib/covers'
 
   let { data, highlight = null, hideWatched = false, onPlay, onBrowse, onOpenFolder, onMark, onHideWatched, onTerm, onWork, onOpenWork }: {
@@ -83,9 +84,9 @@
   const bgAt = $derived(positionOf(bg)) // where the picture was moved to, if it was
 
   let menu = $state<{ x: number; y: number } | null>(null)
-  let more: HTMLButtonElement | undefined = $state()
+  let moreBtn: HTMLButtonElement | undefined = $state()
   function openMenu() {
-    const r = more!.getBoundingClientRect()
+    const r = moreBtn!.getBoundingClientRect()
     menu = { x: r.left, y: r.bottom + 6 }
   }
   const covers = (view?: 'position') => (actions.cover = { path: data.entry.path, name: name.title, view })
@@ -144,7 +145,7 @@
           {/if}
           <MarkButtons entry={data.entry} {onMark} compact />
           {#if tracks.length || data.folders?.length}<button class="iconbtn" aria-label="Add to playlist" title="Add to playlist" onclick={() => (actions.addTo = [data.entry])}><Icon name="plus" /></button>{/if}
-          <button class="iconbtn" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={!!menu} bind:this={more} onclick={openMenu}><Icon name="dots" /></button>
+          <button class="iconbtn" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={!!menu} bind:this={moreBtn} onclick={openMenu}><Icon name="dots" /></button>
           <span class="yours"><span aria-hidden="true">Your rating</span><Stars entry={data.entry} /></span>
         </div>
         <div class="wd">
@@ -186,8 +187,8 @@
   </div>
 </div>
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) more?.focus() }}
-    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry])]} />
+  <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) moreBtn?.focus() }}
+    items={[{ label: 'Cover and PV…', action: () => covers() }, { label: 'Move the cover…', hidden: !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry]), ...files.items([data.entry], false)]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 
