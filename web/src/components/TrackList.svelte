@@ -8,6 +8,8 @@
   import { foldersAbove, keepOpen, openAtFirst, openIn, treeOf, type TreeNode } from '../lib/tree'
   import Icon from './Icon.svelte'
   import MarkButtons, { type OnMark } from './MarkButtons.svelte'
+  import ContextMenu from './ContextMenu.svelte'
+  import { files } from '../lib/files.svelte'
   import RowThumb from './RowThumb.svelte'
 
   // The tracks of a folder. With list in tree order (lib/tree.ts) its folders open in place; what
@@ -40,11 +42,25 @@
   const hidden = (n: TreeNode): boolean => hideWatched && (n.entry.kind === 'dir' ? n.children.every(hidden) : !!n.entry.watched && !playing(n.entry))
   const count = (n: TreeNode) => `${n.files} ${n.files === 1 ? 'track' : 'tracks'}`
 
+  // What can be done to a file or folder here: the same as in a list of files.
+  let menu = $state<{ x: number; y: number; entry: Entry; from: HTMLElement } | null>(null)
+  function more(ev: MouseEvent, entry: Entry) {
+    if (!files.allowed) return
+    ev.preventDefault()
+    const from = ev.currentTarget as HTMLElement
+    const r = from.getBoundingClientRect()
+    menu = ev.type === 'click' ? { x: r.right - 200, y: r.bottom + 4, entry, from } : { x: ev.clientX, y: ev.clientY, entry, from }
+  }
+
   let root: HTMLElement | undefined = $state()
   $effect(() => {
     if (highlight) void tick().then(() => root?.querySelector('[data-hl]')?.scrollIntoView({ block: 'center' }))
   })
 </script>
+
+{#snippet ends(e: Entry)}
+  <span class="ends"><MarkButtons entry={e} {onMark} compact />{#if files.allowed}<button class="more" aria-label="More for {nameOf(e)}" title="More" aria-haspopup="menu" onclick={(ev) => more(ev, e)}><Icon name="dots" size={16} /></button>{/if}</span>
+{/snippet}
 
 {#snippet level(all: TreeNode[], label: string)}
   <ol aria-label={label}>
@@ -54,16 +70,17 @@
       {:else if e.kind === 'dir'}
         {@const on = open.has(e.path)}
         <li>
-          <div class="line">
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="line" oncontextmenu={(ev) => more(ev, e)}>
             <button class="row" aria-expanded={on} onclick={() => toggle(e.path)}>
               <span class="lead" class:on><Icon name="chevron" size={14} /></span>
-              <RowThumb entry={e} />
+              <RowThumb entry={e} track />
               <span class="words">
                 <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side"><span>{count(n)}</span>{#if n.ms}<span class="time">{fmtTime(n.ms)}</span>{/if}</span>
               </span>
             </button>
-            <MarkButtons entry={e} {onMark} compact />
+            {@render ends(e)}
           </div>
           {#if on}<div class="in">{@render level(n.children, nameOf(e))}</div>{/if}
         </li>
@@ -71,14 +88,15 @@
         {@const p = player.progressFor(e)}
         {@const now = playing(e)}
         <li class="file">
-          <div class="line" class:hl={highlight === e.path} class:now data-hl={highlight === e.path ? '' : undefined}>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="line" oncontextmenu={(ev) => more(ev, e)} class:hl={highlight === e.path} class:now data-hl={highlight === e.path ? '' : undefined}>
             <button class="row" disabled={!!e.offline} aria-current={now ? 'true' : undefined} onclick={() => onPlay(e)}>
               <span class="lead">
                 {#if now && !player.paused}<span class="eq" role="img" aria-label="Playing"><i></i><i></i><i></i></span>
                 {:else if now}<Icon name="play" size={14} fill />
                 {:else}{i + 1}{/if}
               </span>
-              <RowThumb entry={e} {poster} />
+              <RowThumb entry={e} {poster} track />
               <span class="words">
                 <span class="name" title={tipOf(e)}>{nameOf(e)}</span>
                 <span class="side">
@@ -87,7 +105,7 @@
                 </span>
               </span>
             </button>
-            <MarkButtons entry={e} {onMark} compact />
+            {@render ends(e)}
           </div>
         </li>
       {/if}
@@ -96,6 +114,9 @@
 {/snippet}
 
 <div class="tracks" bind:this={root}>{@render level(nodes, 'Tracks')}</div>
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={files.items([menu.entry], false)} onClose={() => { const f = menu?.from; menu = null; (f?.matches('button') ? f : f?.querySelector<HTMLElement>('.row'))?.focus({ preventScroll: true }) }} />
+{/if}
 
 <style>
   ol { list-style: none; margin: 0; padding: 0; }
@@ -107,6 +128,10 @@
   .row:focus-visible, .line :global(.m:focus-visible) { outline-offset: -2px; }
   .line :global(.m[aria-pressed='false']) { color: var(--muted); }
   .line :global(.m[aria-pressed='false']:hover) { color: var(--text); }
+  .ends { display: flex; align-items: center; }
+  .more { display: grid; place-items: center; width: 32px; height: 32px; margin-right: 4px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); }
+  .more:hover { background: var(--hover); color: var(--text); }
+  .more:focus-visible { outline-offset: -2px; }
   .line:hover { background: var(--hover); }
   .line.hl { background: var(--accent-soft); }
   .lead { flex: none; display: grid; place-items: center; width: 28px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -136,5 +161,5 @@
     .in { padding-left: 12px; }
     .line :global(.marks) { gap: 0; }
   }
-  @media (pointer: coarse) { .line :global(.m) { height: 44px; width: 40px; } }
+  @media (pointer: coarse) { .line :global(.m) { height: 44px; width: 40px; } .more { height: 44px; width: 32px; margin-right: 0; } }
 </style>

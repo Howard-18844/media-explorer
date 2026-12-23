@@ -12,23 +12,29 @@
     const p = (x: number) => String(x).padStart(2, '0')
     return h ? `${h}:${p(m)}:${p(sec)}` : `${m}:${p(sec)}`
   }
+  const DAY = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  const TIME = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' })
 </script>
 
 <script lang="ts">
+  import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import type { Entry } from '../lib/api'
   import type { Sel } from '../lib/selection'
   import type { SortBy } from '../lib/sort'
-  import { detailColumns } from '../lib/columns'
+  import { COL_GAP, detailColumns, gridColumns, ROW_PAD, type ListKind } from '../lib/columns'
   import Grid from './Grid.svelte'
-  import KindIcon from './KindIcon.svelte'
+  import RowThumb from './RowThumb.svelte'
 
   let {
-    items, sel = $bindable(), inLibrary = false, sortBy, order, onSort, onOpen, onContext,
+    items, sel = $bindable(), list = 'folder', picking = false, tail = 0, sortBy, order, onSort, onOpen, onContext,
   }: {
     items: Entry[]
-    inLibrary?: boolean
+    list?: ListKind
+    picking?: boolean // taps add to the selection
+    tail?: number
     sel: Sel
     sortBy: SortBy
     order: 'asc' | 'desc'
@@ -37,62 +43,116 @@
     onContext: (x: number, y: number, e: Entry) => void
   } = $props()
 
-  const cols = $derived(detailColumns(inLibrary))
-  const COLS = $derived(cols.map((c) => c.width).join(' '))
+  let box: HTMLDivElement
+  let width = $state(720)
+  onMount(() => {
+    const measure = () => (width = box.clientWidth)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(box)
+    return () => ro.disconnect()
+  })
+  // On a phone a row has two lines instead of columns.
+  const slim = $derived(width < 560)
+  const cols = $derived(detailColumns(list, width - 10)) // 10: the scrollbar
+  const template = $derived(gridColumns(cols))
 
   let grid: Grid | undefined = $state()
   export function reveal(i: number) { grid?.reveal(i) }
   export function getScroll(): number { return grid?.getScroll() ?? 0 }
   export function setScroll(y: number) { grid?.setScroll(y) }
 
+  const KINDS = { dir: 'Folder', video: 'Video', audio: 'Audio', image: 'Picture', subtitle: 'Subtitles', other: 'File' }
   function type(e: Entry): string {
-    if (e.kind === 'dir') return e.item ? 'Item folder' : 'File folder'
-    const ext = e.name.includes('.') ? e.name.split('.').pop()!.toUpperCase() + ' ' : ''
-    return `${ext}${e.kind === 'other' ? 'file' : e.kind}`
+    if (e.kind === 'dir') return KINDS.dir
+    const at = e.name.lastIndexOf('.')
+    const ext = at > 0 ? e.name.slice(at + 1) : ''
+    return ext && ext.length <= 5 ? ext.toUpperCase() : KINDS[e.kind]
+  }
+  const words = (e: Entry) =>
+    [
+      type(e), e.durationMs ? duration(e.durationMs) : '', e.kind === 'dir' ? '' : humanSize(e.size), e.mtime ? DAY.format(e.mtime) : '',
+      list === 'below' || list === 'library' ? sfw.beside(e.path, e.location) : '',
+    ].filter(Boolean).join(' · ')
+  // The button opens the menu a mouse gets with its other button.
+  function more(e: MouseEvent) {
+    e.currentTarget!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY }))
   }
 </script>
 
-<Grid bind:this={grid} {items} bind:sel rowsMode rowH={28} headerH={28} minWidth={inLibrary ? 1066 : 760} label="Files" {onOpen} {onContext}>
-  {#snippet header()}
-    <div class="row hrow" style="grid-template-columns:{COLS}">
-      {#each cols as c (c.label)}
-        {#if c.by}
-          {@const by = c.by}
-          <button class="h" class:right={c.right} onclick={() => onSort(by)} aria-label="Sort by {c.label}">
-            {c.label}{#if sortBy === by}<span class="arrow">{order === 'asc' ? '▲' : '▼'}</span>{/if}
-          </button>
-        {:else}
-          <span class="h" class:right={c.right}>{c.label}</span>
-        {/if}
-      {/each}
-    </div>
-  {/snippet}
-  {#snippet cell({ entry: e })}
-    <div class="row" class:offline={e.offline} style="grid-template-columns:{COLS}">
-      <span class="name" title={tipOf(e)}><KindIcon kind={e.kind} size={16} /><span class="t">{nameOf(e)}</span>
-        {#if e.favorite}<span class="fav" role="img" aria-label="Favourite"><Icon name="heart" size={13} fill /></span>{/if}
-        {#if e.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}</span>
-      <span class="t">{type(e)}</span>
-      <span class="t right">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>
-      <span class="t">{new Date(e.mtime).toLocaleString()}</span>
-      <span class="t">{e.width && e.height ? `${e.width}×${e.height}` : ''}</span>
-      <span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
-      {#if inLibrary}<span class="t">{e.added ? new Date(e.added).toLocaleString() : ''}</span>
-        <span class="t">{sfw.beside(e.path, e.location)}{e.offline ? ' · offline' : ''}</span>{/if}
-    </div>
-  {/snippet}
-</Grid>
+{#snippet name(e: Entry)}
+  <span class="words">
+    <span class="t main" title={tipOf(e)}>{nameOf(e)}</span>
+    {#if e.favorite}<span class="fav" role="img" aria-label="Favourite"><Icon name="heart" size={13} fill /></span>{/if}
+    {#if e.watched}<span class="seen" role="img" aria-label="Watched"><Icon name="check" size={14} /></span>{:else if e.watchedCount}<span class="part">{e.watchedCount}/{e.mediaCount}</span>{/if}
+  </span>
+{/snippet}
+
+<div class="fill" bind:this={box}>
+  <Grid bind:this={grid} {items} bind:sel {picking} {tail} rowsMode rowH={slim ? 60 : 48} headerH={slim ? 0 : 32} label="Files" {onOpen} {onContext} header={slim ? undefined : head}>
+    {#snippet cell({ entry: e })}
+      {#if slim}
+        <div class="row slim" class:offline={e.offline}>
+          <RowThumb entry={e} />
+          <span class="two">{@render name(e)}<span class="t sub">{words(e)}{e.offline ? ' · offline' : ''}</span></span>
+          <button class="more" aria-label="More for {nameOf(e)}" tabindex="-1" onpointerdown={(ev) => ev.stopPropagation()}
+            ondblclick={(ev) => ev.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
+        </div>
+      {:else}
+        <div class="row" class:offline={e.offline} style="grid-template-columns:{template}; column-gap:{COL_GAP}px; padding:0 {ROW_PAD}px">
+          {#each cols as c (c.id)}
+            {#if c.id === 'name'}<span class="name"><RowThumb entry={e} />{#if list === 'below'}<span class="two">{@render name(e)}{#if e.location}<span class="t sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location)}</span>{/if}</span>{:else}{@render name(e)}{/if}</span>
+            {:else if c.id === 'kind'}<span class="t dim">{type(e)}</span>
+            {:else if c.id === 'duration'}<span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
+            {:else if c.id === 'size'}<span class="t right dim">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>
+            {:else if c.id === 'mtime' || c.id === 'added'}
+              {@const at = c.id === 'mtime' ? e.mtime : e.added}
+              <span class="t dim" title={at ? FULL.format(at) : ''}>{at ? DAY.format(at) : ''}{#if at}<small>{TIME.format(at)}</small>{/if}</span>
+            {:else if c.id === 'resolution'}<span class="t dim">{e.width && e.height ? `${e.width}×${e.height}` : ''}</span>
+            {:else}<span class="t dim">{sfw.beside(e.path, e.location)}{e.offline ? ' · offline' : ''}</span>{/if}
+          {/each}
+        </div>
+      {/if}
+    {/snippet}
+  </Grid>
+</div>
+
+{#snippet head()}
+  <div class="row hrow" style="grid-template-columns:{template}; column-gap:{COL_GAP}px; padding:0 {ROW_PAD}px">
+    {#each cols as c (c.id)}
+      {#if c.by}
+        {@const by = c.by}
+        <button class="h" class:right={c.right} class:on={sortBy === by} onclick={() => onSort(by)} aria-label="Sort by {c.label}">
+          {c.label}{#if sortBy === by}<span class="arrow" class:up={order === 'asc'}><Icon name="chevron" size={10} /></span>{/if}
+        </button>
+      {:else}
+        <span class="h">{c.label}</span>
+      {/if}
+    {/each}
+  </div>
+{/snippet}
 
 <style>
-  .row { display: grid; align-items: center; height: 28px; padding: 0 12px; gap: 12px; font-variant-numeric: tabular-nums; font-size: 13px; }
+  .fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .row { display: grid; align-items: center; height: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
   .row.offline { opacity: 0.45; }
-  .h { background: transparent; border: 0; padding: 0; text-align: left; color: var(--muted); font-size: 12px; white-space: nowrap; }
-  button.h:hover { color: var(--text); }
-  .right { text-align: right; justify-self: end; }
-  .arrow { margin-left: 4px; font-size: 9px; }
-  .name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .hrow { height: 32px; }
+  .h { display: inline-flex; align-items: center; gap: 4px; min-width: 0; background: transparent; border: 0; padding: 4px 0; text-align: left; color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  button.h:hover, .h.on { color: var(--text); }
+  .right { justify-self: end; text-align: right; }
+  .arrow { display: block; transform: rotate(90deg); }
+  .arrow.up { transform: rotate(-90deg); }
+  .name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .words { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .main { font-size: 14px; }
+  .dim { color: var(--muted); }
+  small { margin-left: 6px; font-size: 12px; color: var(--faint); }
   .fav { color: var(--accent); }
-  .seen { color: var(--ok); font-weight: 600; }
-  .part { color: var(--muted); font-size: 11px; }
+  .seen { color: var(--ok); }
+  .part { flex: none; color: var(--muted); font-size: 11px; }
   .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .slim { display: flex; gap: 12px; padding: 0 4px 0 12px; }
+  .two { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .more { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); }
 </style>

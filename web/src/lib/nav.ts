@@ -80,6 +80,9 @@ export const HISTORY = ':hist'
 export const playlistLoc = (id: number) => ':pl/' + id
 export const playlistId = (loc: string): number | null => (/^:pl\/\d+$/.test(loc) ? Number(loc.slice(4)) : null)
 export const isListPage = (loc: string) => loc === PLAYLISTS || loc === HISTORY || playlistId(loc) !== null
+// 'all:<folder path>': every file below a folder in one list.
+export const isBelow = (loc: string) => loc.startsWith('all:')
+export const belowLoc = (path: string) => 'all:' + path
 // The start of the Drives tab, DLsite's ranking, and the questions that find something to play.
 export const DRIVES = ':drives'
 export const TRENDING = ':trend'
@@ -94,6 +97,7 @@ export const itemLoc = (path: string) => 'item:' + path
 // folderOf: the folder path a location shows ('' for home and libraries).
 export function folderOf(loc: string): string {
   if (isItemPage(loc)) return loc.slice(5)
+  if (isBelow(loc)) return loc.slice(4)
   if (loadsItself(loc) || isFavorites(loc) || isLibrary(loc)) return ''
   return loc
 }
@@ -112,6 +116,7 @@ export function parentOf(path: string): string | null {
   if (seriesId(path) !== null) return FAVORITES
   if (isLibrary(path) || loadsItself(path) || isFavorites(path)) return null
   if (isItemPage(path)) path = path.slice(5)
+  if (isBelow(path)) return path.slice(4)
   const k = path.lastIndexOf('/')
   return k < 0 ? null : path.slice(0, k)
 }
@@ -121,6 +126,7 @@ export function parentOf(path: string): string | null {
 // alters that subfolder's item tile, or a scan of the child rewrote its own entry).
 export function affectsListing(eventPath: unknown, current: string): boolean {
   if (isItemPage(current)) current = current.slice(5)
+  if (isBelow(current)) return typeof eventPath === 'string' && (eventPath === current.slice(4) || eventPath.startsWith(current.slice(4) + '/'))
   if (typeof eventPath !== 'string' || !current || loadsItself(current)) return false
   return eventPath === current || parentOf(eventPath) === current
 }
@@ -137,6 +143,7 @@ export function toHash(path: string): string {
   if (playlistId(path) !== null) return '#/playlist/' + playlistId(path)
   if (seriesId(path) !== null) return '#/series/' + seriesId(path)
   if (isItemPage(path)) return '#/i/' + enc(path.slice(5))
+  if (isBelow(path)) return '#/a/' + enc(path.slice(4))
   return '#/b/' + enc(path)
 }
 const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/')
@@ -154,11 +161,12 @@ export function fromHash(hash: string): string {
   const series = /^#\/series\/(\d+)$/.exec(hash)
   if (series) return seriesLoc(Number(series[1]))
   const item = hash.startsWith('#/i/')
-  const pre = item ? '#/i/' : '#/b/'
+  const all = hash.startsWith('#/a/')
+  const pre = item ? '#/i/' : all ? '#/a/' : '#/b/'
   if (!hash.startsWith(pre)) return ''
   try {
     const p = hash.slice(pre.length).split('/').map(decodeURIComponent).join('/')
-    return item ? (p ? 'item:' + p : '') : p
+    return item || all ? (p ? (item ? 'item:' : 'all:') + p : '') : p
   } catch {
     return ''
   }

@@ -18,7 +18,9 @@ import (
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/covers"
+	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/fileops"
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
@@ -84,6 +86,9 @@ type Deps struct {
 	Pieces *pieces.Streamer
 	// Helpers keeps copies of videos that play directly; nil: none are used.
 	Helpers *helpers.Maker
+	// Files renames, moves and deletes; Dupes finds copies. nil: turned off.
+	Files *fileops.Service
+	Dupes *dupes.Service
 	// DataDir is where verdicts on picks are written; "": they are not.
 	DataDir string
 }
@@ -162,6 +167,7 @@ func (s *server) handler() http.Handler {
 	s.registerCovers(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
+	s.registerFiles(in)
 	s.registerSubs(in)
 	s.registerSound(in)
 	s.registerPieces(in)

@@ -34,6 +34,10 @@ type Scanner struct {
 	// Gate, when set, keeps offline volumes out of scans. nil means every
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
+	// Moving, when set, is held for a drive while one of its folders is read
+	// and written to the index. Whoever renames or moves files holds it too, so
+	// a scan never sees a change half made.
+	Moving *volumes.Locks
 
 	// resting and reading are set by Watcher.ScanAll only: a folder on a
 	// resting drive is left as it is in the index, and reading one is marked
@@ -247,12 +251,14 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !s.online(root, rel) {
+	if !s.online(root, rel) || volumes.InTrash(root, rel) {
 		return nil
 	}
 	if s.resting != nil && s.resting(root, rel) {
 		return nil
 	}
+	unlock := s.hold(root, rel)
+	defer unlock()
 	// Our own reading of this folder is over before its subfolders are gone
 	// into: pause may wait there for days, and use of the drive must count.
 	read := func() {}
@@ -298,7 +304,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 
 	for _, ent := range entries {
 		name := ent.Name()
-		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) {
+		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) || volumes.InTrash(root, joinRel(rel, name)) {
 			continue
 		}
 		info, err := s.info(ent) // lstat-based
@@ -455,6 +461,7 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 
 	read()
 	if recursive {
+		unlock()
 		for _, sub := range subdirs {
 			if s.pause != nil {
 				if err := s.pause(ctx); err != nil {
@@ -467,6 +474,14 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 		}
 	}
 	return nil
+}
+
+// hold takes Moving and returns what lets go of it (at most once).
+func (s *Scanner) hold(root config.Root, rel string) func() {
+	if s.Moving == nil {
+		return func() {}
+	}
+	return s.Moving.Lock(s.Roots.List(), volumes.Ref{Root: root, Rel: rel})
 }
 
 func (s *Scanner) info(ent fs.DirEntry) (fs.FileInfo, error) {

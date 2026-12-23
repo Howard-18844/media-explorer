@@ -43,6 +43,14 @@ export class SoundStore {
     clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.send(), SEND_MS)
   }
+  // moved: files have new paths; the server has already taken its loops along.
+  moved(at: (path: string) => string) {
+    const keys = (s: SoundSettings) => ({ ...s, loops: Object.fromEntries(Object.entries(s.loops).map(([p, l]) => [at(p), l])) })
+    if (!Object.keys(this.s.loops).some((p) => at(p) !== p)) return
+    this.s = keys(this.s)
+    this.server = keys(this.server)
+    this.changed()
+  }
   private changed() {
     this.keep()
     this.subs.forEach((f) => f())
