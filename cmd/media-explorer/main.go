@@ -162,7 +162,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	copies.Start()
 	q.Handle(jumps.Job, points.Handler())
 	q.Handle(helpers.Job, copies.Handler())
-	pictures := &thumbs.Ahead{Gen: gen, Q: q, Free: helpers.DiskFree, Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) },
+	pictures := &thumbs.Ahead{Rest: 3, Others: new(idle.Others).Share, Gen: gen, Q: q, Free: helpers.DiskFree, Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) },
 		Own: func(f index.FileRow) func() {
 			if root, _, err := roots.Split(f.Root); err == nil {
 				return drives.Own(drives.DiskOf(root, f.Rel))

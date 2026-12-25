@@ -28,6 +28,8 @@ const (
 	aheadRest   = time.Hour           // after everything was gone through, before looking again
 	aheadRecent = 30 * 24 * time.Hour // how long an opened video counts as likely to be opened again
 	aheadVideos = 200                 // and how many of those at most
+	aheadLong   = 2 * time.Minute     // the longest rest after a picture
+	aheadOthers = 0.2                 // of the processor in use by other programs: then it rests longer
 )
 
 // What is made ahead, the most useful first.
@@ -70,6 +72,12 @@ type Ahead struct {
 	Own func(f index.FileRow) (done func())
 	// Free is the space left on the disk of a folder; tests replace it.
 	Free func(dir string) (int64, error)
+	// Rest is how long it rests after a picture, in times of what that took
+	// (0: not at all), so that a whole library does not keep the computer busy
+	// for days. Others is the part of the processor other programs use now;
+	// nil: not known.
+	Rest   float64
+	Others func() float64
 
 	mu    sync.Mutex // guards what follows
 	round int        // goes up when it starts again
@@ -77,6 +85,7 @@ type Ahead struct {
 	below int64           // files with this id or a higher one were gone through
 	seek  []index.FileRow // left of the last stage; nil: not looked up yet
 	until time.Time       // rest after the last stage
+	next  time.Time       // rest after the last picture; a timer queues the next job then
 	saw   string          // what the library held when this way through began
 }
 
@@ -167,6 +176,12 @@ func (a *Ahead) Again() {
 func (a *Ahead) Kick(ctx context.Context) error {
 	if on, err := a.On(); err != nil || !on || a.full() {
 		return err
+	}
+	a.mu.Lock()
+	rests := time.Now().Before(a.next)
+	a.mu.Unlock()
+	if rests {
+		return nil
 	}
 	var n int
 	if err := a.Gen.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind=? AND state IN ('queued','running')`, AheadJob).Scan(&n); err != nil || n > 0 {
@@ -342,6 +357,15 @@ func (a *Ahead) likely(ctx context.Context) ([]index.FileRow, error) {
 	return out, nil
 }
 
+// pause is how long to rest after a picture that took this long.
+func (a *Ahead) pause(took time.Duration) time.Duration {
+	rest := time.Duration(float64(took) * a.Rest)
+	if rest > 0 && a.Others != nil && a.Others() > aheadOthers {
+		rest = max(rest, time.Minute)
+	}
+	return min(rest, aheadLong)
+}
+
 // Handler makes one picture, then queues the next. A picture that fails does
 // not stand in the way of the others.
 func (a *Ahead) Handler() jobs.Handler {
@@ -354,6 +378,7 @@ func (a *Ahead) Handler() jobs.Handler {
 		if err != nil || !ok {
 			return err
 		}
+		began := time.Now()
 		done := func() {}
 		if a.Own != nil {
 			done = a.Own(f)
@@ -365,6 +390,18 @@ func (a *Ahead) Handler() jobs.Handler {
 		}
 		if err != nil {
 			slog.Warn("a picture could not be made ahead", "file", f.ID, "err", fmt.Sprintf("%.200v", err))
+		}
+		if rest := a.pause(time.Since(began)); rest > 0 {
+			a.mu.Lock()
+			a.next = time.Now().Add(rest)
+			a.mu.Unlock()
+			// The queue is free for other work meanwhile.
+			time.AfterFunc(rest, func() {
+				if ctx.Err() == nil {
+					_ = a.enqueue("0") // else Kick does it later
+				}
+			})
+			return nil
 		}
 		// This job still counts as running, so the next needs another name.
 		if j.Arg == "0" {

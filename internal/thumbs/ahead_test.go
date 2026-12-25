@@ -14,6 +14,44 @@ import (
 	"github.com/davidho/media-explorer/internal/jobs"
 )
 
+func TestAhead_Rests(t *testing.T) {
+	e := aheadSetup(t)
+	e.add("a.mkv", "video", false)
+	e.add("b.mkv", "video", false)
+	busy := 0.0
+	e.a.Rest, e.a.Others = 3, func() float64 { return busy }
+	if got := e.a.pause(4 * time.Second); got != 12*time.Second {
+		t.Fatal(got)
+	}
+	if got := e.a.pause(time.Hour); got != aheadLong {
+		t.Fatal(got)
+	}
+	busy = 0.5
+	if got := e.a.pause(time.Second); got != time.Minute {
+		t.Fatal("others are busy:", got)
+	}
+	ctx := context.Background()
+	jobsNow := func() (n int) {
+		e.g.Store.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind=?`, AheadJob).Scan(&n)
+		return
+	}
+	if err := e.a.Handler()(ctx, jobs.Job{Arg: "0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.Kick(ctx); err != nil || jobsNow() != 0 {
+		t.Fatal("it rests:", err, jobsNow())
+	}
+	e.a.next, busy, e.a.Rest = time.Time{}, 0, 0.000001 // almost no rest: the timer goes on by itself
+	if err := e.a.Handler()(ctx, jobs.Job{Arg: "0"}); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); jobsNow() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it does not go on")
+		}
+	}
+}
+
 type aheadEnv struct {
 	*tenv
 	a    *Ahead
