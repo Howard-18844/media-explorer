@@ -485,6 +485,11 @@ func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string)
 	if f.DurationMs <= 0 {
 		return fmt.Errorf("sprite: %w: unknown duration", errNoInput)
 	}
+	if err := g.borrowed(ctx, f, abs, tmp, spriteN, spriteN, 256, func(i int) float64 {
+		return float64(f.DurationMs) * (0.05 + 0.10*float64(i))
+	}); err == nil || ctx.Err() != nil {
+		return err
+	}
 	work, err := os.MkdirTemp(dir, "sprite.tmp.")
 	if err != nil {
 		return err
@@ -529,13 +534,20 @@ func fillGaps(frames []string) bool {
 	return have != ""
 }
 
-// seekSheet grabs SeekFrames keyframes evenly over the video, one at a time,
+// seekSheet takes the pictures Jellyfin or Emby made (see borrowed), else it
+// grabs SeekFrames keyframes evenly over the video, one at a time,
 // and joins them into one WebP, seekAcross to a row. Only keyframes are
 // decoded and no seek is made exact, so a long video on a slow disk stays
 // cheap.
 func (g *Gen) seekSheet(ctx context.Context, f index.FileRow, abs, dir, tmp string) error {
 	if f.DurationMs <= 0 {
 		return fmt.Errorf("seek sheet: %w: unknown duration", errNoInput)
+	}
+	n := SeekFrames(f.DurationMs)
+	if err := g.borrowed(ctx, f, abs, tmp, n, seekAcross, seekWidth, func(i int) float64 {
+		return float64(f.DurationMs) * (float64(i) + 0.5) / float64(n)
+	}); err == nil || ctx.Err() != nil {
+		return err
 	}
 	work, err := os.MkdirTemp(dir, "seek.tmp.")
 	if err != nil {
@@ -544,7 +556,6 @@ func (g *Gen) seekSheet(ctx context.Context, f index.FileRow, abs, dir, tmp stri
 	defer os.RemoveAll(work)
 	// The height follows the picture's shape, also with non-square pixels.
 	scale := fmt.Sprintf("scale=%d:trunc(%d/dar/2)*2,setsar=1", seekWidth, seekWidth)
-	n := SeekFrames(f.DurationMs)
 	frames := make([]string, n)
 	for i := range frames {
 		for g.Busy != nil && g.Busy() && ctx.Err() == nil {

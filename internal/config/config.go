@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -40,6 +41,9 @@ type Config struct {
 	// MetadataProxy is always used for DLsite, and for r18.dev when it refuses
 	// direct requests (nil: none).
 	MetadataProxy *url.URL
+	// MetaTube is where a MetaTube server for JAV details runs ("": nowhere),
+	// MetaTubeToken what it asks for, if anything.
+	MetaTube, MetaTubeToken string
 	// ASMRFolders and JAVFolders are words (lower case) in the names of the
 	// folders that hold such works.
 	ASMRFolders, JAVFolders []string
@@ -126,6 +130,12 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.Metadata, err = strconv.ParseBool(get("ME_METADATA", "true")); err != nil {
 		return Config{}, fmt.Errorf("ME_METADATA: %w", err)
 	}
+	if c.MetaTube = get("ME_METATUBE_URL", ""); c.MetaTube != "" {
+		if u, err := url.Parse(c.MetaTube); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+			return Config{}, errors.New("ME_METATUBE_URL: must look like http://metatube:8080")
+		}
+	}
+	c.MetaTubeToken = get("ME_METATUBE_TOKEN", "")
 	if c.MetadataProxy, err = parseProxy(get("ME_METADATA_PROXY", ""), get("ME_METADATA_PROXY_USER", ""), getenv("ME_METADATA_PROXY_PASSWORD")); err != nil {
 		return Config{}, err
 	}

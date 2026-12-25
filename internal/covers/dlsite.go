@@ -187,32 +187,35 @@ func (s *Service) Fetch(ctx context.Context, picture string) ([]byte, error) {
 	return b, err
 }
 
-// Pass gives every recognised DLsite work whose folder has no cover one, and
-// returns once none is left. An error says DLsite refuses for now.
+// Pass gives every recognised work whose folder has no cover one, from DLsite
+// or, for JAV, from MetaTube when it runs, and returns once none is left. An
+// error says that a site refuses for now.
 func (s *Service) Pass(ctx context.Context) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT w.code, w.root, w.rel FROM works w
+	rows, err := s.DB.QueryContext(ctx, `SELECT w.code, w.source, w.root, w.rel FROM works w
 		JOIN files f ON f.root=w.root AND f.rel=w.rel AND f.is_dir=1
 		LEFT JOIN work_media m ON m.code=w.code
-		WHERE w.state='ok' AND w.source='dlsite' AND w.code<>'' AND COALESCE(m.cover,'')='' AND COALESCE(m.tried_at,0)<?
+		WHERE w.state='ok' AND (w.source='dlsite' OR w.source='r18' AND ?) AND w.code<>'' AND COALESCE(m.cover,'')='' AND COALESCE(m.tried_at,0)<?
 		AND NOT EXISTS(SELECT 1 FROM files c WHERE c.root=w.root AND c.parent_rel=w.rel AND c.is_dir=0 AND (
 			lower(c.name) IN ('folder.jpg','folder.jpeg','folder.png','folder.webp','cover.jpg','cover.jpeg','cover.png','cover.webp')
 			OR (c.kind='video' AND c.name LIKE 'cover.%' AND c.name NOT LIKE 'cover.%.%')))
 		AND NOT EXISTS(SELECT 1 FROM folder_covers x WHERE x.root=w.root AND x.rel=w.rel)
-		ORDER BY w.code, w.root, w.rel`, time.Now().Add(-retryAfter).UnixMilli())
+		ORDER BY w.code, w.root, w.rel`, s.C.TubeUp(ctx), time.Now().Add(-retryAfter).UnixMilli())
 	if err != nil {
 		return err
 	}
 	var codes []string
+	jav := map[string]bool{}
 	at := map[string][]Key{}
 	for rows.Next() {
-		var code string
+		var code, source string
 		var k Key
-		if err := rows.Scan(&code, &k.Root, &k.Rel); err != nil {
+		if err := rows.Scan(&code, &source, &k.Root, &k.Rel); err != nil {
 			rows.Close()
 			return err
 		}
 		if at[code] == nil {
 			codes = append(codes, code)
+			jav[code] = source == "r18"
 		}
 		at[code] = append(at[code], k)
 	}
@@ -233,7 +236,11 @@ func (s *Service) Pass(ctx context.Context) error {
 		if err := s.Idle.Wait(ctx); err != nil {
 			return err
 		}
-		name, err := s.find(ctx, code)
+		find := s.find
+		if jav[code] {
+			find = s.findJAV
+		}
+		name, err := find(ctx, code)
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
@@ -288,6 +295,22 @@ func (s *Service) find(ctx context.Context, code string) (string, error) {
 	return name, err
 }
 
+// findJAV is find for a JAV title.
+func (s *Service) findJAV(ctx context.Context, code string) (string, error) {
+	b, err := s.C.TubeCover(ctx, code)
+	if errors.Is(err, metadata.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	name, err := s.Keep(b)
+	if errors.Is(err, ErrType) {
+		return "", nil
+	}
+	return name, err
+}
+
 // Kept is a picture kept in the app's own data.
 type Kept struct {
 	Name    string
@@ -300,7 +323,7 @@ func Found(db *sql.DB, pairs string) (map[Key]Kept, error) {
 	rows, err := db.Query(`SELECT w.root, w.rel, m.cover, COALESCE(x.age,'')='all' FROM json_each(?) j
 		CROSS JOIN works w ON w.root=json_extract(j.value,'$[0]') AND w.rel=json_extract(j.value,'$[1]')
 		JOIN work_media m ON m.code=w.code LEFT JOIN work_facts x ON x.code=w.code
-		WHERE w.state='ok' AND w.source='dlsite' AND m.cover<>''`, pairs)
+		WHERE w.state='ok' AND m.cover<>''`, pairs)
 	if err != nil {
 		return nil, err
 	}

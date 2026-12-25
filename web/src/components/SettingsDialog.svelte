@@ -202,7 +202,7 @@
             <div><b>{meta.waiting}</b><span>{tx('waiting')}</span></div>
           </div>
           {#if meta.error}<p class="bad">{tx('Paused, trying again later: {error}', { error: tx(meta.error) })}</p>{/if}
-          <p class="hint">{tx('ASMR by title, RJ code or the folder\'s picture on DLsite ({how}), JAV by code on r18.dev.', { how: meta.proxy ? tx('always through your proxy') : tx('directly, no proxy is set') })}
+          <p class="hint">{tx('ASMR by title, RJ code or the folder\'s picture on DLsite ({how}), JAV by code on {sites}.', { sites: meta.metaTube ? tx('r18.dev and MetaTube') : 'r18.dev', how: meta.proxy ? tx('always through your proxy') : tx('directly, no proxy is set') })}
             {#if meta.whenIdle}{tx('Waiting ones are looked up while nobody is using the app.')}{/if}</p>
         {/if}
 

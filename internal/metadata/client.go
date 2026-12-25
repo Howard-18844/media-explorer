@@ -27,6 +27,7 @@ type Work struct {
 	Rating             float64
 	Terms              []Term
 	Facts              *Facts // nil: not asked for, or not from DLsite
+	Full               bool   // JAV: MetaTube was asked too
 }
 
 // Term is one tag or credit of a work.
@@ -83,6 +84,11 @@ type Client struct {
 	mu       sync.Mutex
 	last     time.Time
 	viaProxy map[string]time.Time
+
+	tube, tubeToken string // where MetaTube runs, "": nowhere
+	tubeMu          sync.Mutex
+	tubeUp          bool // it answered at tubeAt
+	tubeAt          time.Time
 }
 
 // HTTPClient is a client that goes through p (nil: directly).
@@ -428,8 +434,8 @@ type r18Movie struct {
 	} `json:"categories"`
 }
 
-// JAVByCode loads a title by its code ("SSIS-001").
-func (c *Client) JAVByCode(ctx context.Context, code string) (Work, error) {
+// r18ByCode loads a title by its code from r18.dev.
+func (c *Client) r18ByCode(ctx context.Context, code string) (Work, error) {
 	base := c.R18 + "/videos/vod/movies/detail/-/"
 	b, err := c.get(ctx, base+"dvd_id="+url.PathEscape(code)+"/json")
 	if err != nil {

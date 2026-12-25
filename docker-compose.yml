@@ -30,6 +30,24 @@ services:
       ME_ASMR_FOLDERS: "${ASMR_FOLDERS:-asmr}"
       ME_JAV_FOLDERS: "${JAV_FOLDERS:-jav}"
       ME_LOG_DAYS: "${LOG_DAYS:-90}"
+      ME_SHOW_HIDDEN: "${SHOW_HIDDEN:-false}"
+      ME_METATUBE_URL: "${METATUBE_URL-http://metatube:8080}"
+      ME_METATUBE_TOKEN: "${METATUBE_TOKEN:-}"
+    restart: unless-stopped
+
+  # Looks JAV up in some thirty shops and databases (github.com/metatube-community).
+  # Only the app can reach it: it has no port of its own on this computer.
+  metatube:
+    image: ghcr.io/metatube-community/metatube-server:1.4.1
+    environment:
+      TOKEN: "${METATUBE_TOKEN:-}"
+      DSN: /config/metatube.db
+      DB_AUTO_MIGRATE: "true"
+      HTTP_PROXY: "${METATUBE_PROXY:-}"
+      HTTPS_PROXY: "${METATUBE_PROXY:-}"
+    volumes:
+      - ./data/metatube:/config
+    mem_limit: 512m
     restart: unless-stopped
 
   # Phase 4 placeholder

@@ -87,6 +87,7 @@ type Status struct {
 	None     int    `json:"none"`
 	Waiting  int    `json:"waiting"`
 	Proxy    bool   `json:"proxy"`
+	MetaTube bool   `json:"metaTube"` // it answered when last asked
 	WhenIdle bool   `json:"whenIdle"` // the rest is looked up while nobody uses the app
 	Error    string `json:"error,omitempty"`
 }
@@ -95,6 +96,7 @@ type Status struct {
 func (s *Service) Status() (Status, error) {
 	st := Status{On: true, Proxy: s.C.Proxy() != nil, WhenIdle: s.Idle != nil}
 	err := s.DB.QueryRow(`SELECT COUNT(CASE state WHEN 'ok' THEN 1 END), COUNT(CASE state WHEN 'none' THEN 1 END) FROM works`).Scan(&st.Found, &st.None)
+	st.MetaTube = s.C.tubeSeen()
 	s.mu.Lock()
 	st.Waiting, st.Error = s.waiting, s.lastErr
 	s.mu.Unlock()
@@ -157,16 +159,22 @@ func (s *Service) Run(ctx context.Context) {
 		// Wait for a change (or the day to turn, for names due another try).
 		day := time.NewTimer(24 * time.Hour)
 		wake := s.wakeCh()
+		tube := time.NewTicker(tubeCheck + time.Second)
 	idle:
 		for {
 			select {
 			case <-ctx.Done():
 				day.Stop()
+				tube.Stop()
 				return
 			case <-day.C:
 				break idle
 			case <-wake:
 				break idle
+			case <-tube.C: // MetaTube may have started after this did
+				if s.C.tube != "" && !s.C.tubeSeen() && s.C.TubeUp(ctx) {
+					break idle
+				}
 			case e, ok := <-ch:
 				if !ok {
 					return
@@ -177,6 +185,7 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		}
 		day.Stop()
+		tube.Stop()
 		if !sleep(ctx, rescanGap) {
 			return
 		}
@@ -267,6 +276,7 @@ func (s *Service) lookup(ctx context.Context, t target) error {
 			var at int64
 			if at, err = s.missed(t.source, t.code); err == nil && at > 0 && !t.refresh {
 				checked, err = time.UnixMilli(at), ErrNotFound
+				w.Full = t.source == "r18" && s.level("r18") == detailsTube // missed goes by that
 			} else if err == nil {
 				w, err = s.fetch(ctx, t.source, t.code)
 			}
@@ -277,7 +287,10 @@ func (s *Service) lookup(ctx context.Context, t target) error {
 	switch {
 	case errors.Is(err, ErrNotFound) && t.refresh:
 		// No longer sold: what was found back then stays.
-		_, err := s.DB.Exec(`UPDATE works SET details=? WHERE root=? AND rel=? AND code=?`, details, t.root, t.rel, t.code)
+		if t.source == "r18" && !w.Full {
+			return errTube
+		}
+		_, err := s.DB.Exec(`UPDATE works SET details=? WHERE root=? AND rel=? AND code=?`, s.level(t.source), t.root, t.rel, t.code)
 		return err
 	case errors.Is(err, ErrNotFound):
 		// No longer sold, but found once under another path (the folder was
@@ -292,13 +305,16 @@ func (s *Service) lookup(ctx context.Context, t target) error {
 				return err
 			}
 		}
-		if err := s.save(t.root, t.rel, Work{Source: t.source, Code: t.code}, "none", false); err != nil {
+		if err := s.save(t.root, t.rel, Work{Source: t.source, Code: t.code, Full: w.Full}, "none", false); err != nil {
 			return err
 		}
 		_, err := s.DB.Exec(`UPDATE works SET checked_at=? WHERE root=? AND rel=?`, checked.UnixMilli(), t.root, t.rel)
 		return err
 	case err != nil:
 		return err
+	}
+	if t.refresh && t.source == "r18" && !w.Full {
+		return errTube // it went away meanwhile: nothing new to keep
 	}
 	if t.refresh {
 		err = s.replace(t, w)
@@ -337,8 +353,8 @@ func (s *Service) byTitle(ctx context.Context, name string) (Work, time.Time, er
 // not lately.
 func (s *Service) missed(source, code string) (int64, error) {
 	var at int64
-	err := s.DB.QueryRow(`SELECT COALESCE(MAX(checked_at), 0) FROM works WHERE state='none' AND source=? AND code=? AND checked_at>?`,
-		source, code, time.Now().Add(-retryNone).UnixMilli()).Scan(&at)
+	err := s.DB.QueryRow(`SELECT COALESCE(MAX(checked_at), 0) FROM works WHERE state='none' AND source=? AND code=? AND checked_at>? AND details>=?`,
+		source, code, time.Now().Add(-retryNone).UnixMilli(), s.level(source)).Scan(&at)
 	return at, err
 }
 
@@ -383,17 +399,37 @@ func (s *Service) SetCode(ctx context.Context, root, rel, code string) error {
 	return nil
 }
 
-func (s *Service) known(code string) (Work, error) { return s.saved(code, details) }
+func (s *Service) known(code string) (Work, error) {
+	w, err := s.saved(code, details)
+	if err == nil && w.Source == "r18" && s.level("r18") > 0 {
+		return s.saved(code, detailsTube)
+	}
+	return w, err
+}
+
+// level is the details mark a work of a source has once all there is to know
+// was asked for. It counts for JAV only while MetaTube is there to be asked.
+func (s *Service) level(source string) int {
+	switch {
+	case source == "dlsite":
+		return details
+	case source == "r18" && s.C != nil && s.C.TubeUp(context.Background()):
+		return detailsTube
+	}
+	return 0
+}
 
 // saved is a work found before under its code, with at least these details.
 func (s *Service) saved(code string, atLeast int) (Work, error) {
 	var w Work
 	var root, rel string
-	err := s.DB.QueryRow(`SELECT root, rel, source, code, title, alt_title, title_zht, title_zhs, released, rating FROM works
-		WHERE state='ok' AND code=? AND (source<>'dlsite' OR details>=?) ORDER BY details DESC LIMIT 1`, code, atLeast).Scan(&root, &rel, &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.TitleZht, &w.TitleZhs, &w.Released, &w.Rating)
+	var mark int
+	err := s.DB.QueryRow(`SELECT root, rel, details, source, code, title, alt_title, title_zht, title_zhs, released, rating FROM works
+		WHERE state='ok' AND code=? AND (source<>'dlsite' AND ?2<>? OR details>=?2) ORDER BY details DESC LIMIT 1`, code, atLeast, detailsTube).Scan(&root, &rel, &mark, &w.Source, &w.Code, &w.Title, &w.AltTitle, &w.TitleZht, &w.TitleZhs, &w.Released, &w.Rating)
 	if err != nil {
 		return Work{}, err
 	}
+	w.Full = w.Source == "r18" && mark >= detailsTube
 	rows, err := s.DB.Query(`SELECT kind, name, alt FROM work_terms WHERE root=? AND rel=? ORDER BY pos`, root, rel)
 	if err != nil {
 		return Work{}, err
@@ -416,9 +452,10 @@ func (s *Service) save(root, rel string, w Work, state string, manual bool) erro
 // replace saves a work looked up again, unless the user changed or removed it
 // since the list of targets was made.
 func (s *Service) replace(t target, w Work) error {
+	level := s.level(t.source) // not within: it may ask MetaTube
 	return s.store(t.root, t.rel, w, "ok", t.manual, func(tx *sql.Tx) (same bool, err error) {
-		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM works WHERE root=? AND rel=? AND state='ok' AND source='dlsite' AND code=? AND details<?)`,
-			t.root, t.rel, t.code, details).Scan(&same)
+		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM works WHERE root=? AND rel=? AND state='ok' AND source=? AND code=? AND details<?)`,
+			t.root, t.rel, t.source, t.code, level).Scan(&same)
 		return same, err
 	})
 }
@@ -450,6 +487,10 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 		}
 		text = append(text, w.TitleZht)
 	}
+	mark := details
+	if w.Full {
+		mark = detailsTube
+	}
 	res, err := tx.Exec(`INSERT INTO works(root, rel, state, source, code, title, alt_title, title_zht, title_zhs, released, rating, manual, checked_at, search, details)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(root, rel) DO UPDATE SET state=excluded.state, source=excluded.source, code=excluded.code,
@@ -458,7 +499,7 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 			manual=excluded.manual, checked_at=excluded.checked_at, search=excluded.search, details=excluded.details
 		WHERE excluded.manual=1 OR works.manual=0`,
 		root, rel, state, w.Source, w.Code, w.Title, w.AltTitle, w.TitleZht, w.TitleZhs, w.Released, w.Rating, manual, time.Now().UnixMilli(),
-		fold.String(strings.ToLower(strings.Join(text, "\n"))), details)
+		fold.String(strings.ToLower(strings.Join(text, "\n"))), mark)
 	if err != nil {
 		return err
 	}
@@ -519,7 +560,8 @@ func (s *Service) targets(ctx context.Context) ([]target, error) {
 	// What has been looked up: true is settled, false is a miss whose
 	// subfolders may be works.
 	done := map[key]bool{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT root, rel, state, manual, checked_at FROM works`)
+	tube := s.level("r18") // 0: no MetaTube
+	rows, err := s.DB.QueryContext(ctx, `SELECT root, rel, state, manual, checked_at, source='r18' AND details<? FROM works`, tube)
 	if err != nil {
 		return nil, err
 	}
@@ -527,15 +569,15 @@ func (s *Service) targets(ctx context.Context) ([]target, error) {
 	for rows.Next() {
 		var k key
 		var state string
-		var manual bool
+		var manual, less bool // less: MetaTube was not asked, and may know it
 		var at int64
-		if err := rows.Scan(&k.root, &k.rel, &state, &manual, &at); err != nil {
+		if err := rows.Scan(&k.root, &k.rel, &state, &manual, &at, &less); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if state == "ok" || manual {
 			done[k] = true
-		} else if at > due {
+		} else if at > due && !less {
 			done[k] = false
 		}
 	}
@@ -689,15 +731,16 @@ func (s *Service) targets(ctx context.Context) ([]target, error) {
 		}
 	}
 
-	old, err := s.DB.QueryContext(ctx, `SELECT w.root, w.rel, w.code, w.manual FROM works w
-		JOIN files f ON f.root=w.root AND f.rel=w.rel WHERE w.state='ok' AND w.source='dlsite' AND w.details<? ORDER BY w.code`, details)
+	old, err := s.DB.QueryContext(ctx, `SELECT w.root, w.rel, w.code, w.manual, w.source FROM works w
+		JOIN files f ON f.root=w.root AND f.rel=w.rel WHERE w.state='ok' AND w.code<>'' AND w.details<CASE w.source WHEN 'dlsite' THEN ? WHEN 'r18' THEN ? END
+		ORDER BY w.source, w.code`, details, tube)
 	if err != nil {
 		return nil, err
 	}
 	defer old.Close()
 	for old.Next() {
-		t := target{source: "dlsite", refresh: true}
-		if err := old.Scan(&t.root, &t.rel, &t.code, &t.manual); err != nil {
+		t := target{refresh: true}
+		if err := old.Scan(&t.root, &t.rel, &t.code, &t.manual, &t.source); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

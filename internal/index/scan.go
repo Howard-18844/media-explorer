@@ -102,6 +102,12 @@ func isTrickplay(name string) bool {
 	return strings.HasSuffix(strings.ToLower(name), ".trickplay")
 }
 
+// isNote reports whether a file is one Jellyfin, Emby or Kodi keep what they
+// know in ("Movie.nfo"). They are left out unless ShowHidden.
+func isNote(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".nfo")
+}
+
 // isVolumeTop reports whether rel is the top folder of a volume.
 func isVolumeTop(root config.Root, rel string) bool {
 	if !root.Removable {
@@ -315,7 +321,8 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 				f(filepath.Join(abs, name), fi)
 			}
 		}
-		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) || volumes.IsUpload(name) || volumes.InTrash(root, joinRel(rel, name)) {
+		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) ||
+			(!s.ShowHidden && !ent.IsDir() && isNote(name)) || volumes.IsUpload(name) || volumes.InTrash(root, joinRel(rel, name)) {
 			continue
 		}
 		info, err := s.info(ent) // lstat-based

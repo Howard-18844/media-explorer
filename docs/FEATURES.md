@@ -156,3 +156,7 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 100 | ChickenRice subtitles on Google Colab's free graphics card while the PC is off, started again by itself when Google ends it | Partly (Built with one Google account; the model and the sign-in page were tried, a real Colab session was not yet) |
 | 99 | JAV titles in Chinese, else Japanese, else English | Done (Translated with NVIDIA in the background, each title once; without a key the Japanese one shows) |
 | 101 | A better subtitle site than subtitlecat.com for JAV | Done (Xunlei first; machine-made ones are told apart and replaced when better ones turn up, also those found before) |
+| 102 | Use the trickplay pictures Jellyfin and Emby already made | Done (Tried on 29 real videos: 28 used them; Emby's `.bif` only with made-up files) |
+| 103 | `.nfo` files hidden by default | Done |
+| 104 | JAV information from MetaTube | Done (Tried with the real server; FANZA and MGS need a Japanese proxy) |
+| 105 | Plugins for Emby and Jellyfin usable in this app | Partly (MetaTube directly; other plugins are built on Jellyfin's own program and can't run here) |

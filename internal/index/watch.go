@@ -459,6 +459,9 @@ func (w *Watcher) handleEvent(ev fsnotify.Event) {
 			return
 		}
 	}
+	if !w.S.ShowHidden && isNote(name) {
+		return // Jellyfin writes them often
+	}
 	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 		w.mark(dirKey{root.Name, parent}, false, "")
 		return

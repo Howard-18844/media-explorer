@@ -277,6 +277,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 			Readers:  []metadata.CoverReader{ai.NVIDIA{Clients: clients}, ai.Gemini{Clients: clients}},
 			Pages:    ai.Vision{Clients: clients},
 			ReadFile: func(root, rel string) ([]byte, error) { return readIndexed(roots, root, rel) }}
+		meta.C.SetMetaTube(cfg.MetaTube, cfg.MetaTubeToken)
 		meta.Translate = func(ctx context.Context, titles []string) ([]string, error) {
 			if svc.Key(services.NVIDIA) == "" {
 				return nil, metadata.ErrNoTranslator

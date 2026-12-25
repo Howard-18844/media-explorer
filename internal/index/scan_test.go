@@ -1005,6 +1005,32 @@ func TestProbeHandler_MissingSourceNotPersisted(t *testing.T) {
 	}
 }
 
+func TestScan_IgnoresNotes(t *testing.T) {
+	e := setup(t)
+	e.write(t, "Movie/Movie.mkv", "x")
+	e.write(t, "Movie/Movie.NFO", "x")
+	e.write(t, "Movie/a.nfo/b.txt", "x") // a folder is no note
+	count := func() (n int) {
+		t.Helper()
+		e.scan(t)
+		if err := e.d.QueryRow(`SELECT COUNT(*) FROM files WHERE lower(name)='movie.nfo'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	e.sc.ShowHidden = true
+	if count() != 1 {
+		t.Fatal("shown when asked for")
+	}
+	e.sc.ShowHidden = false // those known from an earlier version go
+	if count() != 0 {
+		t.Fatal("still there")
+	}
+	if _, err := e.sc.Store.Lookup("media", "Movie/a.nfo/b.txt"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestScan_IgnoresTrickplay(t *testing.T) {
 	e := setup(t)
 	e.sc.ShowHidden = true // even then

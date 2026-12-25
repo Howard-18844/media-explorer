@@ -77,7 +77,7 @@ export type ServiceChange = Partial<{
 export type TermCount = { name: string; alt?: string; count: number }
 export type TermList = 'tags' | 'actors' | 'makers' | 'series' | 'authors' | 'scenarios' | 'illusts' | 'musics' | 'months'
 export type TermLists = Record<TermList, TermCount[]>
-export type MetadataStatus = { on: boolean; found: number; none: number; waiting: number; proxy: boolean; whenIdle?: boolean; error?: string }
+export type MetadataStatus = { on: boolean; found: number; none: number; waiting: number; proxy: boolean; metaTube?: boolean; whenIdle?: boolean; error?: string }
 export type UserSettings = {
   hoverSound: boolean
   hoverDelayMs: number
