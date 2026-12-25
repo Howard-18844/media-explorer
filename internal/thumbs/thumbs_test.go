@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 	"github.com/davidho/media-explorer/internal/pathsafe"
 )
 
-// writeOut makes a fake tool produce its output file: the arg (minus any
+// writeOut makes a fake tool produce its output files: each arg (minus any
 // [opts] suffix) that ends in .tmp.webp or .tmp.png is created.
 func writeOut(args []string) {
 	for _, a := range args {
@@ -30,7 +31,6 @@ func writeOut(args []string) {
 		}
 		if !strings.Contains(p, " ") && (strings.HasSuffix(p, ".tmp.webp") || strings.HasSuffix(p, ".tmp.png")) {
 			_ = os.WriteFile(p, []byte("webp"), 0o644)
-			return
 		}
 	}
 }
@@ -162,13 +162,12 @@ func TestGenerate_VideoLooksAtSeveralPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := e.fake.CallsSnapshot()
-	if len(calls) < len(frameAt) {
-		t.Fatalf("calls %v", calls)
-	}
-	for i, ss := range []string{"9.000", "21.000", "33.000", "45.000"} {
-		c := calls[i]
-		if c[0] != "ffmpeg" || !hasSeq(c, "-ss", ss) || !hasSeq(c, "-vf", "scale=256:256:force_original_aspect_ratio=decrease") || slices.Contains(c, "-hwaccel") {
-			t.Fatalf("call %d %v", i, c)
+	// One program for all of them, which decodes keyframes only.
+	for _, ss := range []string{"9.000", "21.000", "33.000", "45.000"} {
+		c := calls[0]
+		if c[0] != "ffmpeg" || !hasSeq(c, "-noaccurate_seek", "-ss", ss, "-skip_frame", "nokey") ||
+			!hasSeq(c, "-fps_mode", "passthrough", "-vf", "scale=256:256:force_original_aspect_ratio=decrease") {
+			t.Fatalf("%s: %v", ss, c)
 		}
 	}
 	if last := calls[len(calls)-1]; !hasSeq(last, "-c:v", "libwebp", "-quality", "80", "-y") {
@@ -191,25 +190,24 @@ func TestGenerate_CoverSeeksZero(t *testing.T) {
 	}
 }
 
-func TestGenerate_VAAPIFallback(t *testing.T) {
+// One damaged spot ends the program that looks at several: each is tried on
+// its own then, and the others do.
+func TestGenerate_DamagedSpot(t *testing.T) {
 	e := setup(t, func(name string, args []string) ([]byte, error) {
-		if name == "ffmpeg" && slices.Contains(args, "-hwaccel") {
-			return nil, &execx.ExitError{Code: 1, Stderr: "no vaapi"}
+		if slices.Contains(args, "5.500") {
+			return nil, &execx.ExitError{Code: 1, Stderr: "damaged"}
 		}
 		return nil, nil
 	})
-	e.g.VAAPI = true
 	f := row("v.mp4", media.KindVideo)
-	f.DurationMs = 1000
-	if err := e.g.Generate(context.Background(), f, "256"); err != nil {
+	f.DurationMs = 10000
+	if err := e.g.Generate(context.Background(), f, Sprite); err != nil {
 		t.Fatal(err)
 	}
 	c := e.fake.CallsSnapshot()
-	if len(c) < 2 || !hasSeq(c[0], "-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128") || slices.Contains(c[1], "-hwaccel") {
-		t.Fatalf("calls %v", c)
-	}
-	if !e.g.Exists(f, "256") {
-		t.Fatal("missing output")
+	join := strings.Fields(c[len(c)-1][2])
+	if len(join) != spriteN || join[5] != join[4] || join[6] == join[5] {
+		t.Fatalf("joined %v", join)
 	}
 }
 
@@ -321,13 +319,13 @@ func TestGenerate_Sprite(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := e.fake.CallsSnapshot()
-	if len(c) != 11 {
+	if len(c) != 3 { // five spots at a time, and joining them
 		t.Fatalf("calls %d", len(c))
 	}
-	if !hasSeq(c[0], "-ss", "5.000") || !hasSeq(c[9], "-ss", "95.000") || !hasSeq(c[0], "-vf", "scale=256:-2") {
-		t.Fatalf("frames %v ... %v", c[0], c[9])
+	if !hasSeq(c[0], "-ss", "5.000") || !hasSeq(c[1], "-ss", "95.000") || !hasSeq(c[0], "-vf", "scale=256:-2") {
+		t.Fatalf("frames %v ... %v", c[0], c[1])
 	}
-	last := c[10]
+	last := c[2]
 	if last[0] != "vips" || last[1] != "arrayjoin" || len(strings.Fields(last[2])) != 10 || !hasSeq(last, "--across", "10") ||
 		!strings.HasSuffix(last[3], ".tmp.webp[Q=80]") {
 		t.Fatalf("join %v", last)
@@ -427,7 +425,7 @@ func TestEnqueueFor_InheritsPriority(t *testing.T) {
 	if err := EnqueueFor(q, row("v.mp4", media.KindVideo), jobs.PrioVisible); err != nil {
 		t.Fatal(err)
 	}
-	if g := got(jobs.PrioVisible); !slices.Equal(g, []string{"256", "512"}) {
+	if g := got(jobs.PrioVisible); !slices.Equal(g, []string{"256"}) { // the larger one is made along with it
 		t.Fatalf("got %v", g)
 	}
 	q2, got2 := queueEnv(t)
@@ -481,6 +479,47 @@ func TestHandler_PublishesReady(t *testing.T) {
 	}
 	if !e.g.Exists(r, "256") {
 		t.Fatal("no output")
+	}
+}
+
+// For somebody who looks, the larger size comes along; the small one is made
+// from it. Ahead of time only the small one of a picture is made.
+func TestHandler_LargerComesAlong(t *testing.T) {
+	for _, c := range []struct {
+		prio int
+		both bool
+	}{{jobs.PrioVisible, true}, {jobs.PrioBackground, false}} {
+		e, r := handlerEnv(t, nil)
+		if err := Handler(e.g)(context.Background(), jobs.Job{Kind: "thumb", TargetID: r.ID, Arg: "256", Priority: c.prio}); err != nil {
+			t.Fatal(err)
+		}
+		if !e.g.Exists(r, V256) || e.g.Exists(r, V512) != c.both {
+			t.Fatalf("%d: small %v, large %v", c.prio, e.g.Exists(r, V256), e.g.Exists(r, V512))
+		}
+		calls := e.fake.CallsSnapshot()
+		if last := calls[len(calls)-1]; c.both && last[1] != e.g.Path(r, V512) {
+			t.Fatalf("made from %v", last)
+		}
+	}
+}
+
+// Two jobs for the same file at once do the work once.
+func TestHandler_SameFileOnce(t *testing.T) {
+	e, r := handlerEnv(t, func(string, []string) ([]byte, error) {
+		time.Sleep(30 * time.Millisecond)
+		return nil, nil
+	})
+	var wg sync.WaitGroup
+	for _, v := range []string{"256", "512", "256", "512"} {
+		wg.Go(func() {
+			if err := Handler(e.g)(context.Background(), jobs.Job{Kind: "thumb", TargetID: r.ID, Arg: v, Priority: jobs.PrioVisible}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := len(e.fake.CallsSnapshot()); n != 2 {
+		t.Fatalf("%d programs", n)
 	}
 }
 
@@ -568,7 +607,7 @@ func TestHandler_UnprobedCoverIsExempt(t *testing.T) {
 	if !e.g.Exists(r, "256") {
 		t.Fatal("cover thumbnail not generated")
 	}
-	if c := e.fake.CallsSnapshot(); len(c) != 1 || !hasSeq(c[0], "-ss", "0") {
+	if c := e.fake.CallsSnapshot(); len(c) != 2 || !hasSeq(c[0], "-ss", "0") {
 		t.Fatalf("calls %v", c)
 	}
 }

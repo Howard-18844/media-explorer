@@ -135,6 +135,10 @@ func TestHear_Settings(t *testing.T) {
 	if c := admin.decode("PUT", "/api/hear", `{"model":"turbo","threads":3,"address":"","asmr":"http://pc:8790/"}`, &out); c != 200 || out.Asmr != "http://pc:8790" {
 		t.Fatal(c, out)
 	}
+	var tried struct{ Detail string }
+	if c := admin.decode("POST", "/api/hear/test", `{"address":"http://127.0.0.1:1","asmr":true}`, &tried); c != 200 || tried.Detail != msgHearAway {
+		t.Fatal(c, tried)
+	}
 	// A page from before knows nothing of it, and must not take it away.
 	if c := admin.decode("PUT", "/api/hear", `{"model":"turbo","threads":3,"address":""}`, &out); c != 200 || out.Asmr != "http://pc:8790" {
 		t.Fatal(c, out)

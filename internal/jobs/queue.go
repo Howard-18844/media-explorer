@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/davidho/media-explorer/internal/execx"
 	"github.com/davidho/media-explorer/internal/idle"
 )
 
@@ -95,6 +97,13 @@ type Queue struct {
 	// returns, when the job ends. Set before Start.
 	Reading func(Job) (done func())
 
+	urgent atomic.Int32 // jobs running that somebody waits for
+
+	wantMu   sync.Mutex
+	wave     int       // see Want
+	waveFrom time.Time // when it began
+	wanted   time.Time // the last call of Want
+
 	db      dbx
 	workers int
 	notify  chan struct{}
@@ -158,6 +167,34 @@ func (q *Queue) Enqueue(kind string, target int64, arg string, prio int) error {
 	return nil
 }
 
+// What is asked for within waveGap of the last request belongs with it, for up
+// to waveMost: one look at a folder is one wave.
+const (
+	waveGap  = 300 * time.Millisecond
+	waveMost = time.Second
+)
+
+// Want adds a job for something on the screen right now. What was asked for
+// last comes first: a picture just clicked does not wait for those scrolled
+// past. Within one look at a folder the order is kept.
+func (q *Queue) Want(kind string, target int64, arg string) error {
+	q.wantMu.Lock()
+	now := time.Now()
+	if q.wanted.IsZero() {
+		q.waveFrom = now
+	} else if now.Sub(q.wanted) > waveGap || now.Sub(q.waveFrom) > waveMost {
+		q.wave++
+		q.waveFrom = now
+	}
+	q.wanted = now
+	prio := PrioVisible + q.wave
+	q.wantMu.Unlock()
+	return q.Enqueue(kind, target, arg, prio)
+}
+
+// Urgent reports whether a job is running that somebody waits for.
+func (q *Queue) Urgent() bool { return q.urgent.Load() > 0 }
+
 // Bump raises (never lowers) the priority of a pending job. No-op if none.
 func (q *Queue) Bump(kind string, target int64, arg string, prio int) error {
 	_, err := q.db.Exec(`UPDATE jobs SET priority=MAX(priority,?)
@@ -166,12 +203,17 @@ func (q *Queue) Bump(kind string, target int64, arg string, prio int) error {
 	return err
 }
 
-// Start resets interrupted jobs, deletes failed jobs older than
+// Start resets interrupted jobs and priorities, deletes failed jobs older than
 // failedRetention and launches the workers. It returns immediately; workers
 // stop when ctx is canceled.
 func (q *Queue) Start(ctx context.Context) {
 	if _, err := q.db.Exec(`UPDATE jobs SET state='queued' WHERE state='running'`); err != nil {
 		q.Log.Error("jobs: reset running rows failed", "err", err)
+	}
+	// Nobody looks at what was on the screen before a restart, and the waves of
+	// Want begin anew.
+	if _, err := q.db.Exec(`UPDATE jobs SET priority=? WHERE state='queued' AND priority>?`, PrioFolder, PrioFolder); err != nil {
+		q.Log.Error("jobs: resetting priorities failed", "err", err)
 	}
 	if _, err := q.db.Exec(`DELETE FROM jobs WHERE state='failed' AND created_at < ?`,
 		time.Now().Add(-failedRetention).Unix()); err != nil {
@@ -293,7 +335,15 @@ func (q *Queue) run(ctx context.Context, j Job) {
 	if q.Reading != nil && j.Priority <= PrioBackground {
 		done = q.Reading(j)
 	}
-	err := safeCall(ctx, h, j)
+	work := ctx
+	if j.Priority >= PrioVisible {
+		q.urgent.Add(1)
+		work = execx.Urgent(ctx)
+	}
+	err := safeCall(work, h, j)
+	if j.Priority >= PrioVisible {
+		q.urgent.Add(-1)
+	}
 	done()
 	switch {
 	case err == nil:

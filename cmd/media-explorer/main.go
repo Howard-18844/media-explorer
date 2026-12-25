@@ -108,7 +108,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	monitor := volumes.NewMonitor(database, roots, volumes.NewChecker(cfg.VolumeCheck), bus, time.Now)
 
 	vaapi := thumbs.DetectVAAPI(ctx, runner)
-	gen := &thumbs.Gen{CacheDir: cacheDir, R: runner, Store: store, Roots: roots, VAAPI: vaapi, Bus: bus, Live: monitor}
+	gen := &thumbs.Gen{CacheDir: cacheDir, R: runner, Store: store, Roots: roots, Bus: bus, Live: monitor}
 
 	q := jobs.New(database, cfg.ThumbWorkers)
 	q.BackgroundLimit = cfg.BackgroundWorkers
@@ -276,7 +276,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		slog.Info("subtitles from the sound need whisper-cli or a second computer", "err", err)
 		whisper = ""
 	}
-	speech := &hear.Worker{DB: database, Idle: gate, Binary: whisper, Dir: filepath.Join(dataDir, "models"),
+	speech := &hear.Worker{Busy: q.Urgent, DB: database, Idle: gate, Binary: whisper, Dir: filepath.Join(dataDir, "models"),
 		Temp: filepath.Join(dataDir, "cache", "hear"), Proxy: svc.Proxy, Free: helpers.DiskFree}
 	// And again now and then: scans find new videos. The queue takes no file twice.
 	wg.Add(1)

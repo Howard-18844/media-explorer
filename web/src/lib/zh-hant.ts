@@ -1424,6 +1424,7 @@ export const ZH: Record<string, string> = {
   'Japanese to Chinese, for ASMR': '日文轉中文（ASMR 適用）',
   'Made by the ASMR computer. While that is off, the file waits for it.': '由 ASMR 電腦製作。電腦關機時，檔案會等它開機。',
   'Waits for the ASMR computer to be turned on.': '等候 ASMR 電腦開機。',
+  'It could not be reached. Check that the program is running there and that its firewall lets this server in.': '無法連線。請確認該電腦上的程式正在執行，而且防火牆允許此伺服器連入。',
   'It did not answer as the ASMR program does.': '回應不像 ASMR 程式。',
   'The address of a whisper.cpp server at home. When it can be reached, it does the work. Leave empty to use this server.': '家中 whisper.cpp 伺服器的位址。連得上時由它處理。留空則使用此伺服器。',
   'It works.': '運作正常。',

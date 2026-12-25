@@ -19,6 +19,7 @@ import (
 const (
 	maxHearFiles   = 500 // files of a folder in one request
 	msgHearWaiting = "You can have at most 20 files waiting for subtitles from the sound. Try again when some are done."
+	msgHearAway    = "It could not be reached. Check that the program is running there and that its firewall lets this server in."
 	msgHearSetup   = "An admin has to set this up in Settings."
 	msgNoProgram   = "This server has no speech program."
 )
@@ -68,7 +69,7 @@ type hearState struct {
 	Speed   float64 `json:"speed"` // seconds of sound per second, 0: not known yet
 	EtaMs   int64   `json:"etaMs"`
 	Ready   bool    `json:"ready"`
-	Asmr    bool    `json:"asmr"` // Chinese straight from Japanese voices is set up
+	Asmr    bool    `json:"asmr"`          // Chinese straight from Japanese voices is set up
 	Why     string  `json:"why,omitempty"` // not ready: "program" or "model"
 	Lang    string  `json:"lang,omitempty"`
 	Track   string  `json:"track,omitempty"` // the subtitle made, when there is one
@@ -563,6 +564,9 @@ func (s *server) testHear(w http.ResponseWriter, r *http.Request) {
 		lang, bad = hear.Asmr, "It did not answer as the ASMR program does."
 	}
 	if err := hear.Test(r.Context(), a, lang); err != nil {
+		if errors.Is(err, hear.ErrUnreachable) {
+			bad = msgHearAway
+		}
 		out.OK, out.Detail = false, bad
 	}
 	writeJSON(w, http.StatusOK, out)

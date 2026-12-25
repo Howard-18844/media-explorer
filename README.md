@@ -123,7 +123,11 @@ Then enter `http://<its address>:8080` in the same settings and press **Test**. 
 
 **Chinese subtitles for ASMR.** A PC with an NVIDIA card (about 5 GB of its memory) can write Traditional Chinese straight from Japanese voices, also whispered ones, with the [ChickenRice](https://github.com/TransWithAI/Faster-Whisper-TransWithAI-ChickenRice) model:
 
-1. On the PC (Windows, Python 3.12), double-click `tools/asmr/start.bat`. The first time it downloads about 5 GB from pypi.org and huggingface.co. Allow it on private networks when Windows asks, and leave its window open.
+1. On the PC (Windows, Python 3.12), double-click `tools/asmr/start.bat`. The first time it downloads about 5 GB from pypi.org and huggingface.co. Allow it on private networks when Windows asks, and leave its window open. If **Test** later says it could not be reached, run this once in PowerShell as administrator:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "ASMR subtitles" -Direction Inbound -Protocol TCP -LocalPort 8790 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+   ```
 2. In the same settings, under **A computer for ASMR**, enter `http://<the PC's address>:8790` and press **Test**.
 3. In the subtitle menu choose **Japanese to Chinese, for ASMR** and press **Make subtitles**.
 

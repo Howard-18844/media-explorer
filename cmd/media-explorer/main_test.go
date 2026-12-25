@@ -124,7 +124,7 @@ func TestRegisterJobs_VisibleProbeThenThumbSeeksByDuration(t *testing.T) {
 		switch name {
 		case "ffprobe":
 			return []byte(`{"streams":[{"codec_type":"video","codec_name":"h264","width":1920,"height":1080}],"format":{"duration":"60.000"}}`), nil
-		case "ffmpeg", "vips":
+		case "ffmpeg", "vips", "vipsthumbnail":
 			out := args[len(args)-1]
 			if name == "vips" {
 				out = args[2] // arrayjoin <frames> <out[opts]> ...

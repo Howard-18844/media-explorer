@@ -49,5 +49,10 @@ export function parseAsset(url: string): { id: number; v: string } | null {
   return { id, v: m[1] === 'art' ? 'art' + v : v }
 }
 
+// smaller: the small picture of the same thing, to show until the larger one is made ('' when the
+// address is not a larger one).
+export const smaller = (url: string): string =>
+  /\/api\/(thumb|art)\/\d+\?/.test(url) && /[?&]v=512(&|$)/.test(url) ? url.replace(/([?&])v=512(?=&|$)/, '$1v=256') : ''
+
 // One tracker per app, wired to api.events in Layout.
 export const tracker = createThumbTracker()

@@ -1,5 +1,15 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createThumbTracker, parseAsset } from './thumbs'
+import { createThumbTracker, parseAsset, smaller } from './thumbs'
+
+describe('smaller', () => {
+  it('is the small size of a large picture, and nothing for others', () => {
+    expect(smaller('/api/thumb/5?k=ab&pos=1-2&v=512')).toBe('/api/thumb/5?k=ab&pos=1-2&v=256')
+    expect(smaller('/api/art/5?v=512&k=ab')).toBe('/api/art/5?v=256&k=ab')
+    expect(smaller('/api/thumb/5?v=256')).toBe('')
+    expect(smaller('/api/cover/x.jpg?v=512')).toBe('')
+    expect(smaller('/api/seek/5')).toBe('')
+  })
+})
 
 describe('thumbs', () => {
   it('ready triggers callback once', () => {

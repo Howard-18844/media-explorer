@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
@@ -86,7 +87,6 @@ type Gen struct {
 	R        execx.Runner
 	Store    index.Store
 	CacheDir string
-	VAAPI    bool
 	Bus      *events.Bus
 	Roots    pathsafe.Roots
 	Live     index.Liveness
@@ -94,6 +94,38 @@ type Gen struct {
 	// readable checks the source before a marker; nil means sourceReadable.
 	// A test hook.
 	readable func(f index.FileRow, abs string) error
+
+	mu     sync.Mutex
+	making map[int64]chan struct{} // files whose pictures are being made
+}
+
+// hold keeps others from making pictures of the same file until the function
+// it returns is called: they share most of the work.
+func (g *Gen) hold(ctx context.Context, id int64) (func(), error) {
+	for {
+		g.mu.Lock()
+		busy, ok := g.making[id]
+		if !ok {
+			done := make(chan struct{})
+			if g.making == nil {
+				g.making = map[int64]chan struct{}{}
+			}
+			g.making[id] = done
+			g.mu.Unlock()
+			return func() {
+				g.mu.Lock()
+				delete(g.making, id)
+				g.mu.Unlock()
+				close(done)
+			}, nil
+		}
+		g.mu.Unlock()
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // sourceReadable reports whether the source of f can be read right now (its
@@ -229,6 +261,39 @@ func (g *Gen) Generate(ctx context.Context, f index.FileRow, v Variant) error {
 	return g.generate(ctx, f, v, abs)
 }
 
+// larger is the size the small one can be made from ("": none).
+func larger(v Variant) Variant {
+	switch v {
+	case V256:
+		return V512
+	case Art256:
+		return Art512
+	}
+	return ""
+}
+
+// withLarger makes the larger picture along with the small one: getting at a
+// frame costs far more than another size of it, and whoever looks at a tile is
+// likely to choose it.
+func (g *Gen) withLarger(ctx context.Context, f index.FileRow, v Variant, abs string) error {
+	if big := larger(v); big != "" && !g.Exists(f, big) && !g.Failed(f, big) {
+		if err := g.generate(ctx, f, big, abs); err != nil && !g.Failed(f, big) {
+			return err
+		}
+		if g.Exists(f, big) {
+			g.tell(f, big)
+		}
+	}
+	return g.generate(ctx, f, v, abs)
+}
+
+// tell lets the pages know that a picture is there.
+func (g *Gen) tell(f index.FileRow, v Variant) {
+	if g.Bus != nil {
+		g.Bus.Publish(events.Event{Type: "thumb", Data: Ready{ID: f.ID, V: string(v)}})
+	}
+}
+
 func (g *Gen) generate(ctx context.Context, f index.FileRow, v Variant, abs string) error {
 	if err := validate(f, v); err != nil {
 		return err
@@ -284,6 +349,12 @@ func markable(ctx context.Context, f index.FileRow, abs string, err error) bool 
 
 // produce runs the tools that write variant v of f to tmp.
 func (g *Gen) produce(ctx context.Context, f index.FileRow, v Variant, abs, dir, tmp string) (err error) {
+	if big := larger(v); big != "" && g.Exists(f, big) {
+		if g.shrink(ctx, g.Path(f, big), size(v), tmp) == nil {
+			return nil
+		}
+		_ = os.Remove(tmp) // then from the file itself
+	}
 	switch {
 	case v == Sprite:
 		err = g.sprite(ctx, f, abs, dir, tmp)
@@ -334,6 +405,10 @@ func (g *Gen) image(ctx context.Context, f index.FileRow, abs string, n int, tmp
 		defer os.Remove(jpg)
 		in = jpg
 	}
+	return g.shrink(ctx, in, n, tmp)
+}
+
+func (g *Gen) shrink(ctx context.Context, in string, n int, tmp string) error {
 	dim := fmt.Sprintf("%dx%d", n, n)
 	if _, err := g.R.Run(ctx, "vipsthumbnail", in, "--size", dim, "--export-profile", "srgb", "-o", tmp+quality); err != nil {
 		return fmt.Errorf("vipsthumbnail: %w", err)
@@ -341,35 +416,54 @@ func (g *Gen) image(ctx context.Context, f index.FileRow, abs string, n int, tmp
 	return nil
 }
 
-// ffmpeg grabs one frame at ss, trying VAAPI first when enabled and retrying
-// once in software if that fails (unless the context was canceled).
+// ffmpeg grabs the frame at ss exactly, decoding all that leads up to it.
 func (g *Gen) ffmpeg(ctx context.Context, ss, in, vf string, outArgs []string, out string) error {
-	args := func(hw bool) []string {
-		a := []string{"-v", "error"}
-		if hw {
-			a = append(a, "-hwaccel", "vaapi", "-hwaccel_device", vaapiDevice)
-		}
-		a = append(a, "-ss", ss, "-i", in, "-frames:v", "1", "-vf", vf)
-		a = append(a, outArgs...)
-		return append(a, "-y", out)
-	}
-	if g.VAAPI {
-		_, err := g.R.Run(ctx, "ffmpeg", args(true)...)
-		if err == nil {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		_ = os.Remove(out)
-	}
-	if _, err := g.R.Run(ctx, "ffmpeg", args(false)...); err != nil {
+	args := append([]string{"-v", "error", "-threads", "2", "-ss", ss, "-i", in, "-frames:v", "1", "-vf", vf}, outArgs...)
+	if _, err := g.R.Run(ctx, "ffmpeg", append(args, "-y", out)...); err != nil {
 		return fmt.Errorf("ffmpeg: %w", err)
 	}
 	return nil
 }
 
-// sprite grabs 10 frames (5%, 15% ... 95%) and joins them into one WebP.
+// grabAtOnce is how many spots of a video one ffmpeg opens together.
+const grabAtOnce = 5
+
+// keyFrames writes the keyframe before each spot of a video to the file of the
+// same place in outs. Only those frames are decoded, so it costs little however
+// far apart they are. A spot may give no file; the error is the last one.
+func (g *Gen) keyFrames(ctx context.Context, in string, at []string, vf string, outs []string) (last error) {
+	grab := func(at, outs []string) error {
+		args := []string{"-v", "error"}
+		for _, ss := range at {
+			args = append(args, "-threads", "1", "-noaccurate_seek", "-ss", ss, "-skip_frame", "nokey", "-i", in)
+		}
+		for i, out := range outs {
+			// passthrough: the keyframe lies before the spot asked for, and
+			// ffmpeg drops such a frame when no keyframe follows it.
+			args = append(args, "-map", strconv.Itoa(i)+":V:0", "-frames:v", "1", "-fps_mode", "passthrough", "-vf", vf, "-y", out)
+		}
+		_, err := g.R.Run(ctx, "ffmpeg", args...)
+		return err
+	}
+	for from := 0; from < len(at); from += grabAtOnce {
+		to := min(len(at), from+grabAtOnce)
+		if grab(at[from:to], outs[from:to]) == nil {
+			continue
+		}
+		// One damaged spot ends them all: each on its own.
+		for i := from; i < to; i++ {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err := grab(at[i:i+1], outs[i:i+1]); err != nil {
+				last = fmt.Errorf("ffmpeg: %w", err)
+			}
+		}
+	}
+	return last
+}
+
+// sprite takes 10 frames (at 5%, 15% ... 95%) and joins them into one WebP.
 func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string) error {
 	if f.DurationMs <= 0 {
 		return fmt.Errorf("sprite: %w: unknown duration", errNoInput)
@@ -379,18 +473,43 @@ func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string)
 		return err
 	}
 	defer os.RemoveAll(work)
-	frames := make([]string, spriteN)
+	at, frames := make([]string, spriteN), make([]string, spriteN)
 	for i := range frames {
 		frames[i] = filepath.Join(work, fmt.Sprintf("f%d.tmp.png", i))
-		ss := fmt.Sprintf("%.3f", float64(f.DurationMs)/1000*(0.05+0.10*float64(i)))
-		if err := g.ffmpeg(ctx, ss, abs, "scale=256:-2", nil, frames[i]); err != nil {
+		at[i] = fmt.Sprintf("%.3f", float64(f.DurationMs)/1000*(0.05+0.10*float64(i)))
+	}
+	err = g.keyFrames(ctx, abs, at, "scale=256:-2", frames)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if !fillGaps(frames) {
+		if err != nil {
 			return err
 		}
+		return fmt.Errorf("sprite: %w: no frames", errNoInput)
 	}
 	if _, err := g.R.Run(ctx, "vips", "arrayjoin", strings.Join(frames, " "), tmp+quality, "--across", strconv.Itoa(spriteN)); err != nil {
 		return fmt.Errorf("vips arrayjoin: %w", err)
 	}
 	return nil
+}
+
+// fillGaps lets the frame before stand in for each that was not written (the
+// first there is for those at the start). false: there is none.
+func fillGaps(frames []string) bool {
+	have := ""
+	for i, p := range frames {
+		if _, err := os.Stat(p); err == nil {
+			if have == "" {
+				for j := range i {
+					frames[j] = p
+				}
+			}
+			have = p
+		}
+		frames[i] = have
+	}
+	return have != ""
 }
 
 // seekSheet grabs SeekFrames keyframes evenly over the video, one at a time,
@@ -410,7 +529,6 @@ func (g *Gen) seekSheet(ctx context.Context, f index.FileRow, abs, dir, tmp stri
 	scale := fmt.Sprintf("scale=%d:trunc(%d/dar/2)*2,setsar=1", seekWidth, seekWidth)
 	n := SeekFrames(f.DurationMs)
 	frames := make([]string, n)
-	first := ""
 	for i := range frames {
 		out := filepath.Join(work, fmt.Sprintf("f%03d.tmp.png", i))
 		// passthrough: the keyframe lies before the spot asked for, and ffmpeg
@@ -423,21 +541,10 @@ func (g *Gen) seekSheet(ctx context.Context, f index.FileRow, abs, dir, tmp stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// A damaged spot can give no frame: the one before stands in.
-		if _, err := os.Stat(out); err == nil {
-			frames[i] = out
-			if first == "" {
-				first = out
-			}
-		} else if i > 0 {
-			frames[i] = frames[i-1]
-		}
+		frames[i] = out
 	}
-	if first == "" {
+	if !fillGaps(frames) { // a damaged spot can give no frame
 		return fmt.Errorf("seek sheet: %w: no frames", errNoInput)
-	}
-	for i := 0; frames[i] == ""; i++ {
-		frames[i] = first
 	}
 	if _, err := g.R.Run(ctx, "vips", "arrayjoin", strings.Join(frames, " "), tmp+quality, "--across", strconv.Itoa(seekAcross)); err != nil {
 		return fmt.Errorf("vips arrayjoin: %w", err)
@@ -473,35 +580,14 @@ func EnqueueFor(q *jobs.Queue, f index.FileRow, prio int) error {
 	if f.Broken != "" || f.IsDir {
 		return nil
 	}
-	if prio <= jobs.PrioBackground {
-		// Background pre-generation over whole drives makes only the small
-		// tile. Larger sizes and hover sprites are made on demand, when a
-		// page asks for them, so idle indexing stays cheap.
-		switch {
-		case f.Kind == media.KindImage, f.Kind == media.KindVideo:
-			return q.Enqueue(jobKind, f.ID, string(V256), prio)
-		case f.Kind == media.KindAudio && f.HasEmbeddedArt:
-			return q.Enqueue(jobKind, f.ID, string(Art256), prio)
-		}
-		return nil
-	}
-	var vs []Variant
-	switch f.Kind {
-	case media.KindImage:
-		vs = []Variant{V256, V512}
-	case media.KindVideo:
-		// No hover sprite here: it is 10 seeks into the video, so it is
-		// made only when someone actually hovers the tile.
-		vs = []Variant{V256, V512}
-	case media.KindAudio:
-		if f.HasEmbeddedArt {
-			vs = []Variant{Art256, Art512}
-		}
-	}
-	for _, v := range vs {
-		if err := q.Enqueue(jobKind, f.ID, string(v), prio); err != nil {
-			return err
-		}
+	// Only the small tile. For what is on the screen the larger size is made
+	// along with it (see Handler); hover sprites are 10 seeks into a video, so
+	// they are made only when someone actually hovers the tile.
+	switch {
+	case f.Kind == media.KindImage, f.Kind == media.KindVideo:
+		return q.Enqueue(jobKind, f.ID, string(V256), prio)
+	case f.Kind == media.KindAudio && f.HasEmbeddedArt:
+		return q.Enqueue(jobKind, f.ID, string(Art256), prio)
 	}
 	return nil
 }
@@ -524,6 +610,13 @@ func Handler(g *Gen) jobs.Handler {
 			return errNotProbed // retried with backoff; no marker
 		}
 		if !g.Exists(row, v) {
+			release, err := g.hold(ctx, row.ID)
+			if err != nil {
+				return err
+			}
+			defer release()
+		}
+		if !g.Exists(row, v) { // still: another job may have made it meanwhile
 			if g.Failed(row, v) {
 				return nil
 			}
@@ -535,16 +628,18 @@ func Handler(g *Gen) jobs.Handler {
 			if err != nil {
 				return err
 			}
-			if err := g.generate(ctx, row, v, abs); err != nil {
+			gen := g.generate
+			if j.Priority >= jobs.PrioVisible || row.Kind == media.KindVideo {
+				gen = g.withLarger
+			}
+			if err := gen(ctx, row, v, abs); err != nil {
 				if ctx.Err() == nil && g.Failed(row, v) {
 					return nil // deterministic tool failure: marked, do not retry
 				}
 				return err
 			}
 		}
-		if g.Bus != nil {
-			g.Bus.Publish(events.Event{Type: "thumb", Data: Ready{ID: row.ID, V: string(v)}})
-		}
+		g.tell(row, v)
 		return nil
 	}
 }

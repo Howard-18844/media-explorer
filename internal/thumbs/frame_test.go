@@ -51,20 +51,11 @@ func TestGenerate_VideoUsesPickedFrame(t *testing.T) {
 	var used string
 	e := setup(t, nil)
 	e.fake.Respond = func(name string, args []string) ([]byte, error) {
-		out := args[len(args)-1]
-		if !strings.HasSuffix(out, ".tmp.png") {
+		if out := args[len(args)-1]; !strings.HasSuffix(out, ".tmp.png") {
 			used = args[3]
 			return nil, os.WriteFile(out, []byte("webp"), 0o644)
 		}
-		m := shade(0, 3) // black, except at the third point
-		if hasSeq(args, "-ss", "33.000") {
-			m = shade(10, 220)
-		}
-		var b bytes.Buffer
-		if err := png.Encode(&b, m); err != nil {
-			return nil, err
-		}
-		return nil, os.WriteFile(out, b.Bytes(), 0o644)
+		return nil, shades(args, 2) // black, except at the third point
 	}
 	f := row("v.mp4", media.KindVideo)
 	f.DurationMs = 60000
@@ -84,5 +75,55 @@ func TestGenerate_VideoUsesPickedFrame(t *testing.T) {
 	}
 	if _, err := os.Stat(old); err == nil {
 		t.Fatal("old thumbnail kept")
+	}
+}
+
+// shades writes the frames ffmpeg was asked for: black, but for the one at place.
+func shades(args []string, place int) error {
+	n := 0
+	for _, out := range args {
+		if !strings.HasSuffix(out, ".tmp.png") {
+			continue
+		}
+		m := shade(0, 3)
+		if n == place {
+			m = shade(10, 220)
+		}
+		n++
+		var b bytes.Buffer
+		if err := png.Encode(&b, m); err != nil {
+			return err
+		}
+		if err := os.WriteFile(out, b.Bytes(), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A clip whose only keyframe is its black start: the exact spots are looked at.
+func TestGenerate_BlackKeyframes(t *testing.T) {
+	var used string
+	e := setup(t, nil)
+	e.fake.Respond = func(name string, args []string) ([]byte, error) {
+		switch out := args[len(args)-1]; {
+		case !strings.HasSuffix(out, ".tmp.png"):
+			used = args[3]
+			return nil, os.WriteFile(out, []byte("webp"), 0o644)
+		case hasSeq(args, "-skip_frame", "nokey"):
+			return nil, shades(args, -1)
+		case hasSeq(args, "-ss", "5.500"):
+			return nil, shades(args, 0)
+		default:
+			return nil, shades(args, -1)
+		}
+	}
+	f := row("v.mp4", media.KindVideo)
+	f.DurationMs = 10000
+	if err := e.g.Generate(context.Background(), f, V256); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(used, "f2x.tmp.png") {
+		t.Fatalf("used %q", used)
 	}
 }

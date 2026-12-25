@@ -28,7 +28,6 @@ func TestIntegration_RealThumbs(t *testing.T) {
 	r := execx.OS{}
 	roots := pathsafe.New([]config.Root{{Name: "fx", Path: fx}})
 	g := &Gen{R: r, CacheDir: t.TempDir(), Roots: roots}
-	g.VAAPI = DetectVAAPI(context.Background(), r)
 
 	cases := []struct {
 		rel   string

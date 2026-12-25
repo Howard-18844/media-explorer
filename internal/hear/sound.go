@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/davidho/media-explorer/internal/execx"
 )
 
 const (
@@ -81,7 +83,7 @@ func (w *Worker) cut(ctx context.Context, path, dir string, start int64) (piece,
 	cmd := command(ctx, ffmpeg, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := execx.RunAside(cmd, w.Busy); err != nil {
 		if ctx.Err() != nil {
 			return piece{}, ctx.Err()
 		}

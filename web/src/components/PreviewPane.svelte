@@ -89,6 +89,7 @@
     if (isItem) return entry.item!.tile ? entry.item!.tile + '&v=512' : ''
     const pic = entry.thumb || entry.cover
     if (pic) return pic + '&v=512'
+    if (entry.mosaic?.length) return '/api/thumb/' + entry.mosaic[0] + '?v=512'
     return ''
   })
   // An audio item's hover image is its best art; if it fails, the tile, then the icon.

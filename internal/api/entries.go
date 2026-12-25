@@ -688,13 +688,12 @@ func (d *Deps) want(f index.FileRow, v thumbs.Variant) {
 // is background work: it waits for the app to be idle and lets drives rest.
 func (d *Deps) enqueueVariant(f index.FileRow, v thumbs.Variant) error {
 	if thumbs.NeedsProbe(f, v) {
-		return d.Q.Enqueue("probe", f.ID, "", jobs.PrioVisible)
+		return d.Q.Want("probe", f.ID, "")
 	}
-	prio := jobs.PrioVisible
 	if v == thumbs.Seek {
-		prio = jobs.PrioBackground
+		return d.Q.Enqueue("thumb", f.ID, string(v), jobs.PrioBackground)
 	}
-	return d.Q.Enqueue("thumb", f.ID, string(v), prio)
+	return d.Q.Want("thumb", f.ID, string(v))
 }
 
 // itemChildren builds the minimal child list TileSource/HoverSource consult.

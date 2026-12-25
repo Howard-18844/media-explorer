@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -89,6 +90,56 @@ func TestOrder_PriorityThenAge(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("got %v want %v", got, want)
 		}
+	}
+}
+
+// What was asked for last comes first, in the order of its own look; after a
+// restart nobody waits for any of it.
+func TestWant_NewestLookFirst(t *testing.T) {
+	q, d := newQ(t, 1)
+	var got []int64
+	q.Handle("k", func(ctx context.Context, j Job) error {
+		if !q.Urgent() {
+			t.Error("not urgent")
+		}
+		got = append(got, j.TargetID)
+		return nil
+	})
+	want := func(ids ...int64) {
+		for _, id := range ids {
+			if err := q.Want("k", id, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		q.wanted = q.wanted.Add(-time.Second) // a while later
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	want(1, 2, 3)
+	want(4, 5)
+	want(2)
+	q.workers = 0
+	for {
+		j, ok, err := q.claim(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			break
+		}
+		q.run(ctx, j)
+	}
+	if !slices.Equal(got, []int64{2, 4, 5, 1, 3}) {
+		t.Fatalf("order %v", got)
+	}
+	if q.Urgent() {
+		t.Error("still urgent")
+	}
+	want(6)
+	q.Start(ctx)
+	var prio int
+	if err := d.QueryRow(`SELECT priority FROM jobs WHERE target_id=6`).Scan(&prio); err != nil || prio != PrioFolder {
+		t.Fatalf("priority %d %v", prio, err)
 	}
 }
 

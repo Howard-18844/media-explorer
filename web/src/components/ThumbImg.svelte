@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import type { Entry } from '../lib/api'
-  import { tracker, parseAsset } from '../lib/thumbs'
+  import { tracker, parseAsset, smaller } from '../lib/thumbs'
   import { positionOf } from '../lib/covers'
   import KindIcon from './KindIcon.svelte'
   import { sfw } from '../lib/sfw.svelte'
@@ -46,6 +46,9 @@
 
   // One that has to come over the network fades in; one at hand is simply there.
   let late = $state(false)
+  // While a large one is made, the small one of the tile stands in, if it is there.
+  const stand = $derived(phase === 'pending' && !probe ? smaller(url) : '')
+  let noStand = $state('')
   function arriving(img: HTMLImageElement) {
     const t = setTimeout(() => { if (!img.complete) late = true }, 50)
     return { destroy: () => clearTimeout(t) }
@@ -89,6 +92,8 @@
 {#if phase === 'ok'}
   <img class:fade={fade || late} class:loaded class:probe class:veil={hidden} style:--veil={veil} bind:this={img} {src} alt="" style:object-position={positionOf(url) || null} draggable="false" decoding="async" use:arriving
     onload={() => { loaded = true; onload?.() }} onerror={failed} />
+{:else if stand && noStand !== stand}
+  <img class:veil={hidden} style:--veil={veil} bind:this={img} src={stand} alt="" style:object-position={positionOf(url) || null} draggable="false" decoding="async" onerror={() => (noStand = stand)} />
 {:else if !quiet && phase === 'pending'}
   <div class="shimmer" aria-hidden="true"></div>
 {:else if !quiet && kind}
@@ -104,9 +109,8 @@
   img.fade.loaded { opacity: 1; }
   .shimmer {
     width: 100%; height: 100%;
-    background: linear-gradient(90deg, var(--hover) 25%, var(--selected) 50%, var(--hover) 75%);
-    background-size: 200% 100%; animation: shimmer 1.4s linear infinite;
+    background: var(--selected); animation: shimmer 0.9s ease-in-out infinite alternate; /* opacity only: nothing is painted again */
   }
-  @keyframes shimmer { from { background-position: 200% 0 } to { background-position: -200% 0 } }
+  @keyframes shimmer { from { opacity: 0.45 } }
   @media (prefers-reduced-motion: reduce) { .shimmer { animation: none } }
 </style>

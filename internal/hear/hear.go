@@ -68,8 +68,11 @@ type Worker struct {
 	Source func(ctx context.Context, root, rel string, direct bool) (Source, error)
 	// Watching reports that somebody watches a converted video.
 	Watching func() bool
-	Proxy    func() *url.URL // for downloads only; nil: none
-	Free     func(dir string) (int64, error)
+	// Busy reports that something somebody waits for is being made, for a
+	// moment: programs run here stand still meanwhile. nil: they never do.
+	Busy  func() bool
+	Proxy func() *url.URL // for downloads only; nil: none
+	Free  func(dir string) (int64, error)
 
 	Models    []Model       // nil: the usual ones
 	Base      string        // where models are downloaded from; "": huggingface.co
@@ -341,9 +344,9 @@ func (w *Worker) Step(ctx context.Context) (time.Duration, error) {
 		return 0, nil
 	case errors.Is(err, ErrLater):
 		return 0, w.putOff(k, ErrLater.Error())
-	case errors.Is(err, errUnreachable) && k.lang == Asmr:
+	case errors.Is(err, ErrUnreachable) && k.lang == Asmr:
 		return 0, w.asmrAway()
-	case errors.Is(err, errUnreachable):
+	case errors.Is(err, ErrUnreachable):
 		return 0, w.putOff(k, "The other computer could not be reached. It tries again later.")
 	case errors.Is(err, errRemote):
 		return 0, w.failed(k, "The other computer did not answer as expected. It tries again later.")

@@ -17,13 +17,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/davidho/media-explorer/internal/execx"
 )
 
 var (
-	errEngine       = errors.New("the speech program failed")
-	errBroken       = errors.New("the speech program does not run")
-	errNotSetUp     = errors.New("not set up")
-	errUnreachable  = errors.New("the other computer can't be reached")
+	errEngine   = errors.New("the speech program failed")
+	errBroken   = errors.New("the speech program does not run")
+	errNotSetUp = errors.New("not set up")
+	// ErrUnreachable: the other computer is off, or a firewall keeps us out.
+	ErrUnreachable  = errors.New("the other computer can't be reached")
 	errRemote       = errors.New("the other computer did not do the part")
 	errOnlyJapanese = errors.New("the model only knows Japanese")
 )
@@ -68,14 +71,14 @@ func (w *Worker) engine(ctx context.Context, s Settings, lang string) (*engine, 
 			return nil, errNotSetUp
 		}
 		if !reachable(ctx, s.Asmr) {
-			return nil, errUnreachable
+			return nil, ErrUnreachable
 		}
 		return &engine{AsmrKey, func(ctx context.Context, wav, lang string, _ int) ([]Line, string, error) {
 			lines, found, err := remote(ctx, s.Asmr, wav, lang)
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("the ASMR computer did not do a part", "err", err)
 				if !reachable(ctx, s.Asmr) {
-					return nil, "", errUnreachable
+					return nil, "", ErrUnreachable
 				}
 				return nil, "", errRemote
 			}
@@ -101,7 +104,7 @@ func (w *Worker) engine(ctx context.Context, s Settings, lang string) (*engine, 
 					}
 					// Gone meanwhile is waited for; there but failing is counted.
 					if !reachable(ctx, s.Address) {
-						return nil, "", errUnreachable
+						return nil, "", ErrUnreachable
 					}
 					return nil, "", errRemote
 				}
@@ -110,7 +113,7 @@ func (w *Worker) engine(ctx context.Context, s Settings, lang string) (*engine, 
 			return e, nil
 		}
 		if !haveHere {
-			return nil, errUnreachable
+			return nil, ErrUnreachable
 		}
 		return local, nil
 	}
@@ -138,7 +141,7 @@ func (w *Worker) onServer(m Model) func(context.Context, string, string, int) ([
 			var stderr tail
 			var heard spokenLog
 			cmd.Stderr = io.MultiWriter(&stderr, &heard)
-			if err := cmd.Run(); err != nil {
+			if err := execx.RunAside(cmd, w.Busy); err != nil {
 				if ctx.Err() != nil {
 					return nil, "", ctx.Err()
 				}
@@ -308,6 +311,9 @@ func send(ctx context.Context, address string, sound []byte, lang string) ([]Lin
 func Test(ctx context.Context, address, lang string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // a large model may have to be loaded first
 	defer cancel()
+	if !reachable(ctx, address) {
+		return ErrUnreachable
+	}
 	_, _, err := send(ctx, address, wav(make([]int16, rate)), lang)
 	return err
 }

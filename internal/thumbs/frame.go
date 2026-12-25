@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
@@ -109,21 +110,49 @@ func (g *Gen) videoFrame(ctx context.Context, f index.FileRow, abs string, n int
 		return err
 	}
 	defer os.RemoveAll(work)
-	var paths []string
-	var stats []frameStats
-	var lastErr error
-	for i, at := range frameAt {
-		p := filepath.Join(work, fmt.Sprintf("f%d.tmp.png", i))
-		if err := g.ffmpeg(ctx, seekFor(f, at), abs, scaleExpr(n), nil, p); err != nil {
-			if ctx.Err() != nil {
+	at, frames := make([]string, len(frameAt)), make([]string, len(frameAt))
+	for i, frac := range frameAt {
+		at[i], frames[i] = seekFor(f, frac), filepath.Join(work, fmt.Sprintf("f%d.tmp.png", i))
+	}
+	_ = g.keyFrames(ctx, abs, at, scaleExpr(n), frames) // a damaged spot: the others may do
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	paths, stats := readFrames(frames)
+	i := pickFrame(stats)
+	if i < 0 || stats[i].spread < minSpread {
+		// No keyframes are marked, or they lie so far apart that all are the
+		// black start of a clip: the exact spots, which takes longer.
+		for k, p := range frames {
+			frames[k] = strings.Replace(p, ".tmp.png", "x.tmp.png", 1)
+			if err := g.ffmpeg(ctx, at[k], abs, scaleExpr(n), nil, frames[k]); err != nil && ctx.Err() != nil {
 				return ctx.Err()
 			}
-			lastErr = err
-			continue // a damaged spot: the others may do
 		}
+		if p, st := readFrames(frames); pickFrame(st) >= 0 {
+			paths, stats = p, st
+			i = pickFrame(stats)
+		}
+	}
+	if i < 0 {
+		// Nothing usable: the first frame, or the cover art of a file that has
+		// no other picture.
+		return g.ffmpeg(ctx, "0", abs, scaleExpr(n), webpOut, tmp)
+	}
+	args := append([]string{"-v", "error", "-i", paths[i], "-frames:v", "1"}, webpOut...)
+	if _, err := g.R.Run(ctx, "ffmpeg", append(args, "-y", tmp)...); err != nil {
+		return fmt.Errorf("ffmpeg: %w", err)
+	}
+	return nil
+}
+
+// readFrames measures the frames that were written: past the end of a video or
+// at a damaged spot there is none.
+func readFrames(frames []string) (paths []string, stats []frameStats) {
+	for _, p := range frames {
 		file, err := os.Open(p)
 		if err != nil {
-			continue // past the last frame: ffmpeg succeeds but writes nothing
+			continue
 		}
 		img, _, err := image.Decode(file)
 		file.Close()
@@ -132,16 +161,5 @@ func (g *Gen) videoFrame(ctx context.Context, f index.FileRow, abs string, n int
 		}
 		paths, stats = append(paths, p), append(stats, statsOf(img))
 	}
-	i := pickFrame(stats)
-	if i < 0 {
-		if lastErr != nil {
-			return lastErr
-		}
-		return g.ffmpeg(ctx, "0", abs, scaleExpr(n), webpOut, tmp) // nothing usable: the first frame
-	}
-	args := append([]string{"-v", "error", "-i", paths[i], "-frames:v", "1"}, webpOut...)
-	if _, err := g.R.Run(ctx, "ffmpeg", append(args, "-y", tmp)...); err != nil {
-		return fmt.Errorf("ffmpeg: %w", err)
-	}
-	return nil
+	return paths, stats
 }
