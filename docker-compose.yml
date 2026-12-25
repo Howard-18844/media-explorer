@@ -16,6 +16,7 @@ services:
     environment:
       ME_PORT: "8750"
       ME_MEDIA_ROOTS: media=/media,drives=/drives
+      ME_SHOWN_PATHS: "media=${MEDIA_DIR:-/srv/media},drives=${DRIVES_DIR:-/mnt/drives}"
       ME_REMOVABLE_ROOTS: drives
       ME_THUMB_WORKERS: "${THUMB_WORKERS:-2}"
       ME_BACKGROUND_WORKERS: "${BACKGROUND_WORKERS:-1}"
@@ -28,6 +29,7 @@ services:
       ME_METADATA_PROXY_PASSWORD: "${METADATA_PROXY_PASSWORD:-}"
       ME_ASMR_FOLDERS: "${ASMR_FOLDERS:-asmr}"
       ME_JAV_FOLDERS: "${JAV_FOLDERS:-jav}"
+      ME_LOG_DAYS: "${LOG_DAYS:-90}"
     restart: unless-stopped
 
   # Phase 4 placeholder

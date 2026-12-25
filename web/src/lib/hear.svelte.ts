@@ -37,6 +37,9 @@ export type HearSetup = {
   download: { model: string; active: boolean; done: number; total: number; problem?: string }
   remoteSpeed: number
   asmrSpeed: number
+  colab: boolean // Google Colab may do the ASMR while its computer is off
+  colabSpeed: number
+  google: { program: boolean; signedIn: boolean; ready: boolean; step?: string; problem?: string; nextAt?: number }
 }
 
 const q = encodeURIComponent
@@ -46,8 +49,12 @@ export const hearApi = {
   make: (path: string, lang: HearLang) => call<{ files: number }>('POST', '/api/subs/hear', { path, lang }),
   cancel: (path: string) => call<null>('DELETE', `/api/subs/hear?path=${q(path)}`),
   setup: () => call<HearSetup>('GET', '/api/hear'),
-  save: (s: { model: string; threads: number; address: string; asmr: string }) => call<HearSetup>('PUT', '/api/hear', s),
+  save: (s: { model: string; threads: number; address: string; asmr: string; colab?: boolean }) => call<HearSetup>('PUT', '/api/hear', s),
   download: (model: string) => call<HearSetup>('POST', '/api/hear/model', { model }),
+  colabSignIn: () => call<{ url: string }>('POST', '/api/hear/colab'),
+  colabCode: (code: string) => call<HearSetup>('PUT', '/api/hear/colab', { code }),
+  colabSignOut: () => call<HearSetup>('DELETE', '/api/hear/colab'),
+  colabTest: () => call<HearSetup>('POST', '/api/hear/colab/test'),
   stopDownload: () => call<HearSetup>('DELETE', '/api/hear/model'),
   test: (address: string, asmr: boolean) => call<{ ok: boolean; detail: string }>('POST', '/api/hear/test', { address, asmr }),
 }

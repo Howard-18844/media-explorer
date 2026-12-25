@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagName } from '../lib/tagWords.svelte'
   import { jaLang, msg, t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import type { Entry } from '../lib/api'
@@ -29,6 +30,7 @@
   let failed = $state(false)
   let busy = $state(false)
 
+  const choiceName = (c: string) => (question?.q === 'tags' ? tagName(c) : t(WORDS[c] ?? c))
   const reply = (q: Question, a: string): Answer => ({ q: q.q, a, ...(q.q === 'tags' ? { tags: q.choices } : {}) })
 
   async function ask() {
@@ -90,7 +92,7 @@
       {#each question.choices as c, i (c)}
         {@const shown = question.q === 'length' ? [] : (examples[i] ?? [])}
         <button class="btn big" class:rich={shown.length} disabled={busy} aria-labelledby="pick-{i}" aria-describedby={shown.length ? `pick-ex-${i}` : undefined} onclick={() => answer(c)}>
-          <span id="pick-{i}" lang={jaLang(t(WORDS[c] ?? c))}>{t(WORDS[c] ?? c)}</span>
+          <span id="pick-{i}" lang={jaLang(choiceName(c))}>{choiceName(c)}</span>
           {#if shown.length}
             <span class="ex" id="pick-ex-{i}">
               {#each shown as e (e.path)}

@@ -85,6 +85,7 @@ export type UserSettings = {
   tileSize: number
   view: 'grid' | 'details'
   audioLang?: string // of the sound track chosen last
+  tagLang?: 'zh' | 'en' | 'ja'
 }
 export type Health = { ok: boolean; version: string; vaapi: boolean; watch: '' | 'limited' }
 export type TreeNode = { name: string; path: string; hasChildren: boolean; drive?: boolean; online?: boolean }
@@ -207,7 +208,7 @@ export const api = {
       `/api/ls?path=${q(path)}` + (sort ? `&sort=${q(sort)}` : '') + (order ? `&order=${q(order)}` : ''),
     ),
   tree: (path: string) => call<TreeNode[]>('GET', `/api/tree?path=${q(path)}`),
-  roots: () => call<{ name: string }[]>('GET', '/api/roots'),
+  roots: () => call<{ name: string; path?: string }[]>('GET', '/api/roots'),
   async me() {
     const m = await call<{ username: string; isAdmin: boolean; csrf: string }>('GET', '/api/me')
     csrf = m.csrf

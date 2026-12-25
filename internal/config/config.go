@@ -13,6 +13,9 @@ import (
 type Root struct {
 	Name, Path string
 	Removable  bool
+	// Shown is where the folder lies for the people who use the server, when
+	// that is not Path: in a container it is mounted somewhere else.
+	Shown string
 }
 
 type Config struct {
@@ -40,6 +43,8 @@ type Config struct {
 	// ASMRFolders and JAVFolders are words (lower case) in the names of the
 	// folders that hold such works.
 	ASMRFolders, JAVFolders []string
+	// LogDays is how long the log of actions is kept (0: there is none).
+	LogDays int
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -85,6 +90,19 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.Roots, err = parseRoots(get("ME_MEDIA_ROOTS", "/media")); err != nil {
 		return Config{}, err
 	}
+	// Only for showing, so what makes no sense is left out rather than an error.
+	for _, entry := range strings.Split(get("ME_SHOWN_PATHS", ""), ",") {
+		name, p, _ := strings.Cut(entry, "=")
+		name, p = strings.TrimSpace(name), strings.TrimSpace(p)
+		if !strings.HasPrefix(p, "/") && !(len(p) > 2 && p[1] == ':') {
+			continue // relative to a folder this program does not know
+		}
+		for i := range c.Roots {
+			if c.Roots[i].Name == name {
+				c.Roots[i].Shown = p
+			}
+		}
+	}
 	for _, n := range strings.Split(get("ME_REMOVABLE_ROOTS", ""), ",") {
 		n = strings.TrimSpace(n)
 		if n == "" {
@@ -110,6 +128,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.MetadataProxy, err = parseProxy(get("ME_METADATA_PROXY", ""), get("ME_METADATA_PROXY_USER", ""), getenv("ME_METADATA_PROXY_PASSWORD")); err != nil {
 		return Config{}, err
+	}
+	if c.LogDays, err = strconv.Atoi(get("ME_LOG_DAYS", "90")); err != nil || c.LogDays < 0 {
+		return Config{}, fmt.Errorf("ME_LOG_DAYS: must be 0 or a number of days")
 	}
 	c.ASMRFolders = words(get("ME_ASMR_FOLDERS", "asmr"))
 	c.JAVFolders = words(get("ME_JAV_FOLDERS", "jav"))

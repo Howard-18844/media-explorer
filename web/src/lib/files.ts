@@ -124,7 +124,7 @@ export function told(kind: Doing, n: number, name: string): string {
 // failures: why some were left as they are, in one line.
 export function failures(failed: Failure[]): string {
   if (!failed.length) return ''
-  if (failed.length === 1) return (failed[0].name ? `“${failed[0].name}”: ` : '') + failed[0].error
+  if (failed.length === 1) return (failed[0].name ? `“${failed[0].name}”: ` : '') + t(failed[0].error)
   const same = !failed[0].name || failed.every((f) => f.error === failed[0].error)
   return t('{n} were left as they are. {error}', { n: failed.length, error: same ? t(failed[0].error) : `“${failed[0].name}”: ${t(failed[0].error)}` })
 }

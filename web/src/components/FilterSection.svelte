@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagName, tagWords } from '../lib/tagWords.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import type { TermCount, TermKind } from '../lib/api'
   import { fold } from '../lib/fold'
@@ -30,7 +31,7 @@
     if (!pick || !terms) return []
     void forms
     const f = fold(find.trim())
-    return terms[pick.list].filter((t) => !f || fold(t.name).includes(f) || (!!t.alt && fold(t.alt).includes(f)))
+    return terms[pick.list].filter((t) => !f || (pick.kind === 'tag' ? tagWords.all(t.name) : [t.name, t.alt ?? '']).some((n) => fold(n).includes(f)))
   })
   const anyKind = $derived(pick?.kind === 'tag' || pick?.kind === 'actor' ? pick.kind : null)
   const isAny = $derived(!!anyKind && filters.any.includes(anyKind))
@@ -116,8 +117,8 @@
       <div class="opts scroll">
         {#each options.slice(0, SHOWN) as t (t.name)}
           {@const s = termState(filters, pick.kind, t.name)}
-          <button class="opt" class:in={s === 'in'} class:out={s === 'out'} aria-pressed={s !== ''} title={t.alt} onclick={() => onChange(cycleTerm(filters, pick.kind, t.name))}>
-            {s === 'out' ? tx('Not ') : ''}{t.name}<i>{t.count.toLocaleString()}</i>
+          <button class="opt" class:in={s === 'in'} class:out={s === 'out'} aria-pressed={s !== ''} title={pick.kind === 'tag' ? tagWords.others(t.name) : t.alt} onclick={() => onChange(cycleTerm(filters, pick.kind, t.name))}>
+            {s === 'out' ? tx('Not ') : ''}{pick.kind === 'tag' ? tagName(t.name) : t.name}<i>{t.count.toLocaleString()}</i>
           </button>
         {:else}
           {#if terms}<p class="hint">{find ? tx('Nothing by that name.') : tx('None yet. They appear as details are found.')}</p>{/if}

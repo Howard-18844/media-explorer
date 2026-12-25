@@ -115,7 +115,8 @@ func TestHear_Settings(t *testing.T) {
 	e.withHear(t)
 	admin := e.login()
 	other := e.user("kid")
-	for _, r := range [][2]string{{"GET", "/api/hear"}, {"PUT", "/api/hear"}, {"POST", "/api/hear/model"}, {"DELETE", "/api/hear/model"}, {"POST", "/api/hear/test"}} {
+	for _, r := range [][2]string{{"GET", "/api/hear"}, {"PUT", "/api/hear"}, {"POST", "/api/hear/model"}, {"DELETE", "/api/hear/model"}, {"POST", "/api/hear/test"},
+		{"POST", "/api/hear/colab"}, {"PUT", "/api/hear/colab"}, {"DELETE", "/api/hear/colab"}, {"POST", "/api/hear/colab/test"}} {
 		if c, _ := other.body(r[0], r[1], "{}"); c != 403 {
 			t.Error(r, c)
 		}
@@ -138,6 +139,13 @@ func TestHear_Settings(t *testing.T) {
 	var tried struct{ Detail string }
 	if c := admin.decode("POST", "/api/hear/test", `{"address":"http://127.0.0.1:1","asmr":true}`, &tried); c != 200 || tried.Detail != msgHearAway {
 		t.Fatal(c, tried)
+	}
+	// Google is not used before somebody signed in, nor where its tool is missing.
+	if c, _ := admin.body("PUT", "/api/hear", `{"colab":true}`); c != 400 {
+		t.Fatal(c)
+	}
+	if c, _ := admin.body("POST", "/api/hear/colab", ""); c != 503 {
+		t.Fatal(c)
 	}
 	// A page from before knows nothing of it, and must not take it away.
 	if c := admin.decode("PUT", "/api/hear", `{"model":"turbo","threads":3,"address":""}`, &out); c != 200 || out.Asmr != "http://pc:8790" {

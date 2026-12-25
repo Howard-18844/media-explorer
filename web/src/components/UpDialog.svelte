@@ -56,7 +56,7 @@
       {@render choice(true, one ? t('What is in the folder') : t('What is in the folders'), !inside ? t('Looking…') : can(inside) ? (count ? t(count === 1 ? '{n} item goes to {to}.' : '{n} items go to {to}.', { n: count.toLocaleString(), to: target(inside) }) + ' ' + t(one ? 'The empty folder goes to Delete.' : 'The empty folders go to Delete.') : t(one ? 'It is empty and goes to Delete.' : 'They are empty and go to Delete.')) : inside[0]?.error ?? '', can(inside))}
     </div>
   {:else}
-    <p class="say">{!self ? t('Looking…') : can(self) ? t(one ? 'It goes to {to}.' : 'They go to {to}.', { to: target(self) }) : self[0]?.error}</p>
+    <p class="say">{!self ? t('Looking…') : can(self) ? t(one ? 'It goes to {to}.' : 'They go to {to}.', { to: target(self) }) : t(self[0]?.error ?? '')}</p>
   {/if}
   {#if numbered.length}
     <div class="note">

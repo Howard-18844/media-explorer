@@ -3,9 +3,12 @@ package api
 import (
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/davidho/media-explorer/internal/metadata"
 )
 
 // work stores looked-up details, as the metadata service would. terms are
@@ -55,8 +58,8 @@ func TestWorks_ListingFolderAndSearch(t *testing.T) {
 	if w.Label != "刺青極妻" || w.Work == nil || len(w.Work.Terms) != 8 {
 		t.Fatalf("code-named folder: %q %+v", w.Label, w.Work)
 	}
-	if got := w.Work.Terms[0]; got.Name != "人妻" || got.Alt != "Married Woman" {
-		t.Fatalf("tag shown as %+v", got)
+	if !slices.ContainsFunc(w.Work.Terms, func(got metadata.Term) bool { return got.Name == "人妻" && got.Alt == "Married Woman" }) {
+		t.Fatalf("tags shown as %+v", w.Work.Terms)
 	}
 	if o := entryNamed(t, out.Entries, "Other"); o.Label != "" || o.Work == nil {
 		t.Fatalf("a named folder keeps its name: %+v", o)

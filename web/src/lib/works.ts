@@ -1,3 +1,4 @@
+import { tagName } from './tagWords.svelte'
 import { msg, t as tx } from './i18n.svelte'
 import { call, type Entry, type Term, type TermKind, type Work } from './api'
 import { splitCode } from './code'
@@ -37,11 +38,11 @@ export type Card = {
 }
 const names = (w: Work | undefined, kind: TermKind) => (w?.terms ?? []).filter((t) => t.kind === kind).map((t) => t.name)
 
-// cardOf: the words of a card. shown is the name on screen (translated or not).
+// cardOf: the words of a card, the tags in the order of the server: those that say most first. shown is the name on screen (translated or not).
 export function cardOf(e: Entry, shown = e.label ?? e.name): Card {
   const w = e.work
   const { code, title } = titleOf(shown, w?.code)
-  return { code, title, age: w?.age, maker: names(w, 'maker')[0] ?? '', cast: names(w, 'actor').slice(0, 3), tags: names(w, 'tag').slice(0, 3), playMs: w?.playMs ?? 0 }
+  return { code, title, age: w?.age, maker: names(w, 'maker')[0] ?? '', cast: names(w, 'actor').slice(0, 3), tags: names(w, 'tag').slice(0, 8), playMs: w?.playMs ?? 0 }
 }
 
 // titleOf splits a name into a work's code and the rest; a code looked up counts more than one in the name.
@@ -77,7 +78,7 @@ export const kindLabel = (kind: TermKind, w?: Work) => (w?.source === 'r18' && k
 export function whyText(why: Term[] | undefined, w?: Work): string {
   const t = why?.[0]
   if (!t) return ''
-  if (t.kind === 'tag') return tx('Same tags: ') + why!.filter((x) => x.kind === 'tag').slice(0, 2).map((x) => x.name).join(', ')
+  if (t.kind === 'tag') return tx('Same tags: ') + why!.filter((x) => x.kind === 'tag').slice(0, 2).map((x) => tagName(x.name)).join(', ')
   return tx('Same {kind}: {name}', { kind: tx(kindLabel(t.kind, w)).toLowerCase(), name: t.name })
 }
 

@@ -43,17 +43,25 @@ RUN sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' /
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 
+# Google's own Colab tool (Apache-2.0), for ASMR subtitles while the PC is off.
+FROM debian:trixie-slim AS colab
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv
+RUN python3 -m venv /opt/colab \
+ && /opt/colab/bin/pip install --no-cache-dir --disable-pip-version-check google-colab-cli==0.8.1 keyrings.alt==5.0.2 \
+ && /opt/colab/bin/pip uninstall -y pip
+
 FROM debian:trixie-slim AS runtime
 RUN sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       ffmpeg libvips-tools libimage-exiftool-perl intel-media-va-driver-non-free \
-      vainfo libheif-plugin-libde265 ca-certificates tini curl \
+      vainfo libheif-plugin-libde265 ca-certificates tini curl python3 \
  && rm -rf /var/lib/apt/lists/*
 RUN groupadd -g 1000 me && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin me \
  && mkdir -p /data /media && chown me:me /data
 COPY --from=whisper /usr/local/share/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=whisper /usr/local/share/LICENSE /usr/local/share/doc/whisper.cpp/LICENSE
+COPY --from=colab /opt/colab /opt/colab
 COPY --from=build /out/media-explorer /usr/local/bin/media-explorer
 ENV ME_DATA_DIR=/data ME_MEDIA_ROOTS=/media
 USER me

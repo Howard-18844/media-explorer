@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.graphics.BitmapFactory;
 import android.graphics.Insets;
 import android.media.AudioManager;
@@ -89,7 +90,11 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.bg));
         setContentView(root);
+        navColour = getWindow().getNavigationBarColor();
+        // The phone's buttons lie over a video that fills the screen; it does not move for them.
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         root.setOnApplyWindowInsetsListener((v, in) -> {
+            room = in;
             // Android 15 draws apps under the bars; the page keeps clear of them except in fullscreen.
             if (custom != null || filled) v.setPadding(0, 0, 0, 0);
             else if (Build.VERSION.SDK_INT >= 30) {
@@ -309,8 +314,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    private volatile WindowInsets room; // the last there were
+    private boolean controlsShown; // the page's, over a video that fills the screen
+    private int navColour;
+
+    @SuppressWarnings("deprecation")
+    private void phoneButtons(boolean show) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c == null) return;
+            if (show) c.show(WindowInsets.Type.navigationBars());
+            else c.hide(WindowInsets.Type.navigationBars());
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | (show ? 0 : View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION));
+        }
+    }
+
     @SuppressWarnings("deprecation")
     private void bars(boolean show) {
+        getWindow().setNavigationBarColor(show ? navColour : 0x80000000);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {
@@ -661,11 +685,33 @@ public class MainActivity extends Activity {
                     : landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                 filled = on;
                 bars(!on);
+                if (on && controlsShown) phoneButtons(true);
                 if (!on) {
                     brightness = -1;
                     light(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
                 }
             });
+        }
+
+        /** While a video fills the screen the phone's own buttons come and go with the page's controls. */
+        @JavascriptInterface public void controls(boolean shown) {
+            runOnUiThread(() -> {
+                controlsShown = shown; // may come before fullscreen() does
+                if (filled) phoneButtons(shown);
+            });
+        }
+
+        /** The room they take, in the page's pixels, also while they are hidden. */
+        @JavascriptInterface public String buttonRoom() {
+            WindowInsets in = room;
+            if (in == null) return "{}";
+            Rect r = PlayerActivity.phoneButtons(in);
+            float d = getResources().getDisplayMetrics().density;
+            try {
+                return new JSONObject().put("left", r.left / d).put("right", r.right / d).put("bottom", r.bottom / d).toString();
+            } catch (JSONException e) {
+                return "{}";
+            }
         }
 
         @JavascriptInterface public void changeServer() {

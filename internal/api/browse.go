@@ -65,8 +65,15 @@ func join(root, rel string) string {
 
 func (s *server) roots(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]string{}
+	u, _ := auth.UserFrom(r.Context())
 	for _, rt := range s.Roots.List() {
-		out = append(out, map[string]string{"name": rt.Name})
+		m := map[string]string{"name": rt.Name}
+		if u.IsAdmin { // where it really is on the server's disks
+			if m["path"] = rt.Shown; rt.Shown == "" {
+				m["path"] = rt.Path
+			}
+		}
+		out = append(out, m)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -270,10 +277,11 @@ type UserSettings struct {
 	TileSize     int     `json:"tileSize"`
 	View         string  `json:"view"`
 	AudioLang    string  `json:"audioLang,omitempty"` // of the sound track chosen last
+	TagLang      string  `json:"tagLang"`             // the names of tags: zh, en or ja
 }
 
 func defaultSettings() UserSettings {
-	return UserSettings{HoverSound: false, HoverDelayMs: 300, HoverVolume: 0.6, TileSize: 160, View: "grid"}
+	return UserSettings{HoverSound: false, HoverDelayMs: 300, HoverVolume: 0.6, TileSize: 160, View: "grid", TagLang: "zh"}
 }
 
 func (s *server) loadSettings(uid int64) (UserSettings, error) {
@@ -300,6 +308,8 @@ func (s *server) loadSettings(uid int64) (UserSettings, error) {
 			_ = json.Unmarshal([]byte(v), &st.TileSize)
 		case "view":
 			_ = json.Unmarshal([]byte(v), &st.View)
+		case "tagLang":
+			_ = json.Unmarshal([]byte(v), &st.TagLang)
 		case audioLangKey:
 			_ = json.Unmarshal([]byte(v), &st.AudioLang)
 		}
@@ -334,6 +344,7 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 		TileSize     *int     `json:"tileSize"`
 		View         *string  `json:"view"`
 		AudioLang    *string  `json:"audioLang"`
+		TagLang      *string  `json:"tagLang"`
 	}
 	if !decodeBody(w, r, &in, true) {
 		return
@@ -369,6 +380,13 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		set["view"] = *v
+	}
+	if v := in.TagLang; v != nil {
+		if *v != "zh" && *v != "en" && *v != "ja" {
+			writeErr(w, http.StatusBadRequest, "tagLang must be zh, en or ja")
+			return
+		}
+		set["tagLang"] = *v
 	}
 	if v := in.AudioLang; v != nil {
 		l := normLang(*v)

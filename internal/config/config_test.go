@@ -148,3 +148,14 @@ func TestLoad_Metadata(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_ShownPaths(t *testing.T) {
+	c, err := Load(env(map[string]string{"ME_MEDIA_ROOTS": "media=/media,drives=/drives,x=/x",
+		"ME_SHOWN_PATHS": "media=/srv/my media, drives=./drives ,x=D:/x,gone=/y"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Roots[0].Shown != "/srv/my media" || c.Roots[1].Shown != "" || c.Roots[2].Shown != "D:/x" {
+		t.Fatalf("%+v", c.Roots)
+	}
+}

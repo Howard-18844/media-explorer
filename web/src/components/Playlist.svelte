@@ -60,5 +60,6 @@
   .bar span { display: block; height: 100%; background: var(--accent); }
   .txt { display: grid; min-width: 0; gap: 2px; }
   .name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+  .row[aria-current] .name { -webkit-line-clamp: none; line-clamp: none; } /* what plays: all of its name */
   .dur { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 </style>

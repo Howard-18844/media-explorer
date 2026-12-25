@@ -30,11 +30,13 @@
   import { COL_GAP, detailColumns, gridColumns, ROW_PAD, type ListKind } from '../lib/columns'
   import Grid from './Grid.svelte'
   import RowThumb from './RowThumb.svelte'
+  import WorkLine from './WorkLine.svelte'
 
   let {
-    items, sel = $bindable(), list = 'folder', picking = false, tail = 0, sortBy, order, onSort, onOpen, onContext,
+    items, full = false, sel = $bindable(), list = 'folder', picking = false, tail = 0, sortBy, order, onSort, onOpen, onContext,
   }: {
     items: Entry[]
+    full?: boolean // a line for the voices and tags of works
     list?: ListKind
     picking?: boolean // taps add to the selection
     tail?: number
@@ -57,7 +59,10 @@
   })
   // On a phone a row has two lines instead of columns.
   const slim = $derived(width < 560)
-  const cols = $derived(detailColumns(list, width - 10)) // 10: the scrollbar
+  // Columns nothing here has a value for leave their place to the names.
+  const sized = $derived(items.some((e) => e.kind !== 'dir'))
+  const pictured = $derived(items.some((e) => e.width && e.height))
+  const cols = $derived(detailColumns(list, width - 10).filter((c) => (c.id !== 'size' || sized) && (c.id !== 'resolution' || pictured))) // 10: the scrollbar
   const template = $derived(gridColumns(cols))
 
   let grid: Grid | undefined = $state()
@@ -92,19 +97,19 @@
 {/snippet}
 
 <div class="fill" bind:this={box}>
-  <Grid bind:this={grid} {items} bind:sel {picking} {tail} rowsMode rowH={slim ? 60 : 48} headerH={slim ? 0 : 32} label={t('Files')} {onOpen} {onContext} header={slim ? undefined : head}>
+  <Grid bind:this={grid} {items} bind:sel {picking} {tail} rowsMode rowH={(slim ? 60 : 48) + (full ? 20 : 0)} headerH={slim ? 0 : 32} label={t('Files')} {onOpen} {onContext} header={slim ? undefined : head}>
     {#snippet cell({ entry: e })}
       {#if slim}
         <div class="row slim" class:offline={e.offline}>
           <RowThumb entry={e} />
-          <span class="two">{@render name(e)}<span class="t sub">{words(e)}{e.offline ? t(' · offline') : ''}</span></span>
+          <span class="two">{@render name(e)}<span class="t sub">{words(e)}{e.offline ? t(' · offline') : ''}</span>{#if full && e.work}<WorkLine entry={e} />{/if}</span>
           <button class="more" aria-label={t('More for {name}', { name: nameOf(e) })} tabindex="-1" onpointerdown={(ev) => ev.stopPropagation()}
             ondblclick={(ev) => ev.stopPropagation()} onclick={more}><Icon name="dots" size={18} /></button>
         </div>
       {:else}
         <div class="row" class:offline={e.offline} style="grid-template-columns:{template}; column-gap:{COL_GAP}px; padding:0 {ROW_PAD}px">
           {#each cols as c (c.id)}
-            {#if c.id === 'name'}<span class="name"><RowThumb entry={e} />{#if list === 'below'}<span class="two">{@render name(e)}{#if e.location}<span class="t sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location)}</span>{/if}</span>{:else}{@render name(e)}{/if}</span>
+            {#if c.id === 'name'}<span class="name"><RowThumb entry={e} />{#if list === 'below'}<span class="two">{@render name(e)}{#if e.location}<span class="t sub" title={sfw.beside(e.path, e.location)}>{sfw.beside(e.path, e.location)}</span>{/if}{#if full && e.work}<WorkLine entry={e} />{/if}</span>{:else if full && e.work}<span class="two">{@render name(e)}<WorkLine entry={e} /></span>{:else}{@render name(e)}{/if}</span>
             {:else if c.id === 'kind'}<span class="t dim">{type(e)}</span>
             {:else if c.id === 'duration'}<span class="t right">{e.durationMs ? duration(e.durationMs) : ''}</span>
             {:else if c.id === 'size'}<span class="t right dim">{e.kind === 'dir' ? '' : humanSize(e.size)}</span>

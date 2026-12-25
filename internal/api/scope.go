@@ -33,6 +33,9 @@ type shared struct {
 	pointsMem pointsCache   // jump points of files being played
 	pickMu    sync.Mutex    // one line written to the picks log at a time
 	transMu   sync.Mutex    // one request queues translations at a time
+	refusing  sync.Mutex    // one possible series refused at a time
+	possible  possibleCache // the possible series, for a while
+	plays     nowPlaying     // the file each user plays, for the log
 	home      homeCache     // the rows of Home, by user
 	drawn     surpriseCache // what "Surprise me" draws from, by user
 	heard     lastSaves     // where each file a user plays was last saved

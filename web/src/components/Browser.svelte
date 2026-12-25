@@ -372,7 +372,7 @@
     <div class="empty act"><p>{tx('None of the {n} items here are of the kinds you chose to see.', { n: entries.length.toLocaleString() })}</p><button class="btn" onclick={() => setHidden([])}>{tx('Show all kinds')}</button></div>
   {/if}
   {#if view === 'grid'}
-    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {picking} tail={barOpen ? 64 : 0} {tileSize} labelH={full ? 106 : 44} label={tx('Files')} onOpen={open}
+    <Grid bind:this={grid} items={sorted} bind:sel bind:dragging {picking} tail={barOpen ? 64 : 0} {tileSize} labelH={full ? 128 : 44} label={tx('Files')} onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })}>
       {#snippet tile(e: Entry, size: number)}
         <Tile entry={e} {size} {inLibrary} hovering={hoverId === e.id} hoverSound={settings.hoverSound}
@@ -383,7 +383,7 @@
       {/snippet}
     </Grid>
   {:else}
-    <Details bind:this={grid} items={sorted} bind:sel {picking} tail={barOpen ? 64 : 0} list={isBelow(path) ? 'below' : inLibrary ? 'library' : 'folder'} {sortBy} {order} onSort={sort} onOpen={open}
+    <Details bind:this={grid} items={sorted} {full} bind:sel {picking} tail={barOpen ? 64 : 0} list={isBelow(path) ? 'below' : inLibrary ? 'library' : 'folder'} {sortBy} {order} onSort={sort} onOpen={open}
       onContext={(x, y, entry) => (menu = { x, y, entry })} />
   {/if}
   <div class="status" role="status">{status}</div>

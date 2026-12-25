@@ -5,6 +5,7 @@
   import { say, sayTrack } from '../lib/playerText.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import { subsApi, workOf, type Lang, type Match, type Online, type Show, type Translation } from '../lib/subsApi'
+  import { javSubsApi } from '../lib/javSubs'
   import { subsNow } from '../lib/subsNow.svelte'
   import type { SubTrack } from '../lib/subtitles'
   import { fmtTime } from '../lib/time'
@@ -169,6 +170,21 @@
     if (!use) return
     await player.reloadSubs(undefined, true)
     view = 'main'
+  })
+
+  // ---- a JAV video, by its code ----
+  let looking = $state(false)
+  const lookJav = () => run(async () => {
+    const p = path
+    looking = true
+    try {
+      const r = await javSubsApi.look(p)
+      if (p === path) await player.reloadSubs(r.id, true)
+    } catch (err) {
+      if (p === path) throw err
+    } finally {
+      looking = false
+    }
   })
 
   // ---- lyrics from lrclib.net ----
@@ -350,7 +366,7 @@
       <select class="field" aria-label={say('Language that is spoken')} bind:value={hearLang}>
         {#each HEAR_LANGS as l (l.v)}<option value={l.v}>{l.v === 'en' ? l.label : say(l.label)}</option>{/each}
       </select>
-      <p class="muted">{!made || hearable ? (hearLang === ASMR ? say('Made by the ASMR computer. While that is off, the file waits for it.') : say('It takes a long time, and it may mishear, above all whispers.'))
+      <p class="muted">{!made || hearable ? (hearLang === ASMR ? say('Made by the ASMR computer, or by Google Colab if an admin allows it. The file waits until one of them can.') : say('It takes a long time, and it may mishear, above all whispers.'))
         : say('An admin has to set this up in Settings.')}</p>
       <div class="progress" aria-live="polite">
         {#if made?.state === 'waiting'}
@@ -385,7 +401,9 @@
       <button class="btn" disabled={busy} onclick={() => picker?.click()}>{say('Add a file')}</button>
       <button class="btn" disabled={busy} onclick={online}>{say('Find lyrics online')}</button>
       {#if isAdmin}<button class="btn" disabled={busy} onclick={find}>{say('Find in my folders')}</button>{/if}
+      {#if isAdmin && player.isVideo}<button class="btn" disabled={busy} onclick={lookJav}>{say('Find JAV subtitles')}</button>{/if}
     </div>
+    {#if looking}<p class="muted" role="status">{say('Asking subtitlecat.com. This can take a minute.')}</p>{/if}
     {#if isAdmin}<label class="check"><input type="checkbox" bind:checked={beside} />{say('Save added files next to the song or video')}</label>{/if}
     {#if track && track.from !== 'inside'}
       <label class="check">{say('Letters look wrong?')}

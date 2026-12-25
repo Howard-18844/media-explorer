@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { aheadApi, aheadLine, type Ahead } from '../lib/ahead'
   import { t as tx } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import { clock, minutes, scheduleApi, statusLine, WEEKDAYS, type Schedule, type ScheduleState } from '../lib/schedule'
@@ -17,6 +18,23 @@
     const t = setInterval(load, 10000)
     return () => clearInterval(t)
   })
+
+  // Pictures made ahead; an older server has none.
+  let ahead = $state<Ahead | null>(null)
+  onMount(() => {
+    const look = () => aheadApi.get().then((a) => (ahead = a), () => {})
+    void look()
+    const t = setInterval(look, 15_000)
+    return () => clearInterval(t)
+  })
+  async function setAhead(on: boolean) {
+    error = ''
+    try {
+      ahead = await aheadApi.put(on)
+    } catch {
+      error = tx('Could not save. Try again.')
+    }
+  }
 
   async function save(patch: Partial<Schedule>) {
     if (!s) return
@@ -78,6 +96,16 @@
       </div>
       <Switch label={tx('Let drives sleep')} on={s.letSleep} disabled={!admin} onchange={(letSleep) => save({ letSleep })} />
     </div>
+    {#if ahead}
+      <div class="item">
+        <div class="txt">
+          <span class="name">{tx('Make pictures ahead of time')}</span>
+          <span class="hint">{tx('Sharp previews, hover pictures, and seek bar pictures for videos opened lately and the ones after them. Takes some space on the server; your files stay as they are.')}</span>
+          {#if aheadLine(ahead)}<span class="hint">{aheadLine(ahead)}</span>{/if}
+        </div>
+        <Switch label={tx('Make pictures ahead of time')} on={ahead.on} disabled={!admin} onchange={(on) => setAhead(on)} />
+      </div>
+    {/if}
     <div class="item">
       <span class="name" role="status">{statusLine(s)}</span>
       {#if error}<span class="bad" role="alert">{error}</span>{/if}

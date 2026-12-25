@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { tagName, tagWords } from '../lib/tagWords.svelte'
   import { api, type TagCount } from '../lib/api'
   // Known tags for the suggestion list, shared by every editor; refreshed after each change.
   let known = $state<{ list: TagCount[] }>({ list: [] })
@@ -67,7 +68,7 @@
     }
   }
   function add() {
-    const t = text.trim().replace(/\s+/g, ' ')
+    const t = tagWords.namesOf(text.replace(/\s+/g, ' '))[0] // typed as it shows, kept as works have it
     text = ''
     if (!t || t.length > 64 || shown.some((s) => s.toLowerCase() === t.toLowerCase())) return
     save([...shown, t])
@@ -84,16 +85,16 @@
   <ul aria-label={tx('Tags')}>
     {#each shown as t (t)}
       <li class="chip">
-        <span>{t}</span>
-        {#if !disabled}<button class="x" aria-label={tx('Remove tag {name}', { name: t })} onclick={() => save(shown.filter((x) => x !== t))}>×</button>{/if}
+        <span>{tagName(t)}</span>
+        {#if !disabled}<button class="x" aria-label={tx('Remove tag {name}', { name: tagName(t) })} onclick={() => save(shown.filter((x) => x !== t))}>×</button>{/if}
       </li>
     {/each}
   </ul>
   {#if !disabled}
-    <input class="field" list={listId} bind:value={text} onkeydown={key} onchange={() => { if (suggestions.some((s) => s.name === text)) add() }}
+    <input class="field" list={listId} bind:value={text} onkeydown={key} onchange={() => { if (suggestions.some((s) => tagName(s.name) === text)) add() }}
       placeholder={tx('Add a tag…')} aria-label={tx('Add a tag')} maxlength="64" />
     <datalist id={listId}>
-      {#each suggestions as s (s.name)}<option value={s.name}></option>{/each}
+      {#each new Set(suggestions.map((s) => tagName(s.name))) as s (s)}<option value={s}></option>{/each}
     </datalist>
   {/if}
   {#if err}<p class="err" role="alert">{err}</p>{/if}

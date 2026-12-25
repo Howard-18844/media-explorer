@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
@@ -95,20 +96,36 @@ type Gen struct {
 	// A test hook.
 	readable func(f index.FileRow, abs string) error
 
+	// Busy, when set, says that something somebody waits for is being made:
+	// a seek sheet, which takes long, rests between two frames meanwhile.
+	Busy func() bool
+
 	mu     sync.Mutex
-	making map[int64]chan struct{} // files whose pictures are being made
+	making map[held]chan struct{} // what is being made
 }
 
-// hold keeps others from making pictures of the same file until the function
-// it returns is called: they share most of the work.
-func (g *Gen) hold(ctx context.Context, id int64) (func(), error) {
+// held is a file and the kind of picture made of it: the sizes of one picture
+// share their work, a sprite or a seek sheet has nothing to do with them.
+type held struct {
+	file int64
+	of   Variant
+}
+
+// hold keeps others from making the same picture of the same file, in any
+// size, until the function it returns is called.
+func (g *Gen) hold(ctx context.Context, file int64, v Variant) (func(), error) {
+	id := held{file, v}
+	switch v {
+	case V256, V512, Art256, Art512:
+		id.of = ""
+	}
 	for {
 		g.mu.Lock()
 		busy, ok := g.making[id]
 		if !ok {
 			done := make(chan struct{})
 			if g.making == nil {
-				g.making = map[int64]chan struct{}{}
+				g.making = map[held]chan struct{}{}
 			}
 			g.making[id] = done
 			g.mu.Unlock()
@@ -530,6 +547,9 @@ func (g *Gen) seekSheet(ctx context.Context, f index.FileRow, abs, dir, tmp stri
 	n := SeekFrames(f.DurationMs)
 	frames := make([]string, n)
 	for i := range frames {
+		for g.Busy != nil && g.Busy() && ctx.Err() == nil {
+			time.Sleep(100 * time.Millisecond)
+		}
 		out := filepath.Join(work, fmt.Sprintf("f%03d.tmp.png", i))
 		// passthrough: the keyframe lies before the spot asked for, and ffmpeg
 		// drops such a frame when no keyframe follows it.
@@ -610,7 +630,7 @@ func Handler(g *Gen) jobs.Handler {
 			return errNotProbed // retried with backoff; no marker
 		}
 		if !g.Exists(row, v) {
-			release, err := g.hold(ctx, row.ID)
+			release, err := g.hold(ctx, row.ID, v)
 			if err != nil {
 				return err
 			}

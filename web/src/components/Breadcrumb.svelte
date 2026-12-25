@@ -2,11 +2,11 @@
   import { t } from '../lib/i18n.svelte'
   import { tick } from 'svelte'
   import { sfw } from '../lib/sfw.svelte'
-  import { ASK, DRIVES, folderOf, isFavorites, isHome, isLibrary, isListPage, seriesId, surpriseIn, STATS, TRENDING } from '../lib/nav'
+  import { ASK, DRIVES, LOG, folderOf, isFavorites, isHome, isLibrary, isListPage, seriesId, surpriseIn, STATS, TRENDING } from '../lib/nav'
   let { path, error = $bindable(''), libName = '', onGo }: {
     path: string; error?: string; libName?: string; onGo: (p: string) => void
   } = $props()
-  const page = $derived(isHome(path) ? t('Home') : isFavorites(path) || isListPage(path) || seriesId(path) !== null ? t('My list') : surpriseIn(path) !== null ? t('Surprise me') : { [DRIVES]: t('Drives'), [TRENDING]: t('DLsite ranking'), [ASK]: t('Help me choose'), [STATS]: t('Statistics') }[path])
+  const page = $derived(isHome(path) ? t('Home') : isFavorites(path) || isListPage(path) || seriesId(path) !== null ? t('My list') : surpriseIn(path) !== null ? t('Surprise me') : { [DRIVES]: t('Drives'), [TRENDING]: t('DLsite ranking'), [ASK]: t('Help me choose'), [STATS]: t('Statistics'), [LOG]: t('What happened') }[path])
   let editing = $state(false)
   let text = $state('')
   let input = $state<HTMLInputElement>()

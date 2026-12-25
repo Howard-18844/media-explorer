@@ -17,6 +17,7 @@
   import { uploads } from '../lib/uploads.svelte'
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
+  import { tagName } from '../lib/tagWords.svelte'
   import { titleOf } from '../lib/works'
   import { shownTracks, tracksOf } from '../lib/tree'
   import ViewSwitch from './ViewSwitch.svelte'
@@ -27,6 +28,7 @@
   import WorkDetails from './WorkDetails.svelte'
   import WorkFacts from './WorkFacts.svelte'
   import CodeChip from './CodeChip.svelte'
+  import PathLine from './PathLine.svelte'
   import TrackList from './TrackList.svelte'
   import DocList from './DocList.svelte'
   import FolderBookmarks from './FolderBookmarks.svelte'
@@ -134,7 +136,7 @@
           <p class="meta">
             {#if !work && kinds}<span>{kinds}</span>{/if}
             {#if !work && total}<span>{fmtTime(total)}</span>{/if}
-            {#each data.entry.tags ?? [] as t (t)}<span class="chip">{t}</span>{/each}
+            {#each data.entry.tags ?? [] as t (t)}<span class="chip">{tagName(t)}</span>{/each}
           </p>
         {/if}
         <div class="actions">
@@ -153,6 +155,7 @@
           <button class="iconbtn" aria-label={tx('More')} title={tx('More')} aria-haspopup="menu" aria-expanded={!!menu} bind:this={moreBtn} onclick={openMenu}><Icon name="dots" /></button>
           <span class="yours"><span aria-hidden="true">{tx('Your rating')}</span><Stars entry={data.entry} /></span>
         </div>
+        {#if !secret}<p class="where"><PathLine path={data.entry.path} /></p>{/if}
         <div class="wd">
           <WorkDetails {work} path={data.entry.path} {own} page shown={name.title} editions={data.editions} {onTerm} onChanged={onWork} onOpen={onOpenWork} />
         </div>
@@ -236,6 +239,7 @@
   .fname { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
   .seen { color: var(--ok); font-weight: 600; }
   .part { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .where { margin: 12px 0 0; }
   .wd { margin-top: 22px; user-select: text; -webkit-user-select: text; }
   .none { color: var(--muted); }
   @media (max-width: 767px) {

@@ -4,7 +4,7 @@
   import { Kept, keptLists } from '../lib/kept'
   import { coverOf, fly, look, turnPage } from '../lib/motion'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, playlistLoc, ASK, DRIVES, STATS, TRENDING, seriesId, surpriseIn, surpriseLoc, BOOKMARKS } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, playlistLoc, ASK, DRIVES, LOG, STATS, TRENDING, seriesId, surpriseIn, surpriseLoc, BOOKMARKS } from '../lib/nav'
   import SeriesPage from './SeriesPage.svelte'
   import SeriesCards from './SeriesCards.svelte'
   import SeriesDialog from './SeriesDialog.svelte'
@@ -18,8 +18,11 @@
   import BookmarksPage from './BookmarksPage.svelte'
   import DrivesPage from './DrivesPage.svelte'
   import TrendingPage from './TrendingPage.svelte'
+  import { isTagLang, tagWords } from '../lib/tagWords.svelte'
   import StatsPage from './StatsPage.svelte'
+  import LogPage from './LogPage.svelte'
   import { nameOf } from '../lib/sfw.svelte'
+  import { realPath } from '../lib/realPath.svelte'
   import { files } from '../lib/files.svelte'
   import { canGuess, filesApi, movedEntries, movedFolder, movedPath, type Change } from '../lib/files'
   import FileActions from './FileActions.svelte'
@@ -33,6 +36,7 @@
   import CoverDialog from './CoverDialog.svelte'
   import PlayerStage from './PlayerStage.svelte'
   import PlayerBar from './PlayerBar.svelte'
+  import MiniPlayer from './MiniPlayer.svelte'
   import Empty from './Empty.svelte'
   import Playlist from './Playlist.svelte'
   import SearchBar from './SearchBar.svelte'
@@ -256,6 +260,7 @@
   // Hover settings apply immediately; saving is debounced so slider drags don't spam the server.
   function changeSettings(p: Partial<UserSettings>) {
     settings = { ...settings, ...p }
+    if (p.tagLang) tagWords.set(p.tagLang)
     pendingSettings = { ...pendingSettings, ...p }
     clearTimeout(settingsTimer)
     settingsTimer = setTimeout(flushSettings, 300)
@@ -1082,8 +1087,9 @@
     }
     const undo = () => history.go(-delta)
     const panel = narrow && previewOpen
-    if (delta < 0 && (player.fullscreen || player.viewOpen || panel || searching)) {
-      if (player.fullscreen) player.exitFullscreen()
+    if (delta < 0 && (player.mini || player.fullscreen || player.viewOpen || panel || searching)) {
+      if (player.mini) player.mini = false
+      else if (player.fullscreen) player.exitFullscreen()
       else if (player.viewOpen) player.closeView()
       else if (panel) previewOpen = false
       else {
@@ -1147,6 +1153,18 @@
   }
 
   onMount(() => player.startNative())
+  // In fullscreen the phone's Back and Home come and go with the controls, which keep clear of them.
+  let room = $state({ left: 0, right: 0, bottom: 0 })
+  $effect(() => {
+    if (!native?.controls || !player.fullscreen) return
+    native.controls(!player.controlsHidden)
+    untrack(measureRoom)
+  })
+  function measureRoom() {
+    if (!native?.buttonRoom || !player.fullscreen) return
+    try { room = { left: 0, right: 0, bottom: 0, ...JSON.parse(native.buttonRoom()) } } catch { /* as before */ }
+  }
+  onMount(() => void tagWords.load())
   onMount(() => () => { if (player.fullscreen) player.exitFullscreen() }) // signed out: the login page is not a full screen
   onMount(() => watchActivity(api.active))
   onMount(() => () => { clearTimeout(recheckTimer); keptLists.clear() })
@@ -1157,11 +1175,12 @@
       if (!alive) return
       if (s.view === 'grid' || s.view === 'details') view = s.view
       settings = { ...settings, hoverSound: !!s.hoverSound, hoverDelayMs: s.hoverDelayMs ?? 300, hoverVolume: s.hoverVolume ?? 0.6 }
+      if (isTagLang(s.tagLang) && s.tagLang !== tagWords.lang) tagWords.set(s.tagLang)
       if (s.tileSize >= 96 && s.tileSize <= 384) tileSize = s.tileSize
     }).catch(() => {})
     ;(async () => {
       const libsLoaded = loadLibs() // known before a library start location loads (its default sort)
-      try { roots = (await api.roots()).map((r) => r.name) } catch { /* 401 handled by App */ }
+      try { const all = await api.roots(); roots = all.map((r) => r.name); realPath.roots = all } catch { /* 401 handled by App */ }
       await libsLoaded
       if (!alive) return
       let start = fromHash(location.hash) || HOME
@@ -1226,10 +1245,11 @@
   })
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onresize={measureRoom} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="app" class:inapp={!!native && !player.fullscreen} class:fs={player.fullscreen} class:hidectl={player.controlsHidden}
+  style:--room-l="{room.left}px" style:--room-r="{room.right}px" style:--room-b="{room.bottom}px"
   onpointerdowncapture={pressed}
   onpointermove={(e) => { if (player.fullscreen && e.pointerType === 'mouse') player.poke() }}>
   <Toolbar bind:this={toolbar} path={current} bind:error={pathError} {libName} libView={isLibrary(current) && !searching ? libView : null} onLibView={setLibView} canBack={canBack || (narrow && !atStart)} {canForward} start={atStart} listing={showsFiles} canUp={parentOf(current) !== null}
@@ -1244,7 +1264,8 @@
       <Libraries {libs} {current} {isAdmin} onGo={(l) => go(l)} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} />
       <div class="section">{tx('Folders & drives')}</div>
       <Tree {current} onGo={(p) => go(p)} onOffline={offlineToast} volume={volumeSignal} {hideOffline} />
-      {#if isAdmin}<button class="navbtn tidy" onclick={() => (files.page = 'deleted')}><Icon name="trash" size={17} />{tx('Clean up')}</button>{/if}
+      {#if isAdmin}<button class="navbtn tidy" onclick={() => (files.page = 'deleted')}><Icon name="trash" size={17} />{tx('Clean up')}</button>
+        <button class="navbtn" aria-current={current === LOG ? 'page' : undefined} onclick={() => go(LOG)}><Icon name="list" size={17} />{tx('What happened')}</button>{/if}
     </aside>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="split" role="separator" aria-orientation="vertical" aria-label={tx('Resize folder pane')}
@@ -1275,6 +1296,8 @@
         <TrendingPage onOpen={openWork} />
       {:else if current === STATS}
         <StatsPage onOpen={openWork} onTerm={showTerm} />
+      {:else if current === LOG}
+        <LogPage onGo={(p) => void go(p)} />
       {:else if current === DRIVES}
         <DrivesPage {libs} {isAdmin} {view} {hideOffline} signal={volumeSignal?.seq ?? 0} onGo={go} onOffline={offlineToast} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} onCleanUp={() => (files.page = 'deleted')} />
       {:else if isListPage(current)}
@@ -1325,9 +1348,10 @@
     {#if toast}<Toast message={toast} onDone={() => (toast = '')} />{/if}
   </div>
   <PlayerBar />
+  {#if player.mini && player.active}<MiniPlayer onMark={mark} {toast} onToastDone={() => (toast = '')} />{/if}
   {#if narrow && !player.viewOpen && !player.fullscreen}<Tabs bottom tab={activeTab} onPick={pickTab} />{/if}
   {#if settingsOpen}
-    <SettingsDialog {onLogout} onStats={() => go(STATS)} {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
+    <SettingsDialog {onLogout} onStats={() => go(STATS)} onLog={isAdmin ? () => go(LOG) : undefined} {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
   {/if}
   {#if editing}
     <LibraryEditor lib={editing.lib} onSaved={libSaved} onDeleted={libDeleted} onClose={() => (editing = null)} />
@@ -1403,7 +1427,8 @@
   }
   @media (max-width: 767px) { .paneb { display: none; } }
   .preview { user-select: text; -webkit-user-select: text; }
-  .app.fs { position: fixed; inset: 0; z-index: 50; }
+  .app.fs { position: fixed; inset: 0; z-index: 50; --safe-left: max(env(safe-area-inset-left), var(--room-l)); --safe-right: max(env(safe-area-inset-right), var(--room-r)); --safe-bottom: max(env(safe-area-inset-bottom), var(--room-b)); }
+  .app.fs :global(.stage .top) { padding-left: max(8px, var(--safe-left)); padding-right: max(8px, var(--safe-right)); }
   /* Fullscreen: the bar floats over the bottom of the video on a dark fade and hides when idle. */
   .app.fs > :global(footer.bar) {
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 60; padding-top: 28px;
@@ -1430,7 +1455,9 @@
     .app:has(> :global(nav.bottom)) > :global(footer.bar) { --safe-bottom: 0px; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding: 7px 8px 7px 10px; }
     .app:has(> :global(nav.bottom)) > :global(footer.bar .th) { width: 46px; height: 46px; }
     .app:has(> :global(nav.bottom)) > :global(footer.bar .mid) { grid-column: 2; grid-row: 1; }
-    .app:has(> :global(nav.bottom)) > :global(footer.bar :is(.seek, .buttons .iconbtn, .right > :not(.stopbtn))) { display: none; }
+    .app:has(> :global(nav.bottom)) > :global(footer.bar :is(.seek, .buttons .iconbtn:not(.phone), .right > :not(.stopbtn))) { display: none; }
+    .app:has(> :global(nav.bottom)) > :global(footer.bar .buttons) { width: auto; flex-direction: row; }
+    .app:has(> :global(nav.bottom)) > :global(footer.bar .buttons)::before { display: none; }
     .app:has(> :global(nav.bottom)) > :global(footer.bar .stopbtn) { width: 40px; height: 44px; }
     /* The phone's keyboard needs the room. */
     @media (max-height: 520px) { .app:has(:global(input:focus)) > :global(nav.bottom) { display: none; } }

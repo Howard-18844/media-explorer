@@ -54,6 +54,7 @@ class Player {
   rate = $state(1)
   quality = $state<Quality>(readQuality()) // preferred quality for videos
   viewOpen = $state(false)
+  mini = $state(false) // only a small player shows, nothing of the rest
   // Play in background: video keeps playing (as sound) when the view is closed, the phone is
   // locked or another app is opened; the lock screen and notification get play/pause/skip.
   background = $state(readFlag('me.bgPlay'))
@@ -1159,7 +1160,7 @@ class Player {
     this.primed = -1
     this.loadSeq++
     this.pauseEl()
-    this.viewOpen = false
+    this.viewOpen = this.mini = false
     this.queue = []
     this.index = -1
     this.loadedPath = ''

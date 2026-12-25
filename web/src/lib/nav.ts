@@ -90,6 +90,7 @@ export const TRENDING = ':trend'
 export const ASK = ':ask'
 // What was listened to.
 export const STATS = ':stats'
+export const LOG = ':log' // what was done in the app, for admins
 // "Surprise me": from everywhere, or from one folder (':surprise/<folder path>').
 export const surpriseLoc = (path: string) => (path ? ':surprise/' + path : ':surprise')
 export const surpriseIn = (loc: string): string | null => (loc === ':surprise' ? '' : loc.startsWith(':surprise/') ? loc.slice(10) : null)
@@ -97,7 +98,7 @@ export const surpriseIn = (loc: string): string | null => (loc === ':surprise' ?
 export const seriesLoc = (id: number) => ':series/' + id
 export const seriesId = (loc: string): number | null => (/^:series\/\d+$/.test(loc) ? Number(loc.slice(8)) : null)
 // loadsItself: a page that asks the server for what it shows, so there is no listing to load for it.
-export const loadsItself = (loc: string) => isHome(loc) || isListPage(loc) || loc === DRIVES || loc === TRENDING || loc === ASK || loc === STATS || surpriseIn(loc) !== null || seriesId(loc) !== null
+export const loadsItself = (loc: string) => isHome(loc) || isListPage(loc) || loc === DRIVES || loc === TRENDING || loc === ASK || loc === STATS || loc === LOG || surpriseIn(loc) !== null || seriesId(loc) !== null
 export const isItemPage = (loc: string) => loc.startsWith('item:')
 export const itemLoc = (path: string) => 'item:' + path
 // folderOf: the folder path a location shows ('' for home and libraries).
@@ -118,7 +119,7 @@ export function libraryId(loc: string): number | null {
 
 export function parentOf(path: string): string | null {
   if (playlistId(path) !== null) return PLAYLISTS
-  if (path === TRENDING || path === ASK) return HOME
+  if (path === TRENDING || path === ASK || path === LOG) return HOME
   const from = surpriseIn(path)
   if (from !== null) return from || HOME
   if (path === STATS || seriesId(path) !== null) return FAVORITES
@@ -139,7 +140,7 @@ export function affectsListing(eventPath: unknown, current: string): boolean {
   return eventPath === current || parentOf(eventPath) === current
 }
 
-const PAGES = [[DRIVES, '#/drives'], [TRENDING, '#/trending'], [ASK, '#/ask'], [STATS, '#/stats']] as const
+const PAGES = [[DRIVES, '#/drives'], [TRENDING, '#/trending'], [ASK, '#/ask'], [STATS, '#/stats'], [LOG, '#/log']] as const
 export function toHash(path: string): string {
   const id = libraryId(path)
   if (id !== null) return '#/l/' + id

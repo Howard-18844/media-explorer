@@ -41,8 +41,11 @@ const (
 	retryMost  = time.Hour
 	recheck    = 30 * time.Second // how often a wait looks again
 	awayWait   = 2 * time.Minute  // how often the ASMR computer is looked for
+	startWait  = 20 * time.Second // how often Colab is looked at while it starts
 	noSpeech   = "No speech was found."
 	asmrOff    = "Waits for the ASMR computer to be turned on."
+	colabOff   = "Waits for the ASMR computer or a free graphics card of Google Colab."
+	colabStart = "Google Colab is being started, which takes a few minutes."
 	maxTries   = 5 // goes at one part before the task is given up
 	tooOften   = "It failed 5 times, so it is not tried again. You can ask for it again."
 )
@@ -53,6 +56,15 @@ type Source struct {
 	Version    string // changes when the file does
 	DurationMs int64  // 0: not known
 	Done       func() // called when the reading is over; may be nil
+}
+
+// Colab writes Chinese for Japanese voices on a computer of Google's.
+// (internal/colab)
+type Colab interface {
+	// Start answers at once: nil when it can listen, ErrStarting while it is
+	// getting there, ErrUnreachable when it can't now.
+	Start() error
+	Hear(ctx context.Context, wav string) ([]Line, error)
 }
 
 // Worker works through hear_tasks: one part of one file at a time.
@@ -72,6 +84,7 @@ type Worker struct {
 	// moment: programs run here stand still meanwhile. nil: they never do.
 	Busy  func() bool
 	Proxy func() *url.URL // for downloads only; nil: none
+	Colab Colab           // nil: there is none
 	Free  func(dir string) (int64, error)
 
 	Models    []Model       // nil: the usual ones
@@ -112,12 +125,16 @@ type Settings struct {
 	Threads int    `json:"threads"`
 	Address string `json:"address"` // of a second computer; "": this server
 	Asmr    string `json:"asmr"`    // of the computer for ASMR; "": there is none
+	Colab   bool   `json:"colab"`   // Google Colab may do the ASMR while that computer is off
 }
+
+// ForAsmr reports whether something is set up that writes Chinese for Japanese voices.
+func (s Settings) ForAsmr() bool { return s.Asmr != "" || s.Colab }
 
 // Settings reads them.
 func (w *Worker) Settings() (Settings, error) {
 	s := Settings{Model: DefaultModel, Threads: 2}
-	err := w.DB.QueryRow(`SELECT model, threads, address, asmr FROM hear_settings WHERE id=1`).Scan(&s.Model, &s.Threads, &s.Address, &s.Asmr)
+	err := w.DB.QueryRow(`SELECT model, threads, address, asmr, colab FROM hear_settings WHERE id=1`).Scan(&s.Model, &s.Threads, &s.Address, &s.Asmr, &s.Colab)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -126,9 +143,9 @@ func (w *Worker) Settings() (Settings, error) {
 
 // SetSettings keeps them; they must have been checked (Check).
 func (w *Worker) SetSettings(s Settings) error {
-	_, err := w.DB.Exec(`INSERT INTO hear_settings(id,model,threads,address,asmr) VALUES(1,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET model=excluded.model, threads=excluded.threads, address=excluded.address, asmr=excluded.asmr`,
-		s.Model, s.Threads, s.Address, s.Asmr)
+	_, err := w.DB.Exec(`INSERT INTO hear_settings(id,model,threads,address,asmr,colab) VALUES(1,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET model=excluded.model, threads=excluded.threads, address=excluded.address, asmr=excluded.asmr, colab=excluded.colab`,
+		s.Model, s.Threads, s.Address, s.Asmr, s.Colab)
 	if err == nil {
 		// Set up anew: every task may try again.
 		w.mu.Lock()
@@ -344,6 +361,11 @@ func (w *Worker) Step(ctx context.Context) (time.Duration, error) {
 		return 0, nil
 	case errors.Is(err, ErrLater):
 		return 0, w.putOff(k, ErrLater.Error())
+	case errors.Is(err, ErrStarting):
+		w.mu.Lock()
+		w.away = time.Now().Add(startWait) // others go on meanwhile
+		w.mu.Unlock()
+		return 0, w.asmrSay(colabStart)
 	case errors.Is(err, ErrUnreachable) && k.lang == Asmr:
 		return 0, w.asmrAway()
 	case errors.Is(err, ErrUnreachable):
@@ -424,13 +446,25 @@ func (w *Worker) asmrAway() error {
 	w.mu.Lock()
 	w.away = time.Now().Add(awayWait)
 	w.mu.Unlock()
-	_, err := w.DB.Exec(`UPDATE hear_tasks SET problem=?1 WHERE state='waiting' AND lang=?2 AND problem<>?1`, asmrOff, Asmr)
+	s, err := w.Settings()
+	if err != nil {
+		return err
+	}
+	if s.Colab && w.Colab != nil {
+		return w.asmrSay(colabOff)
+	}
+	return w.asmrSay(asmrOff)
+}
+
+// asmrSay tells all tasks for the ASMR computer what they wait for.
+func (w *Worker) asmrSay(what string) error {
+	_, err := w.DB.Exec(`UPDATE hear_tasks SET problem=?1 WHERE state='waiting' AND lang=?2 AND problem<>?1`, what, Asmr)
 	return err
 }
 
 // asmrBack says so on those that waited for it.
 func (w *Worker) asmrBack() error {
-	_, err := w.DB.Exec(`UPDATE hear_tasks SET problem='' WHERE state='waiting' AND lang=? AND problem=?`, Asmr, asmrOff)
+	_, err := w.DB.Exec(`UPDATE hear_tasks SET problem='' WHERE state='waiting' AND lang=? AND problem IN (?,?,?)`, Asmr, asmrOff, colabOff, colabStart)
 	return err
 }
 

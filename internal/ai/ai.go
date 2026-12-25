@@ -290,7 +290,7 @@ func (n NVIDIA) ReadCover(ctx context.Context, pic []byte) (metadata.CoverText, 
 	return coverText(answer)
 }
 
-const translatePrompt = `Translate each of these Japanese names of audio works, folders and files into Traditional Chinese as used in Taiwan.
+const translatePrompt = `Translate each of these names of audio works, videos, folders and files (most are Japanese) into Traditional Chinese as used in Taiwan.
 Keep product codes (like RJ01234567), numbers, file extensions, brackets and symbols as they are. A name that is already Chinese stays as it is.
 Answer with a JSON array of strings only, in the same order, one per name, no other text.
 Names: `
@@ -303,7 +303,11 @@ func (n NVIDIA) Translate(ctx context.Context, names []string) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := n.chat(ctx, n.S.Get().NVIDIATextModel, translatePrompt+string(in), 150*len(names)+600)
+	// A name can be refused for what is in it, like any text.
+	answer, err := n.chat(context.WithValue(ctx, textKey{}, true), n.S.Get().NVIDIATextModel, translatePrompt+string(in), 150*len(names)+600)
+	if errors.Is(err, services.ErrRefused) {
+		return nil, ErrBadTranslation
+	}
 	if err != nil {
 		return nil, err
 	}

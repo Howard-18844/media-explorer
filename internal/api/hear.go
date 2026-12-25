@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/colab"
 	"github.com/davidho/media-explorer/internal/hear"
 	"github.com/davidho/media-explorer/internal/index"
 )
@@ -33,6 +35,10 @@ func (s *server) registerHear(mux *http.ServeMux) {
 	mux.Handle("POST /api/hear/model", s.adminOnly(s.downloadModel))
 	mux.Handle("DELETE /api/hear/model", s.adminOnly(s.cancelModel))
 	mux.Handle("POST /api/hear/test", s.adminOnly(s.testHear))
+	mux.Handle("POST /api/hear/colab", s.adminOnly(s.colabSignIn))
+	mux.Handle("PUT /api/hear/colab", s.adminOnly(s.colabCode))
+	mux.Handle("DELETE /api/hear/colab", s.adminOnly(s.colabSignOut))
+	mux.Handle("POST /api/hear/colab/test", s.adminOnly(s.colabTest))
 }
 
 // hearSource is the file the speech worker listens to.
@@ -105,7 +111,7 @@ func (s *server) getHear(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, "reading the speech settings", err)
 		return
 	}
-	out.Asmr = set.Asmr != ""
+	out.Asmr = set.ForAsmr()
 	var model string
 	if !row.IsDir {
 		if out.Locked, err = othersMade(s.Store.DB, u, row); err != nil {
@@ -239,7 +245,7 @@ func (s *server) postHear(w http.ResponseWriter, r *http.Request) {
 	why, err := s.Hear.Ready()
 	if in.Lang == hear.Asmr && err == nil {
 		var set hear.Settings
-		if set, err = s.Hear.Settings(); set.Asmr == "" {
+		if set, err = s.Hear.Settings(); !set.ForAsmr() {
 			why = "asmr"
 		} else {
 			why = ""
@@ -469,6 +475,8 @@ type hearSetup struct {
 	Download    hear.Progress `json:"download"`
 	RemoteSpeed float64       `json:"remoteSpeed"`
 	AsmrSpeed   float64       `json:"asmrSpeed"`
+	ColabSpeed  float64       `json:"colabSpeed"`
+	Google      colab.Status  `json:"google"`
 }
 
 func (s *server) hearOn(w http.ResponseWriter) bool {
@@ -488,7 +496,12 @@ func (s *server) hearSettings(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, "reading the speech settings", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, hearSetup{set, s.Hear.Binary != "", s.Hear.States(), s.Hear.Downloading(), s.Hear.Speed("remote"), s.Hear.Speed(hear.AsmrKey)})
+	out := hearSetup{Settings: set, Program: s.Hear.Binary != "", Models: s.Hear.States(), Download: s.Hear.Downloading(),
+		RemoteSpeed: s.Hear.Speed("remote"), AsmrSpeed: s.Hear.Speed(hear.AsmrKey), ColabSpeed: s.Hear.Speed(hear.ColabKey)}
+	if s.Colab != nil {
+		out.Google = s.Colab.Status()
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) putHearSettings(w http.ResponseWriter, r *http.Request) {
@@ -500,11 +513,16 @@ func (s *server) putHearSettings(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, "reading the speech settings", err)
 		return
 	}
+	had := in.Colab // a sign-in that ended must not stand in the way of the rest
 	if !decodeBody(w, r, &in, true) {
 		return
 	}
 	if err := s.Hear.Check(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.Colab && !had && (s.Colab == nil || !s.Colab.SignedIn()) {
+		writeErr(w, http.StatusBadRequest, "Sign in to Google first.")
 		return
 	}
 	if err := s.Hear.SetSettings(in); err != nil {
@@ -570,4 +588,84 @@ func (s *server) testHear(w http.ResponseWriter, r *http.Request) {
 		out.OK, out.Detail = false, bad
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- Google Colab ----
+
+func (s *server) colabOn(w http.ResponseWriter) bool {
+	if s.Hear == nil || s.Colab == nil || !s.Colab.Status().Program {
+		writeErr(w, http.StatusServiceUnavailable, "This server does not have Google's Colab tool.")
+		return false
+	}
+	return true
+}
+
+// colabSignIn answers Google's page for signing in, which shows a code.
+func (s *server) colabSignIn(w http.ResponseWriter, r *http.Request) {
+	if !s.colabOn(w) {
+		return
+	}
+	link, err := s.Colab.SignIn()
+	if err != nil {
+		slog.Warn("signing in to Google Colab", "err", err)
+		writeErr(w, http.StatusBadGateway, "Google's sign-in could not be started. Try again.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": link})
+}
+
+// colabCode takes that code, and puts Colab to use.
+func (s *server) colabCode(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !s.colabOn(w) || !decodeBody(w, r, &in, true) {
+		return
+	}
+	in.Code = strings.TrimSpace(in.Code)
+	if in.Code == "" || len(in.Code) > 2000 || strings.ContainsAny(in.Code, "\r\n") {
+		writeErr(w, http.StatusBadRequest, "Paste the code Google showed.")
+		return
+	}
+	if err := s.Colab.Code(in.Code); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.setColab(w, r, true)
+}
+
+func (s *server) setColab(w http.ResponseWriter, r *http.Request, on bool) {
+	set, err := s.Hear.Settings()
+	if err == nil {
+		set.Colab = on
+		err = s.Hear.SetSettings(set)
+	}
+	if err != nil {
+		internalErr(w, "saving the speech settings", err)
+		return
+	}
+	s.hearSettings(w, r)
+}
+
+func (s *server) colabSignOut(w http.ResponseWriter, r *http.Request) {
+	if !s.colabOn(w) {
+		return
+	}
+	s.Hear.Stop(0) // what is being made may be made there
+	s.Colab.SignOut()
+	s.setColab(w, r, false)
+}
+
+// colabTest starts a session, which takes minutes: the settings tell how it goes.
+func (s *server) colabTest(w http.ResponseWriter, r *http.Request) {
+	if !s.colabOn(w) {
+		return
+	}
+	if !s.Colab.SignedIn() {
+		writeErr(w, http.StatusBadRequest, "Sign in to Google first.")
+		return
+	}
+	s.Colab.TryNow()
+	s.Colab.Start()
+	s.hearSettings(w, r)
 }

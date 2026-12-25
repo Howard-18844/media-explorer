@@ -435,7 +435,7 @@ func TestSettings_DefaultsAndValidation(t *testing.T) {
 	if code := c.json("GET", "/api/settings", "", &s); code != 200 {
 		t.Fatal(code)
 	}
-	want := UserSettings{HoverSound: false, HoverDelayMs: 300, HoverVolume: 0.6, TileSize: 160, View: "grid"}
+	want := UserSettings{HoverSound: false, HoverDelayMs: 300, HoverVolume: 0.6, TileSize: 160, View: "grid", TagLang: "zh"}
 	if s != want {
 		t.Fatalf("%+v", s)
 	}

@@ -196,6 +196,9 @@ func (s *server) getWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found, err := s.works([][2]string{{root.Name, row.Rel}}, true)
+	if err == nil {
+		err = s.rankTags(found, userID(r))
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

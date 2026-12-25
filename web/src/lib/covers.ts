@@ -29,7 +29,7 @@ export type CoverState = {
   pvFile?: string
   pv?: Pv
 }
-export type CoverChange = { source?: 'file' | 'dlsite' | ''; file?: string; picture?: string; save?: boolean; below?: boolean }
+export type CoverChange = { source?: 'file' | 'dlsite' | 'frame' | ''; file?: string; at?: number; picture?: string; save?: boolean; below?: boolean }
 
 const q = encodeURIComponent
 export const coverApi = {
@@ -38,6 +38,16 @@ export const coverApi = {
   place: (path: string, what: 'cover' | 'backdrop', position: Position | null) => call<CoverState>('PUT', '/api/covers/position', { path, what, position }),
   pv: (path: string, choice: CoverState['pvChoice'], file = '') => call<CoverState>('PUT', '/api/covers/pv', { path, choice, file }),
   dlsite: (path: string) => call<{ pictures: DlPicture[]; sample: boolean }>('GET', '/api/covers/dlsite?path=' + q(path)),
+}
+
+// Pictures of a video: the one that makes a good cover, and the one at a time (ms).
+export const frameApi = {
+  best: (file: string, signal: AbortSignal) => call<{ at: number; durationMs: number }>('GET', '/api/covers/frame/best?file=' + q(file), undefined, signal),
+  picture: async (file: string, at: number, signal: AbortSignal): Promise<Blob> => {
+    const r = await fetch(`/api/covers/frame?file=${q(file)}&at=${at}`, { credentials: 'same-origin', signal })
+    if (!r.ok) throw new ApiError((await r.json().catch(() => null))?.error ?? r.statusText, r.status)
+    return r.blob()
+  },
 }
 
 // upload sends a file as it is (nothing of it is held in memory) and says how far it has come, 0 to 1.

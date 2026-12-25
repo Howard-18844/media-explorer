@@ -46,10 +46,14 @@ type Service struct {
 	Pages   PageFinder
 	// ReadFile reads a file of the index; nil: pictures are not used.
 	ReadFile func(root, rel string) ([]byte, error)
+	// Translate turns titles into traditional Chinese, for JAV, whose shops have
+	// none; ErrNoTranslator: not set up. nil: JAV keeps its Japanese titles.
+	Translate func(ctx context.Context, titles []string) ([]string, error)
 	// Then is more to do once the lookups are done (the covers); nil: nothing.
 	Then func(ctx context.Context) error
 
 	mu       sync.Mutex
+	untitled chan struct{} // a JAV work without a Chinese title was stored
 	wake     chan struct{}
 	followed chan struct{} // a name was followed: ask for it soon
 	// releasesNotBefore rests the asking for new works after a refusal; only
@@ -61,6 +65,9 @@ type Service struct {
 	// titles remembers what each title search gave (nil: no match) since the
 	// start, so folders of the same name ask once. Only Run's goroutine uses it.
 	titles map[string]titleHit
+	// tagless are the works already asked for the Chinese names of their tags.
+	// Only Run's goroutine uses it.
+	tagless map[string]bool
 }
 
 // titleHit is what a title search gave (w nil: no match), and when.
@@ -116,8 +123,15 @@ func (s *Service) Run(ctx context.Context) {
 		if err == nil {
 			err = s.coverPass(ctx)
 		}
-		if err == nil && s.Then != nil {
-			err = s.Then(ctx)
+		if err == nil {
+			// Names of tags are extra: without them the covers still get their turn.
+			tags := s.tagPass(ctx)
+			if s.Then != nil && ctx.Err() == nil {
+				err = s.Then(ctx)
+			}
+			if err == nil {
+				err = tags
+			}
 		}
 		if done > 0 {
 			wait = firstWait // it works again, or still does
@@ -429,6 +443,13 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 	if _, err := tx.Exec(`DELETE FROM work_terms WHERE root=? AND rel=?`, root, rel); err != nil {
 		return err
 	}
+	if w.Source == "r18" && w.TitleZht == "" && w.Title != "" { // translated before
+		err := tx.QueryRow(`SELECT text FROM translations WHERE source=? AND lang='zh-Hant'`, w.Title).Scan(&w.TitleZht)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		text = append(text, w.TitleZht)
+	}
 	res, err := tx.Exec(`INSERT INTO works(root, rel, state, source, code, title, alt_title, title_zht, title_zhs, released, rating, manual, checked_at, search, details)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(root, rel) DO UPDATE SET state=excluded.state, source=excluded.source, code=excluded.code,
@@ -455,7 +476,13 @@ func (s *Service) store(root, rel string, w Work, state string, manual bool, onl
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if w.Source == "r18" && w.TitleZht == "" && state == "ok" {
+		s.WakeTitles()
+	}
+	return nil
 }
 
 // hasWord reports whether name contains one of words as a word of its own:

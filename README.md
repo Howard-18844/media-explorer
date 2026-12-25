@@ -65,9 +65,10 @@ Unplugged drives keep their library entries: items show greyed as offline and co
 
 ## CPU use
 
-After first start the app works through every drive in the background: it reads each video's details and makes a small thumbnail. That uses one CPU core at low priority (nice 10, so Jellyfin and other services win) until it has seen everything; larger thumbnails and hover previews are made only for folders you open. Tune it in `.env`, then `docker compose up -d`:
+After first start the app works through every drive in the background: it reads each video's details and makes a small thumbnail. That uses one CPU core at low priority (nice 10, so Jellyfin and other services win) until it has seen everything; larger thumbnails, hover previews and the seek bar pictures of videos opened lately (and the next one in their folder) follow after that. They take some space in `data/cache`, very roughly 0.1 MB for each file, stop when less than 5 GB is free, and can be turned off under Settings → About → Make pictures ahead of time. Tune it in `.env`, then `docker compose up -d`:
 
 - `BACKGROUND_WORKERS=1` — background jobs at once (raise to finish the first pass sooner).
+- `LOG_DAYS=90` — the log of actions: what was played, changed, deleted, uploaded and set, by whom and when, sign-ins (also failed ones) and problems of the server. Admins read it in the app under **操作記錄 / What happened** (sidebar, or Settings → About). It lies in `data/log`, one file for each day; older days are removed. Passwords, keys and login codes are never written. `0` turns it off.
 - `IDLE_WAIT=1m` — background work only goes on once nobody has used the app for this long: full scans, thumbnails made ahead of time, title lookups and backups stop while you browse or play something. What you open, and folders that change, are still handled at once. `0` never waits.
 - `THUMB_WORKERS=2` — all jobs at once, including what you are looking at.
 - `RESCAN_INTERVAL=6h` — full safety-net rescan of all drives.
@@ -83,13 +84,17 @@ services:
 
 ## Titles, tags and credits
 
-ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSIS-001`) on r18.dev. Only the title or code is sent. A folder named just `RJ01394299` (or `R01394299`) shows its real title. A work's page shows its circle, release date, author, scenario, illustration, voice actors, music and tags; tapping one finds everything with it, and the search filters have the same lists. A wrong or missing match is corrected with **Find details by title or code** on the folder's page: pick the right work from the results. Genres show in Japanese; the English name is searched too, and simplified Chinese, traditional Chinese and Japanese characters find each other in every search. Settings in `.env`, then `docker compose up -d`:
+ASMR works are looked up on DLsite by folder title or RJ code, JAV by code (`SSIS-001`) on r18.dev. Only the title or code is sent. A folder named just `RJ01394299` (or `R01394299`) shows its real title. A work's page shows its circle, release date, author, scenario, illustration, voice actors, music and tags; tapping one finds everything with it, and the search filters have the same lists. A wrong or missing match is corrected with **Find details by title or code** on the folder's page: pick the right work from the results. JAV titles show in Traditional Chinese, translated once each with your NVIDIA key (the title is sent there), else in Japanese, else in English. Tags show in Traditional Chinese, or in the language chosen in Settings; all three are searched, and simplified Chinese, traditional Chinese and Japanese characters find each other in every search. Settings in `.env`, then `docker compose up -d`:
 
 - `METADATA=true` — `false` turns the lookups off.
 - `ASMR_FOLDERS=asmr`, `JAV_FOLDERS=jav` — words (comma separated) in the names of the folders that hold them.
 - `METADATA_PROXY=host:port`, `METADATA_PROXY_USER`, `METADATA_PROXY_PASSWORD` — an HTTP proxy. Once set, DLsite is always asked through it and never directly; r18.dev only when it refuses a direct connection. Run `bash scripts/set-proxy.sh` on the server to be asked for them, or write them in by hand with the password in single quotes. `.env` is ignored by git; keep the password nowhere else. A proxy set in the app's Settings replaces this one.
 
 When a work has a traditional or simplified Chinese edition on DLsite, its title shows in traditional Chinese first, then simplified, then Japanese; the Japanese title stays below it. Works found before this are looked up once more in the background for it, a few seconds each.
+
+**ASMR subtitles while your PC is off.** Settings → Sound and subtitles → Google Colab: sign in with one Google account, and a free graphics card of Google's writes the Chinese subtitles whenever the ASMR computer can't be reached. The sound of those files is sent to Google. A session Google ends is started again; when it gives no card, the app waits 15 minutes to 4 hours. Google's rules for free use bar remote control and distributed computing workers, so it may refuse at any time. The sign-in is kept in `data/colab` on the server and is limited to Colab and your email address. Nothing is ever paid.
+
+**Subtitles of JAV videos.** Videos with a JAV code and no subtitles are looked up on subtitlecat.com while nobody uses the app, through your proxy when one is set. Only the code is sent, a few seconds apart. The best language there is (Traditional Chinese, Simplified Chinese, Japanese, English) is kept in the app when its length fits the video; no file is put into your folders. Turn it off in Settings → Sound and subtitles.
 
 **Search by picture.** When a folder's name finds nothing, its `folder.jpg` or `cover.jpg` is used, in this order, stopping at the first work whose DLsite cover is the same picture:
 

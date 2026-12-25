@@ -48,7 +48,7 @@ func filesEnv(t *testing.T, files ...string) (*env, *client) {
 	t.Cleanup(d.Files.Stop)
 	srv := httptest.NewServer(New(d))
 	t.Cleanup(srv.Close)
-	e.srv = srv
+	e.srv, e.deps = srv, d
 	return e, e.login()
 }
 

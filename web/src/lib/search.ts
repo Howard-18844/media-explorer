@@ -1,3 +1,4 @@
+import { tagName, tagWords } from './tagWords.svelte'
 import { msg, t as tx, locale } from './i18n.svelte'
 import { call, type SearchResult, type TermCount, type TermKind, type TermList, type TermLists } from './api'
 import { SORT_LABELS, type SortBy } from './sort'
@@ -250,8 +251,8 @@ export function applied(f: Filters): Applied[] {
   const add = (section: Section, key: string, label: string, without: Partial<Filters>, not = false) =>
     out.push({ key: section + ':' + key, label, section, without: { ...f, ...without }, ...(not ? { out: true } : {}) })
   const section = (k: TermKind): Section => (k === 'tag' || k === 'actor' || k === 'maker' ? k : 'more')
-  for (const n of f.tags) add('tag', n, n, dropTerm(f, 'tag', n))
-  for (const n of f.notTags) add('tag', 'not ' + n, n, dropTerm(f, 'tag', n), true)
+  for (const n of f.tags) add('tag', n, tagName(n), dropTerm(f, 'tag', n))
+  for (const n of f.notTags) add('tag', 'not ' + n, tagName(n), dropTerm(f, 'tag', n), true)
   for (const t of f.terms) add(section(t.kind), t.kind + ' ' + t.name, t.name, dropTerm(f, t.kind, t.name))
   if (isSet(f.stars)) add('rating', 'stars', tx('My stars') + tx(': ') + rangeText(f.stars), { stars: ANY })
   if (isSet(f.rating)) add('rating', 'dlsite', 'DLsite: ' + rangeText(f.rating), { rating: ANY })
@@ -281,7 +282,7 @@ export function suggestions(q: string, terms: AllTerms, fold: (s: string) => str
   for (const p of PICKS) {
     if (p.kind === 'month') continue
     for (const t of terms[p.list]) {
-      const all = [fold(t.name), fold(t.alt ?? '')]
+      const all = (p.kind === 'tag' ? [...tagWords.all(t.name), t.alt ?? ''] : [t.name, t.alt ?? '']).map(fold)
       if (all.some((n) => n.includes(f))) out.push({ ...t, kind: p.kind, what: tx(p.label), rank: all.some((n) => n === f) ? 2 : all.some((n) => n.startsWith(f)) ? 1 : 0 })
     }
   }

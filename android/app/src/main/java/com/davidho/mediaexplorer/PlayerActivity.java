@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.media.AudioManager;
 import android.media.audiofx.LoudnessEnhancer;
@@ -18,7 +19,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
@@ -502,6 +502,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         ui = words;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        getWindow().setNavigationBarColor(0x80000000); // the picture stays behind the phone's buttons
         setContentView(root);
         view = new PlayerView(ui);
         view.setControllerShowTimeoutMs(3000); // stays while paused
@@ -542,9 +543,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         title.setTypeface(MEDIUM);
         title.setPadding(dp(4), 0, dp(12), 0);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        title.setSingleLine();
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        head.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
+        title.setMinHeight(dp(48)); // as many lines as it takes: all of it shows
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         HorizontalScrollView scroll = new HorizontalScrollView(ui); // held upright they don't all fit
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.addView(pills);
@@ -593,12 +593,21 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             WindowManager.LayoutParams p = getWindow().getAttributes();
             p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(p);
-            root.setOnApplyWindowInsetsListener((v, in) -> {
-                if (in.getDisplayCutout() != null) top.setPadding(dp(8) + in.getDisplayCutout().getSafeInsetLeft(),
-                    dp(4) + in.getDisplayCutout().getSafeInsetTop(), dp(8) + in.getDisplayCutout().getSafeInsetRight(), dp(20));
-                return in;
-            });
         }
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            Rect b = phoneButtons(in);
+            int left = b.left, up = 0, right = b.right;
+            if (Build.VERSION.SDK_INT >= 28 && in.getDisplayCutout() != null) {
+                left = Math.max(left, in.getDisplayCutout().getSafeInsetLeft());
+                up = in.getDisplayCutout().getSafeInsetTop();
+                right = Math.max(right, in.getDisplayCutout().getSafeInsetRight());
+            }
+            top.setPadding(dp(8) + left, dp(4) + up, dp(8) + right, dp(20));
+            // The same room whether the phone's buttons show or not, so nothing jumps.
+            View controls = view.findViewById(androidx.media3.ui.R.id.exo_controller);
+            if (controls != null) controls.setPadding(b.left, 0, b.right, b.bottom);
+            return in;
+        });
         sheet = null;
         getSharedPreferences("app", MODE_PRIVATE).edit().putString("lang", chinese ? "zh" : "en").apply(); // one choice for the whole app
         hideBars();
@@ -617,7 +626,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         SoundSheet s = new SoundSheet(ui, sound, player::getCurrentPosition, () -> {
             soundPanel = null;
             sheet = null;
-            hideBars();
+            barsAsControls();
         });
         open(s.view);
         soundPanel = s;
@@ -640,14 +649,18 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     /** The upper bar slides in from the edge, together with the controls below. */
     private void showTop(boolean in) {
+        bars(in);
         if (in && top.getVisibility() != View.VISIBLE) top.setTranslationY(-dp(16));
         fade(top, in);
         top.animate().translationY(in ? 0 : -dp(16));
     }
 
-    /** Held upright there is no room for the title beside the buttons: they go under it. */
+    /** Where the title takes more than two lines beside the buttons, always when held upright, they go under it. */
     private void arrange(Configuration c) {
-        boolean upright = c.orientation == Configuration.ORIENTATION_PORTRAIT;
+        pills.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int beside = dp(c.screenWidthDp - 100) - pills.getMeasuredWidth(); // back, the edges and a hair
+        boolean upright = c.orientation == Configuration.ORIENTATION_PORTRAIT
+            || title.getPaint().measureText(title.getText().toString()) > 1.8f * beside;
         top.setOrientation(upright ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         head.setLayoutParams(new LinearLayout.LayoutParams(upright ? ViewGroup.LayoutParams.MATCH_PARENT : 0, ViewGroup.LayoutParams.WRAP_CONTENT, upright ? 0 : 1));
     }
@@ -659,6 +672,32 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     private static ViewGroup.LayoutParams full() {
         return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    /** The room the phone's own buttons (Back, Home) take, also while they are hidden. */
+    @SuppressWarnings("deprecation")
+    static Rect phoneButtons(WindowInsets in) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets i = in.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars());
+            return new Rect(i.left, i.top, i.right, i.bottom);
+        }
+        return new Rect(in.getStableInsetLeft(), 0, in.getStableInsetRight(), in.getStableInsetBottom());
+    }
+
+    /** The phone's own buttons come and go with the controls. */
+    @SuppressWarnings("deprecation")
+    private void bars(boolean show) {
+        if (!show) {
+            hideBars();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) c.show(WindowInsets.Type.navigationBars());
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -678,11 +717,16 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
     @Override public void onWindowFocusChanged(boolean on) {
         super.onWindowFocusChanged(on);
-        if (on && view != null) hideBars();
+        if (on && view != null) barsAsControls();
+    }
+
+    private void barsAsControls() {
+        bars(!locked && view.isControllerFullyVisible());
     }
 
     private void named() {
         title.setText(items.get(player.getCurrentMediaItemIndex()).optString("title"));
+        arrange(getResources().getConfiguration());
     }
 
     private static final int[] FITS = {AspectRatioFrameLayout.RESIZE_MODE_FIT, AspectRatioFrameLayout.RESIZE_MODE_ZOOM, AspectRatioFrameLayout.RESIZE_MODE_FILL};
@@ -800,7 +844,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         Sheet s = new Sheet(ui, R.string.bookmarks, () -> {
             marksSheet = null;
             sheet = null;
-            hideBars();
+            barsAsControls();
         });
         open(s);
         marksSheet = s;
@@ -949,7 +993,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         }, floatingToggle(), () -> {
             sheet = null;
             subsChanged = null;
-            hideBars();
+            barsAsControls();
         });
         open(s.view);
         subsChanged = s::fill;

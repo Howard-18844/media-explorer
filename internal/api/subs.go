@@ -154,7 +154,7 @@ func (s *server) tracksOf(ctx context.Context, row index.FileRow, u auth.User) (
 			out = append(out, t)
 		}
 	}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id, name, format, user_id, heard, at FROM subtitle_added WHERE root=? AND rel=? ORDER BY heard, id`, row.Root, row.Rel)
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id, name, format, user_id, heard, web, at FROM subtitle_added WHERE root=? AND rel=? ORDER BY heard, id`, row.Root, row.Rel)
 	if err != nil {
 		return nil, err
 	}
@@ -162,12 +162,15 @@ func (s *server) tracksOf(ctx context.Context, row index.FileRow, u auth.User) (
 	for rows.Next() {
 		var id, owner, at int64
 		var name, format string
-		var heard bool
-		if err := rows.Scan(&id, &name, &format, &owner, &heard, &at); err != nil {
+		var heard, web bool
+		if err := rows.Scan(&id, &name, &format, &owner, &heard, &web, &at); err != nil {
 			return nil, err
 		}
 		n := strconv.FormatInt(id, 10)
 		lang, again := "", ""
+		if web { // looked for again, it has the same id too
+			again = "&at=" + strconv.FormatInt(at, 10)
+		}
 		if heard { // "From the sound (ja).srt" says which
 			// Made again, it has the same id: another address, so no kept copy is shown.
 			again = "&at=" + strconv.FormatInt(at, 10)

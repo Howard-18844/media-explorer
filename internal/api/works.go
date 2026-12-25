@@ -26,6 +26,7 @@ import (
 
 func (s *server) registerWorks(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/terms", s.terms)
+	mux.HandleFunc("GET /api/tags/names", s.tagNames)
 	mux.Handle("PUT /api/work", s.adminOnly(s.putWork))
 	mux.HandleFunc("GET /api/work/find", s.findWork)
 	mux.HandleFunc("GET /api/work/cover", s.workCover)
@@ -55,7 +56,8 @@ type WorkInfo struct {
 const termsMax = 500
 
 // onCard is how many terms of a kind a card may show; other kinds: none.
-var onCard = map[string]int{metadata.KindMaker: 1, metadata.KindActor: 3, metadata.KindTag: 4}
+// Which tags is for rankTags to say.
+var onCard = map[string]int{metadata.KindMaker: 1, metadata.KindActor: 3}
 
 // works loads the details of the given (root, rel) pairs, keyed by pathKey;
 // without terms only the names a card shows.
@@ -133,7 +135,7 @@ func (d *Deps) workTerms(out map[string]*WorkInfo, pairs string, all bool) error
 		}
 		t.Name, t.Alt = shownTerm(t.Kind, t.Name, t.Alt)
 		w := out[pathKey(root, rel)]
-		if !all && w != nil && termsOf(w, t.Kind) >= onCard[t.Kind] {
+		if !all && w != nil && t.Kind != metadata.KindTag && termsOf(w, t.Kind) >= onCard[t.Kind] {
 			continue
 		}
 		if w != nil && !slices.ContainsFunc(w.Terms, func(o metadata.Term) bool { return o.Kind == t.Kind && o.Name == t.Name }) {
@@ -192,6 +194,18 @@ func (d *Deps) workNear(root, rel string) (*WorkInfo, works.Key, error) {
 		}
 	}
 	return nil, works.Key{}, nil
+}
+
+// tagNames are the tags of works in Japanese, English and traditional Chinese.
+func (s *server) tagNames(w http.ResponseWriter, r *http.Request) {
+	list, err := metadata.TagNames(r.Context(), s.Store.DB, s.whole.DB)
+	if err != nil {
+		if r.Context().Err() == nil {
+			internalErr(w, "names of tags", err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 type termCount struct {

@@ -7,6 +7,7 @@
   import { native } from '../lib/native'
   import { near } from '../lib/near'
   import { sfw } from '../lib/sfw.svelte'
+  import CoverFrame from './CoverFrame.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import Icon from './Icon.svelte'
@@ -25,12 +26,15 @@
     onBusy: (stop: (() => void) | null) => void // an upload runs; closing the window stops it
   } = $props()
 
-  type From = 'here' | 'dlsite' | 'drives' | 'upload'
+  type From = 'here' | 'frame' | 'dlsite' | 'drives' | 'upload'
   type Pick = { key: string; change?: CoverChange; file?: File }
   // Android apps before 1.3.0 have no file chooser.
   const canUpload = $derived(now.canSave && (!native || !!native.picksFiles?.()))
+  const videos = $derived(now.files.map((f) => f.entry).filter((e) => e.kind === 'video' && !e.offline && !e.broken))
+  const hasFolderJpg = $derived(now.files.some((f) => f.entry.path.toLowerCase() === (path + '/folder.jpg').toLowerCase()))
   const sources = $derived<{ v: From; label: string }[]>([
     { v: 'here', label: t('This folder') },
+    ...(now.canSave && videos.length ? [{ v: 'frame' as const, label: t('From the video') }] : []),
     ...(now.dlsite ? [{ v: 'dlsite' as const, label: 'DLsite' }] : []),
     { v: 'drives', label: t('All drives') },
     ...(canUpload ? [{ v: 'upload' as const, label: t('Upload') }] : []),
@@ -46,6 +50,8 @@
   onMount(() => {
     below = !!now.below
     if (!now.files.length && now.dlsite) go('dlsite')
+    // Nothing but videos, and no cover of its own: one is taken from them.
+    else if (now.canSave && videos.length && videos.length === now.files.length && (now.source === '' || now.source === 'folder')) go('frame')
   })
 
   const inside = (p: string) => p.slice(path.length + 1)
@@ -207,6 +213,8 @@
     {:else}
       <p class="none">{canUpload ? t('No pictures or videos in this folder. Look on all drives, or upload one.') : t('No pictures or videos in this folder. Look on all drives.')}</p>
     {/if}
+  {:else if from === 'frame'}
+    <CoverFrame {videos} {busy} onPick={(p) => (pick = p && { key: 'frame', change: { source: 'frame', ...p } })} />
   {:else if from === 'dlsite'}
     {#if asking}
       <p class="none" role="status">{t('Asking DLsite. This can take a few seconds.')}</p>
@@ -278,6 +286,7 @@
     {#if from === 'dlsite' && now.canSave && now.pictures?.length}
       <label><input type="checkbox" bind:checked={save} disabled={busy} />{t('Save as folder.jpg in the folder')}</label>
     {/if}
+    {#if from === 'frame'}<span class="saved">{hasFolderJpg ? t('Saved as a new file beside folder.jpg, which is not replaced') : t('Saved as folder.jpg in the folder')}</span>{/if}
   </div>
   <button class="btn primary" disabled={!pick || busy} onclick={use}>{busy ? (pick?.file ? t('Uploading {n}%', { n: Math.round(part * 100) }) : t('Saving…')) : t('Use as cover')}</button>
 </div>
@@ -331,6 +340,7 @@
   .foot { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 22px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
   .foot .btn { flex: none; font-variant-numeric: tabular-nums; }
   .opts { display: flex; flex-wrap: wrap; gap: 4px 20px; min-width: 0; font-size: 13px; }
+  .saved { align-self: center; color: var(--muted); }
   .opts label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
   .opts input { width: 16px; height: 16px; margin: 0; flex: none; }
   .bar { position: absolute; left: 0; right: 0; top: -1px; height: 2px; overflow: hidden; }

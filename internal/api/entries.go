@@ -312,7 +312,11 @@ func (d *Deps) loadListing(rows []index.FileRow, uid int64) (*listing, error) {
 	wg.Go(func() { l.prog, progErr = d.userProgress(uid) })
 	wg.Go(func() { l.marks, markErr = d.userMarks(uid) })
 	wg.Go(func() { l.block, blockErr = d.blocked(uid) })
-	wg.Go(func() { l.works, workErr = d.works(pairsOf(rows), len(rows) <= termsMax) })
+	wg.Go(func() {
+		if l.works, workErr = d.works(pairsOf(rows), len(rows) <= termsMax); workErr == nil {
+			workErr = d.rankTags(l.works, uid)
+		}
+	})
 	wg.Wait()
 	if blockErr != nil {
 		return nil, blockErr

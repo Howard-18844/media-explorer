@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"github.com/davidho/media-explorer/internal/ai"
 	"github.com/davidho/media-explorer/internal/api"
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/colab"
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/db"
@@ -33,10 +35,12 @@ import (
 	"github.com/davidho/media-explorer/internal/hear"
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
+	"github.com/davidho/media-explorer/internal/jsubs"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/jumps"
 	"github.com/davidho/media-explorer/internal/libraries"
+	"github.com/davidho/media-explorer/internal/logbook"
 	"github.com/davidho/media-explorer/internal/loudness"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
@@ -98,6 +102,17 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		return fmt.Errorf("open db: %w", err)
 	}
 	defer database.Close()
+	log, err := logbook.Open(filepath.Join(dataDir, "log"), cfg.LogDays)
+	if err != nil {
+		slog.Warn("no log of actions is kept", "err", err)
+	}
+	defer log.Close()
+	if before := slog.Default(); log != nil {
+		slog.SetDefault(slog.New(log.Handler(before.Handler())))
+		defer slog.SetDefault(before)
+	}
+	log.Add(logbook.Entry{Do: "start", With: map[string]any{"version": version}})
+	defer log.Add(logbook.Entry{Do: "stop"})
 
 	roots := pathsafe.New(cfg.Roots)
 	authSvc := &auth.Service{DB: database}
@@ -121,6 +136,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		drives.SetEnabled(schedule.Rest())
 	}
 	q.Hold = gate.Left
+	gen.Busy = q.Urgent
 	// Resting drives: their background jobs stay queued, and the reads of the
 	// jobs that do run are marked as our own.
 	q.Skip = func() (string, []any) { return drives.Filter(roots.List()) }
@@ -146,6 +162,14 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	copies.Start()
 	q.Handle(jumps.Job, points.Handler())
 	q.Handle(helpers.Job, copies.Handler())
+	pictures := &thumbs.Ahead{Gen: gen, Q: q, Free: helpers.DiskFree, Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) },
+		Own: func(f index.FileRow) func() {
+			if root, _, err := roots.Split(f.Root); err == nil {
+				return drives.Own(drives.DiskOf(root, f.Rel))
+			}
+			return func() {}
+		}}
+	q.Handle(thumbs.AheadJob, pictures.Handler())
 	// Videos indexed before their subtitle streams were counted.
 	inside := &index.SubCounter{Store: store, Roots: roots, Live: monitor, R: runner, Q: q, Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) }}
 	q.Handle(index.SubCountJob, inside.Handler())
@@ -253,7 +277,16 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 			Readers:  []metadata.CoverReader{ai.NVIDIA{Clients: clients}, ai.Gemini{Clients: clients}},
 			Pages:    ai.Vision{Clients: clients},
 			ReadFile: func(root, rel string) ([]byte, error) { return readIndexed(roots, root, rel) }}
-		svc.OnChange(func() { meta.C.SetProxy(svc.Proxy()) })
+		meta.Translate = func(ctx context.Context, titles []string) ([]string, error) {
+			if svc.Key(services.NVIDIA) == "" {
+				return nil, metadata.ErrNoTranslator
+			}
+			return ai.NVIDIA{Clients: clients}.Translate(ctx, titles)
+		}
+		svc.OnChange(func() {
+			meta.C.SetProxy(svc.Proxy())
+			meta.WakeTitles() // a new key may give what was missing
+		})
 		art.C, meta.Then = meta.C, art.Pass
 		meta.Resting = resting
 		meta.Reading = func(name, rel string) func() {
@@ -266,6 +299,8 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		go func() { defer wg.Done(); meta.Run(ctx) }()
 		wg.Add(1)
 		go func() { defer wg.Done(); meta.RunRankings(ctx) }()
+		wg.Add(1)
+		go func() { defer wg.Done(); meta.RunTitles(ctx) }()
 	}
 
 	whisper := os.Getenv("ME_WHISPER")
@@ -278,6 +313,20 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	}
 	speech := &hear.Worker{Busy: q.Urgent, DB: database, Idle: gate, Binary: whisper, Dir: filepath.Join(dataDir, "models"),
 		Temp: filepath.Join(dataDir, "cache", "hear"), Proxy: svc.Proxy, Free: helpers.DiskFree}
+	google := &colab.Runner{Home: filepath.Join(dataDir, "colab")}
+	if google.Program, err = exec.LookPath(cmp.Or(os.Getenv("ME_COLAB_PYTHON"), "/opt/colab/bin/python")); err != nil {
+		google.Program = ""
+	} else {
+		speech.Colab, google.OnReady = google, speech.Wake
+	}
+	wg.Add(1)
+	go func() { defer wg.Done(); google.Run(ctx) }()
+	javSubs := &jsubs.Worker{Site: jsubs.NewSite(svc.Proxy), Store: store, Idle: gate, Kept: func(f index.FileRow, name string) {
+		log.Add(logbook.Entry{Do: "subs found", On: []string{f.Root + "/" + f.Rel}, With: map[string]any{"name": name}})
+	}}
+	if meta == nil { // looking things up is turned off
+		javSubs = nil
+	}
 	// And again now and then: scans find new videos. The queue takes no file twice.
 	wg.Add(1)
 	go func() {
@@ -286,7 +335,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		tick := time.NewTimer(30 * time.Second)
 		defer tick.Stop()
 		for {
-			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx), inside.Kick(ctx)); err != nil && ctx.Err() == nil {
+			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx), inside.Kick(ctx), pictures.Kick(ctx)); err != nil && ctx.Err() == nil {
 				slog.Warn("could not queue background work", "err", err)
 			}
 			select {
@@ -307,7 +356,8 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 			if meta != nil {
 				meta.Wake()
 			}
-			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx), inside.Kick(ctx)); err != nil && ctx.Err() == nil {
+			pictures.Again()
+			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx), inside.Kick(ctx), pictures.Kick(ctx)); err != nil && ctx.Err() == nil {
 				slog.Warn("could not queue background work", "err", err)
 			}
 			if err := meter.Kick(ctx); err != nil && ctx.Err() == nil {
@@ -332,13 +382,14 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		Lines: lines,
 		Subs:  words,
 		Hear:  speech,
+		Colab: google,
 		UI:    ui,
 		Auth:  authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate, Power: drives,
 		Covers: art, Rescan: watcher.RescanDir, DataDir: dataDir,
 		AdultFolders: append(append([]string{}, cfg.ASMRFolders...), cfg.JAVFolders...),
-		Services:     svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Pieces: streamer, Helpers: copies,
+		Services:     svc, Translator: ai.NVIDIA{Clients: clients}, Checker: clients, Pieces: streamer, Helpers: copies, Ahead: pictures, Log: log, JAVSubs: javSubs,
 		Files: files, Dupes: finder,
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": version, "vaapi": vaapi, "watch": watchState(watcher.Degraded()),
@@ -351,6 +402,10 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	go func() { defer wg.Done(); lines.Run(ctx) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); speech.Run(ctx) }()
+	if javSubs != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); javSubs.Run(ctx) }()
+	}
 	// No WriteTimeout: SSE and large file streams must not be cut off.
 	// BaseContext ends SSE streams promptly on shutdown. In-flight downloads
 	// (ServeContent ignores ctx) continue until the Shutdown deadline, after

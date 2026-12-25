@@ -3,6 +3,7 @@
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
   import { blockedTags } from '../lib/blocked.svelte'
+  import { tagName, tagWords } from '../lib/tagWords.svelte'
   import { allTerms } from '../lib/search'
   import type { TermCount } from '../lib/api'
 
@@ -20,10 +21,10 @@
   }
   function add(e: SubmitEvent) {
     e.preventDefault()
-    const t = text.trim()
-    if (!t) return
+    if (!text.trim()) return
+    const all = tagWords.namesOf(text)
     text = ''
-    void set(t, true)
+    void (async () => { for (const t of all) await set(t, true) })()
   }
 </script>
 
@@ -32,13 +33,13 @@
   <span class="hint">{tx('Works with one of these are left out of lists, searches and suggestions. A list says how many it leaves out and can show them.')}</span>
   <form onsubmit={add}>
     <input class="field" list="blocked-known" placeholder={tx('Add a tag')} aria-label={tx('Tag never to show')} autocomplete="off" bind:value={text} />
-    <datalist id="blocked-known">{#each known as t (t.name)}<option value={t.name}>{t.alt ?? ''}</option>{/each}</datalist>
+    <datalist id="blocked-known">{#each new Set(known.map((t) => tagName(t.name))) as t (t)}<option value={t}></option>{/each}</datalist>
     <button class="btn" disabled={!text.trim()}>{tx('Add')}</button>
   </form>
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if blockedTags.names.length}
     <div class="tags">
-      {#each blockedTags.names as t (t)}<button class="tag" aria-label={tx('Show {name} again', { name: t })} title={tx('Show it again')} onclick={() => set(t, false)}>{t}<Icon name="close" size={12} /></button>{/each}
+      {#each blockedTags.names as t (t)}<button class="tag" aria-label={tx('Show {name} again', { name: tagName(t) })} title={tx('Show it again')} onclick={() => set(t, false)}>{tagName(t)}<Icon name="close" size={12} /></button>{/each}
     </div>
   {/if}
 </div>

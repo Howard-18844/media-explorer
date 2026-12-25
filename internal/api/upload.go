@@ -164,6 +164,7 @@ func (s *server) uploadFinish(w http.ResponseWriter, r *http.Request) {
 		uploadErr(w, err)
 		return
 	}
+	about(r, up.Path)
 	// As a saved cover: the watcher finds it too, but perhaps much later.
 	if s.Rescan != nil {
 		done := make(chan error, 1)

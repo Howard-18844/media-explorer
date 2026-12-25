@@ -13,7 +13,7 @@
   // svelte-ignore state_referenced_locally
   let entries = $state.raw<Entry[]>([...ask.entries])
   // svelte-ignore state_referenced_locally
-  let name = $state(ask.kind === 'edit' ? ask.name : guessName(ask.entries.map((e) => e.label ?? e.name)))
+  let name = $state(ask.kind === 'edit' ? ask.name : ask.name || guessName(ask.entries.map((e) => e.label ?? e.name)))
   let lists = $state.raw<SeriesCard[] | null>(null)
   let dragged = -1
   let busy = $state(false)

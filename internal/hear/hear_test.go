@@ -462,7 +462,7 @@ func TestRemote(t *testing.T) {
 	}))
 	defer srv.Close()
 	f.Check(&Settings{Model: "kotoba", Threads: 2})
-	if err := f.SetSettings(Settings{"kotoba", 2, srv.URL, ""}); err != nil {
+	if err := f.SetSettings(Settings{"kotoba", 2, srv.URL, "", false}); err != nil {
 		t.Fatal(err)
 	}
 	if err := Test(context.Background(), srv.URL, "en"); err != nil {
@@ -511,7 +511,7 @@ func TestAsmr(t *testing.T) {
 	srv := httptest.NewUnstartedServer(h)
 	addr := srv.Listener.Addr().String()
 	srv.Listener.Close() // off
-	if err := f.SetSettings(Settings{"kotoba", 2, "", "http://" + addr}); err != nil {
+	if err := f.SetSettings(Settings{"kotoba", 2, "", "http://" + addr, false}); err != nil {
 		t.Fatal(err)
 	}
 	f.ask(Asmr)
@@ -674,7 +674,7 @@ func TestRetries_AnswersBadly(t *testing.T) {
 	f := setup(t, 3)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 500) }))
 	defer srv.Close()
-	f.SetSettings(Settings{"kotoba", 2, srv.URL, ""})
+	f.SetSettings(Settings{"kotoba", 2, srv.URL, "", false})
 	f.Binary = ""
 	id := f.ask("ja")
 	var state string
@@ -692,7 +692,7 @@ func TestRetries_OtherComputerOff(t *testing.T) {
 	f := setup(t, 3)
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	f.SetSettings(Settings{"kotoba", 2, srv.URL, ""})
+	f.SetSettings(Settings{"kotoba", 2, srv.URL, "", false})
 	f.Binary = ""
 	read := 0
 	source := f.Source
@@ -781,5 +781,60 @@ func TestFinish_ReadFails(t *testing.T) {
 	f.d.QueryRow(`SELECT state, (SELECT COUNT(*) FROM kept) FROM hear_tasks`).Scan(&state, &parts)
 	if name, _ := f.subtitle(); err == nil || name != "" || state != "waiting" || parts != 2 {
 		t.Fatal(err, name, state, parts)
+	}
+}
+
+type fakeColab struct {
+	asked int
+	away  bool
+	heard int
+}
+
+func (c *fakeColab) Start() error {
+	if c.away {
+		return ErrUnreachable
+	}
+	if c.asked++; c.asked == 1 {
+		return ErrStarting
+	}
+	return nil
+}
+func (c *fakeColab) Hear(context.Context, string) ([]Line, error) {
+	c.heard++
+	if c.heard == 2 { // Google takes the card away in the middle
+		c.away = true
+		return nil, ErrUnreachable
+	}
+	return []Line{{500, 1000, "晚安"}}, nil
+}
+
+func TestColab(t *testing.T) {
+	f := setup(t, 6)
+	c := &fakeColab{}
+	f.Colab = c
+	// The computer at home is named, but off.
+	if err := f.SetSettings(Settings{"kotoba", 2, "", "http://127.0.0.1:1", true}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := f.Settings(); err != nil || !s.Colab || !s.ForAsmr() {
+		t.Fatal(s, err)
+	}
+	f.ask(Asmr)
+	f.d.Exec(`UPDATE hear_tasks SET direct=1`)
+	if state, problem := f.finish(); state != "waiting" || problem != colabStart || c.heard != 0 {
+		t.Fatal(state, problem)
+	}
+	f.Wake() // it is there
+	if state, problem := f.finish(); state != "waiting" || problem != colabOff || c.heard != 2 {
+		t.Fatal(state, problem, c.heard)
+	}
+	c.away = false
+	f.Wake()
+	if state, problem := f.finish(); state != "done" || problem != "" {
+		t.Fatal(state, problem)
+	}
+	// What was heard before is not sent again.
+	if _, body := f.subtitle(); !strings.Contains(body, "晚安") || strings.Join(f.calls(), "") != "" || f.Speed(ColabKey) <= 0 {
+		t.Fatal(body, f.calls())
 	}
 }

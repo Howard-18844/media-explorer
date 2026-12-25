@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/colab"
 	"github.com/davidho/media-explorer/internal/config"
 	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/dupes"
@@ -26,8 +27,10 @@ import (
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
+	"github.com/davidho/media-explorer/internal/jsubs"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/libraries"
+	"github.com/davidho/media-explorer/internal/logbook"
 	"github.com/davidho/media-explorer/internal/lyrics"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
@@ -91,12 +94,20 @@ type Deps struct {
 	Lines *subsearch.Indexer
 	// Hear makes subtitles from the sound; nil: none.
 	Hear *hear.Worker
+	// Colab does its ASMR while the computer at home is off; nil: never.
+	Colab *colab.Runner
+	// JAVSubs looks for subtitles of JAV videos on the web; nil: none.
+	JAVSubs *jsubs.Worker
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
 	// Pieces streams converted media in short pieces; nil: only in one go.
 	Pieces *pieces.Streamer
 	// Helpers keeps copies of videos that play directly; nil: none are used.
 	Helpers *helpers.Maker
+	// Ahead makes pictures before anybody asks for them; nil: none are.
+	Ahead *thumbs.Ahead
+	// Log keeps what is done; nil: nothing is kept.
+	Log *logbook.Book
 	// Files renames, moves and deletes; Dupes finds copies. nil: turned off.
 	Files *fileops.Service
 	Dupes *dupes.Service
@@ -109,12 +120,14 @@ type Deps struct {
 	// folders, else 0; whole is then the index with everything (scope.go).
 	limited int64
 	whole   index.Store
+	tagMem  *tagWorth // see rankTags
 }
 
 type server struct {
 	Deps
 	*shared
 	hb           time.Duration                                       // SSE heartbeat interval
+	frameSem     chan struct{}                                       // pictures being taken from videos
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
 	transcodeSem chan struct{}                                       // running video re-encodes; nil when turned off
@@ -150,18 +163,22 @@ func newServer(d Deps) *server {
 		tsem = make(chan struct{}, d.TranscodeLimit)
 	}
 	d.whole = d.Store
+	d.tagMem = &tagWorth{}
 	if d.Lyrics == nil {
 		d.Lyrics = &lyrics.Client{} // one for every account: one request at a time
 	}
 	if d.Silences == nil { // one for every account: one file at a time
 		d.Silences = &silence.Finder{R: execx.OS{Nice: 15}}
 	}
-	s := &server{transcodeSem: tsem, Deps: d, shared: &shared{}, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	s := &server{transcodeSem: tsem, Deps: d, shared: &shared{}, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), frameSem: make(chan struct{}, 2), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
 	if d.Subs != nil {
 		d.Subs.Read = s.readTrack
 	}
 	if d.Lines != nil {
 		d.Lines.Plan, d.Lines.Read = s.linePlan, s.lineTracks
+	}
+	if d.JAVSubs != nil {
+		d.JAVSubs.Has = s.javHas
 	}
 	if d.Hear != nil {
 		d.Hear.Source = s.hearSource
@@ -175,8 +192,8 @@ func (s *server) handler() http.Handler {
 	in := s.routes()
 	top := http.NewServeMux()
 	top.HandleFunc("GET /api/setup", s.getSetup)
-	top.HandleFunc("POST /api/setup", s.postSetup)
-	top.HandleFunc("POST /api/login", s.postLogin)
+	top.HandleFunc("POST /api/setup", s.loggedIn("POST /api/setup", s.postSetup))
+	top.HandleFunc("POST /api/login", s.loggedIn("POST /api/login", s.postLogin))
 	top.HandleFunc("GET /api/open/{token}/{name}", s.open) // the token is the permission
 	top.HandleFunc("GET /api/zip/{token}/{name}", s.openZip)
 	if d.Health != nil {
@@ -211,6 +228,7 @@ func (s *server) routes() http.Handler {
 	s.registerMarks(in)
 	s.registerLists(in)
 	s.registerWorks(in)
+	s.registerJAVSubs(in)
 	s.registerSearch(in)
 	s.registerLines(in)
 	s.registerWorkPage(in)
@@ -228,13 +246,15 @@ func (s *server) routes() http.Handler {
 	s.registerSurprise(in)
 	s.registerSeries(in)
 	s.registerSchedule(in)
+	s.registerAhead(in)
+	s.registerLog(in)
 	s.registerBookmarks(in)
 	s.registerUsers(in)
 	s.registerFollows(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
-	return in
+	return s.logged(in)
 }
 
 // asks are requests that only read; they are sent as POST for the length of

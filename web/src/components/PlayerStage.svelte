@@ -425,8 +425,14 @@
   .back:hover { background: rgba(255, 255, 255, 0.24); }
   .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .titles { display: grid; min-width: 0; }
-  .title { font-weight: 600; font-size: 16px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .from { font-size: 12px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title { font-weight: 600; font-size: 16px; letter-spacing: -0.01em; line-height: 1.35; overflow-wrap: anywhere; }
+  .from { font-size: 12px; opacity: 0.75; line-height: 1.4; overflow-wrap: anywhere; }
+  /* Upright on a phone the title has a line of its own, under the buttons: all of it shows. */
+  @media (max-width: 767px) and (orientation: portrait) {
+    .top { flex-wrap: wrap; }
+    .back { margin-inline-end: auto; }
+    .titles { order: 1; flex: 1 0 100%; padding: 0 8px; }
+  }
   .msg {
     grid-area: 1 / 1; z-index: 1; max-width: 420px; margin: 16px; padding: 24px; text-align: center; display: grid; justify-items: center; gap: 6px;
     background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);

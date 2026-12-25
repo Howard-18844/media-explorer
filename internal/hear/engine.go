@@ -27,6 +27,8 @@ var (
 	errNotSetUp = errors.New("not set up")
 	// ErrUnreachable: the other computer is off, or a firewall keeps us out.
 	ErrUnreachable  = errors.New("the other computer can't be reached")
+	// ErrStarting: Google Colab is getting ready.
+	ErrStarting     = errors.New("the graphics card is being got ready")
 	errRemote       = errors.New("the other computer did not do the part")
 	errOnlyJapanese = errors.New("the model only knows Japanese")
 )
@@ -34,6 +36,7 @@ var (
 const (
 	remoteKey     = "remote"
 	AsmrKey       = "asmr" // in hear_speed and hear_tasks.model
+	ColabKey      = "colab"
 	connectWait   = 3 * time.Second
 	remoteWait    = 30 * time.Minute // a part on a slow computer
 	maxAnswer     = 16 << 20
@@ -67,11 +70,26 @@ func (w *Worker) local(chosen, lang string) (Model, bool) {
 
 func (w *Worker) engine(ctx context.Context, s Settings, lang string) (*engine, error) {
 	if lang == Asmr {
-		if s.Asmr == "" {
+		colab := s.Colab && w.Colab != nil
+		if s.Asmr == "" && !colab {
 			return nil, errNotSetUp
 		}
-		if !reachable(ctx, s.Asmr) {
-			return nil, ErrUnreachable
+		// The computer at home first; Google's only while that is off.
+		if s.Asmr == "" || !reachable(ctx, s.Asmr) {
+			if !colab {
+				return nil, ErrUnreachable
+			}
+			if err := w.Colab.Start(); err != nil {
+				return nil, err
+			}
+			return &engine{ColabKey, func(ctx context.Context, wav, _ string, _ int) ([]Line, string, error) {
+				lines, err := w.Colab.Hear(ctx, wav)
+				if err != nil && ctx.Err() == nil && !errors.Is(err, ErrUnreachable) && !errors.Is(err, ErrStarting) {
+					slog.Warn("Google Colab did not do a part", "err", err)
+					err = errRemote
+				}
+				return lines, Asmr, err
+			}}, nil
 		}
 		return &engine{AsmrKey, func(ctx context.Context, wav, lang string, _ int) ([]Line, string, error) {
 			lines, found, err := remote(ctx, s.Asmr, wav, lang)

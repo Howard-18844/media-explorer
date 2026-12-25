@@ -24,7 +24,7 @@ describe('cardOf', () => {
     const c = cardOf(entry({ label: 'Rain', work: { source: 'dlsite', code: 'RJ01', title: 'Rain', age: 'r15', playMs: 5, terms: [...t('maker', 2), ...t('actor', 5), ...t('tag', 9)] } }))
     expect(c).toMatchObject({ code: 'RJ01', title: 'Rain', age: 'r15', maker: 'maker0', playMs: 5 })
     expect(c.cast).toHaveLength(3)
-    expect(c.tags).toHaveLength(3)
+    expect(c.tags).toHaveLength(8)
   })
   it('is only a title without details', () => {
     expect(cardOf(entry({ name: 'Holiday' }))).toMatchObject({ code: '', title: 'Holiday', maker: '', cast: [], tags: [], playMs: 0 })

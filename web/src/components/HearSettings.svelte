@@ -20,6 +20,8 @@
   let note = $state('')
   let ok = $state(true)
   let busy = $state(false)
+  let link = $state('') // Google's page for signing in
+  let code = $state('')
   let timer: ReturnType<typeof setTimeout> | undefined
   let gone = false
 
@@ -28,7 +30,7 @@
     if (!typed || !s) { address = next.address; asmr = next.asmr }
     s = next
     clearTimeout(timer)
-    if (next.download.active) timer = setTimeout(() => hearApi.setup().then((n) => fill(n, true), () => fill(next, true)), 1500)
+    if (next.download.active || next.google.step) timer = setTimeout(() => hearApi.setup().then((n) => fill(n, true), () => fill(next, true)), 1500)
   }
   async function run(f: () => Promise<void>) {
     busy = true
@@ -43,10 +45,10 @@
     return () => { gone = true; clearTimeout(timer) }
   })
 
-  const save = (change: { model?: string; threads?: number; address?: string; asmr?: string }) => run(async () => {
+  const save = (change: { model?: string; threads?: number; address?: string; asmr?: string; colab?: boolean }) => run(async () => {
     if (!s) return
     const typed = change.address === undefined && change.asmr === undefined
-    const next = await hearApi.save({ model: s.model, threads: s.threads, address: s.address, asmr: s.asmr, ...change })
+    const next = await hearApi.save({ model: s.model, threads: s.threads, address: s.address, asmr: s.asmr, colab: s.colab, ...change })
     // Only the address that was saved is filled in: the other may be half typed.
     if (change.address !== undefined) address = next.address
     if (change.asmr !== undefined) asmr = next.asmr
@@ -124,6 +126,39 @@
       </div>
       {#if s.asmrSpeed > 0 && s.asmr}<span class="hint">{pace(s.asmrSpeed)}</span>{/if}
     </form>
+    {#if s.google.program}
+      <div class="item col">
+        <div class="txt"><span class="name">{t('Google Colab, while that computer is off')}</span>
+          <span class="hint">{t('A free graphics card of Google\'s writes the Chinese subtitles. The sound of the files is sent to Google. Google gives free cards when it can, may end them at any time, and does not promise to allow this use. Nothing is ever paid.')}</span></div>
+        {#if s.google.signedIn}
+          <label class="on"><input type="checkbox" checked={s.colab} disabled={busy} onchange={(e) => save({ colab: e.currentTarget.checked })} /> {t('Use Google Colab')}</label>
+          <span class="hint" aria-live="polite">
+            {#if s.google.step}{t(s.google.step)}
+            {:else if s.google.ready}<span class="good">{t('It works: a graphics card is ready. It is given back after 5 minutes without work.')}</span>
+            {:else if s.google.problem}<span class="bad">{t(s.google.problem)}</span>{#if s.google.nextAt} {t('Next try: {time}', { time: new Date(s.google.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}{/if}
+            {:else}{t('Signed in. It starts by itself when files wait.')}{/if}
+          </span>
+          <div class="acts">
+            <button class="btn" disabled={busy || !!s.google.step || s.google.ready} onclick={() => run(async () => fill(await hearApi.colabTest(), true))}>{t('Test')}</button>
+            <button class="btn" disabled={busy} onclick={() => run(async () => fill(await hearApi.colabSignOut(), true))}>{t('Sign out of Google')}</button>
+          </div>
+          {#if s.colabSpeed > 0}<span class="hint">{pace(s.colabSpeed)}</span>{/if}
+        {:else if link}
+          <a class="btn primary" href={link} target="_blank" rel="noopener noreferrer">{t('1. Open Google\'s sign-in')}</a>
+          <form class="col" onsubmit={(e) => { e.preventDefault(); void run(async () => { try { fill(await hearApi.colabCode(code), true) } finally { link = ''; code = '' } }) }}>
+            <label class="hint" for="hear-code">{t('2. Paste the code Google shows. It is only used here, on your server.')}</label>
+            <input id="hear-code" class="field" type="password" autocomplete="off" maxlength="2000" bind:value={code} />
+            <div class="acts">
+              <button class="btn" disabled={busy || !code.trim()}>{t('Finish')}</button>
+              <button class="btn" type="button" disabled={busy} onclick={() => { link = ''; code = '' }}>{t('Cancel')}</button>
+            </div>
+          </form>
+        {:else}
+          {#if s.google.problem}<span class="bad">{t(s.google.problem)}</span>{/if}
+          <div class="acts"><button class="btn" disabled={busy} onclick={() => run(async () => { link = (await hearApi.colabSignIn()).url })}>{t('Sign in to Google')}</button></div>
+        {/if}
+      </div>
+    {/if}
   {/if}
   {#if note}<p class="pad" class:good={ok} class:bad={!ok} role="status">{note}</p>{/if}
   {#if error}<p class="bad pad" role="alert">{t(error)}</p>{/if}
@@ -137,6 +172,11 @@
   .pick { justify-content: flex-start; flex-wrap: nowrap; cursor: pointer; }
   .pick input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
   .col { flex-direction: column; align-items: stretch; }
+  .col > .txt { flex: none; }
+  form.col:not(.item) { display: flex; gap: 8px; }
+  a.btn { display: grid; place-items: center; text-decoration: none; }
+  .on { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; cursor: pointer; }
+  .on input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
   .txt { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .name { font-size: 14px; font-weight: 600; }
   small { color: var(--muted); font-weight: 400; font-size: 12px; }

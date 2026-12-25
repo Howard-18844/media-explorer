@@ -93,7 +93,7 @@
             <span class="w">
               <span class="new" title={shown(p.path, p.newName ?? p.name)}>{shown(p.path, p.newName || p.name)}</span>
               {#if ok}<span class="was" title={shown(p.path, p.name)}>{shown(p.path, p.name)}</span>{/if}
-              {#if p.error}<span class="why bad">{p.error}</span>
+              {#if p.error}<span class="why bad">{tx(p.error)}</span>
               {:else if same(p)}<span class="why">{tx('Named so already')}</span>
               {:else if p.missing?.length}<span class="why warn">{tx('Not known: {list}', { list: p.missing.map((m) => tx(WORDS[m] ?? m).toLowerCase()).join(tx(', ')) })}</span>{/if}
               {#if p.cut && ok}<span class="why">{tx('Shortened to fit')}</span>{/if}

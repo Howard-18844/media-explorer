@@ -29,6 +29,8 @@ type Bridge = {
   nowPlaying(json: string): void
   takeEvents(): string // JSON list of what happened since the last call
   fullscreen(on: boolean, landscape: boolean): void // on and not landscape: held upright (from app 1.1.1)
+  controls?(shown: boolean): void // in fullscreen the phone's own buttons come and go with ours (from app 1.4.0)
+  buttonRoom?(): string // JSON {left, right, bottom}: the room they take, in CSS pixels
   changeServer(): void // asks for another server address
 }
 declare global {

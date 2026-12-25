@@ -93,7 +93,7 @@ func TestScoped_NewTables(t *testing.T) {
 		"subtitle_added", "subtitle_links", "subtitle_offsets", "subtitle_tasks",
 		"playlist_items", // a user's own, by its list
 		// admins only
-		"trash", "file_ops", "file_hashes"}
+		"trash", "file_ops", "file_hashes", "sub_searches"}
 	rows, err := d.Query(`SELECT m.name, MAX(p.name='user_id') FROM sqlite_master m JOIN pragma_table_info(m.name) p
 		WHERE m.type='table' GROUP BY m.name HAVING MAX(p.name='rel' OR p.name LIKE '%\_rel' ESCAPE '\' OR p.name='path')`)
 	if err != nil {

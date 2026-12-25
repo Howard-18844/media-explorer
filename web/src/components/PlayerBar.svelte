@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { player } from '../lib/player.svelte'
@@ -9,7 +8,9 @@
   import SeekPicture from './SeekPicture.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
+  import Icon from './Icon.svelte'
   import BarMenu from './BarMenu.svelte'
+  import Marquee from './Marquee.svelte'
   import PlayerMore from './PlayerMore.svelte'
   import SoundPanel from './SoundPanel.svelte'
   import SubsPanel from './SubsPanel.svelte'
@@ -17,6 +18,11 @@
   import BookmarkPanel from './BookmarkPanel.svelte'
   import { fill } from '../lib/soundWords'
   import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
+
+  function mini() {
+    player.exitFullscreen()
+    player.mini = true
+  }
 
   // A finger or button held on the bar keeps it up in fullscreen.
   function release() {
@@ -84,8 +90,8 @@
       <!-- The cover beside it is the button for the keyboard. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <span class="txt open" onclick={() => { if (!player.viewOpen) player.openView() }}>
-        <span class="name" lang={jaLang(nameOf(cur!))} title={tipOf(cur!)}>{nameOf(cur!)}</span>
-        <span class="sub" title={sfw.beside(cur!.path, player.source.folder)}>{sfw.beside(cur!.path, player.source.title)}</span>
+        <span class="name"><Marquee text={nameOf(cur!)} title={tipOf(cur!)} /></span>
+        <span class="sub"><Marquee text={sfw.beside(cur!.path, player.source.title)} title={sfw.beside(cur!.path, player.source.folder)} /></span>
       </span>
     {/if}
   </div>
@@ -111,6 +117,7 @@
       <button class="iconbtn" aria-label={say('Next')} title="{say('Next')} (Shift+N)" disabled={!player.hasNext} onclick={() => player.next()}>
         <svg viewBox="0 0 16 16"><path d="M12 3v10M3 3.5v9L10 8z" class="fill" /></svg>
       </button>
+      <button class="iconbtn small phone" aria-label={say('Small player')} title={say('Small player: hide everything else')} disabled={idle} onclick={mini}><Icon name="mini" size={18} /></button>
     </div>
     <div class="seek">
       <span class="t">{fmtTime(shownT * 1000)}</span>
@@ -161,6 +168,7 @@
       <svg viewBox="0 0 16 16"><path d="M3 10V8a5 5 0 0110 0v2M3 10h2v4H4a1 1 0 01-1-1zM13 10h-2v4h1a1 1 0 001-1z" /></svg>
     </button>
     <PlayerMore rates={RATES} />
+    <button class="iconbtn small wide" aria-label={say('Small player')} title={say('Small player: hide everything else')} disabled={idle} onclick={mini}><Icon name="mini" size={18} /></button>
     <button class="iconbtn" aria-label={say(player.fullscreen ? 'Exit fullscreen' : 'Fullscreen')} title="{say('Fullscreen')} (F)" disabled={idle}
       onclick={() => player.toggleFullscreen()}>
       <svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
@@ -199,7 +207,7 @@
   .buttons { display: flex; align-items: center; gap: 6px; }
   .iconbtn :global(.fill) { fill: currentColor; }
   .play {
-    width: 42px; height: 42px; border-radius: 50%; border: 0; display: grid; place-items: center;
+    flex: none; width: 42px; height: 42px; border-radius: 50%; border: 0; display: grid; place-items: center;
     background: var(--text); color: var(--bg);
   }
   .play { transition: transform 0.2s var(--ease-out); }
@@ -227,6 +235,7 @@
     color: var(--muted); background: var(--hover);
   }
   .badge.busy { color: var(--accent); }
+  .phone { display: none; }
   .bgplay.on { color: var(--accent); }
   .bar { transition: opacity 0.25s var(--ease); animation: bar-in 0.28s var(--ease-out); }
   @keyframes bar-in { from { transform: translateY(100%); } }
@@ -249,9 +258,13 @@
     .mid { grid-column: 1 / -1; grid-row: 2; }
     .bar { height: auto; padding: 6px max(10px, var(--safe-right)) max(6px, var(--safe-bottom)) max(10px, var(--safe-left)); }
     /* The volume is in the sound sheet there, playing in the background under More. */
-    .right .mute, .right .bgplay { display: none; }
+    .right .mute, .right .bgplay, .right .wide { display: none; }
+    /* Under the thumb, at the end of the row. */
+    .buttons .phone { display: inline-grid; }
+    .buttons { width: 100%; justify-content: space-between; }
+    .buttons::before { content: ''; flex: 0 1 44px; } /* keeps Play in the middle */
     .buttons .iconbtn { width: 44px; height: 40px; }
-    .buttons { gap: 10px; }
+    .buttons { gap: 2px; }
     .right .stopbtn { display: inline-grid; }
   }
 </style>

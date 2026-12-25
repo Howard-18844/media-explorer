@@ -1,3 +1,4 @@
+import { tagName } from './tagWords.svelte'
 import { msg, t } from './i18n.svelte'
 import { call, type Entry } from './api'
 
@@ -52,6 +53,6 @@ export function rowTitle(r: HomeRow, secret: boolean, about = ''): string {
     case 'new': return t('Added lately')
     case 'same_cv': return secret ? t('More from a voice you like') : t('More with {name}', { name: r.name ?? '' })
     case 'because': return t('Because you enjoyed {name}', { name: about || t('a work') })
-    default: return secret ? t('A tag you like') : t('Tagged {name}', { name: r.name ?? '' })
+    default: return secret ? t('A tag you like') : t('Tagged {name}', { name: tagName(r.name ?? '') })
   }
 }

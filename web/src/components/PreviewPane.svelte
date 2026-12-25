@@ -43,6 +43,7 @@
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import TagEditor from './TagEditor.svelte'
+  import PathLine from './PathLine.svelte'
   import WorkDetails from './WorkDetails.svelte'
   import type { TermKind } from '../lib/api'
   import MarkButtons, { type OnMark } from './MarkButtons.svelte'
@@ -147,7 +148,7 @@
       {#if entry.added}<dt>{tx('Added')}</dt><dd>{new Date(entry.added).toLocaleString()}</dd>{/if}
       {#if dim}<dt>{tx('Resolution')}</dt><dd>{dim}</dd>{/if}
       {#if entry.durationMs}<dt>{tx('Duration')}</dt><dd>{fmtDuration(entry.durationMs)}</dd>{/if}
-      {#if !sfw.hides(entry.path)}<dt>{tx('Path')}</dt><dd class="path">{entry.path}</dd>{/if}
+      {#if !sfw.hides(entry.path)}<dt>{tx('Path')}</dt><dd><PathLine path={entry.path} /></dd>{/if}
     </dl>
     {#if offline}<p class="warn" role="status">{offlineMessage(entry.location || entry.path.split('/')[0])}</p>{/if}
     {#if entry.broken}<p class="warn" role="alert">{entry.broken}</p>{/if}
@@ -195,7 +196,6 @@
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
   dt { color: var(--muted); white-space: nowrap; }
   dd { margin: 0; word-break: break-word; }
-  .path { color: var(--muted); font-size: 12px; }
   .warn { color: var(--danger); font-size: 13px; margin: 12px 0 0; }
   h3 { font-size: 13px; font-weight: 500; color: var(--faint); margin: 22px 0 8px; }
   .mains { list-style: none; margin: 0; padding: 0; font-size: 13px; display: grid; gap: 4px; }

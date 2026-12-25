@@ -55,7 +55,9 @@ var (
 		"音声あり", "音楽あり", "with voice", "with music", "japanese", "english", "chinese", "korean"}
 )
 
-func aboutFile(tag string) bool {
+// AboutFile reports a tag that says something about the file or its sale (the
+// quality, the language, a sample), not what the work is like.
+func AboutFile(tag string) bool {
 	tag = strings.ToLower(strings.TrimSpace(tag))
 	return slices.Contains(fileTags, tag) || slices.ContainsFunc(fileWords, func(w string) bool { return strings.Contains(tag, w) })
 }
@@ -229,7 +231,7 @@ func tagPair(pool []Pick, used map[string]bool) []string {
 	has := map[string]map[int]bool{}
 	for i, p := range pool {
 		for _, t := range p.Work.Tags {
-			if used[t] || aboutFile(t) {
+			if used[t] || AboutFile(t) {
 				continue
 			}
 			if has[t] == nil {

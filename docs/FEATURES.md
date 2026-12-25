@@ -142,3 +142,16 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 85 | Home screen widget with Resume and Surprise me | Partly (Works on an emulator; not checked on the ZX707) |
 | 86 | Two-step login with an authenticator app | Partly (Not tried with a real authenticator app) |
 | 87 | Chinese subtitles for ASMR, straight from Japanese voices (ChickenRice), made by the PC; files wait while it is off | Partly (Works on the RTX 3080 with a computer voice, also whispered; not tried on real ASMR) |
+| 88 | Sharp previews, hover pictures and seek bar pictures made ahead of time, while nobody uses the app | Done (Website; the speed on the N95 is not measured) |
+| 89 | The real path of a file or folder on the server, with a copy button (admins) | Done |
+| 90 | Find works that may be one series, anywhere in the library, to confirm or refuse | Done (By the shop's series, numbers and subtitles in names; titles that share no words are not found) |
+| 91 | Tags of works in the grid (two rows) and in lists, the most telling first, with a row kept for the CV | Done (Order: rare in your library and common among your favourites first; words about the file last) |
+| 92 | A log of every action, with a page in the app that is easy to read | Done (操作記錄 in the sidebar and in Settings → About, for admins: by day, kind, person, text and problems only; 90 days; download. Not kept: passwords, keys, codes, what is only looked at) |
+| 93 | `folder.jpg` from a video, for folders with only videos: picked automatically, or a frame chosen with a slider | Done (Cover and PV → From the video; never replaces a file) |
+| 94 | Tags always in Traditional Chinese, switchable to English or Japanese in Settings | Done (For each account; Chinese names asked of DLsite once for each tag, a built-in list and the NVIDIA translator fill the gaps; not checked with the real DLsite) |
+| 95 | A mode where only a small player shows, with its switch in the player bar | Done (Website and Android app) |
+| 96 | Subtitles of JAV videos looked for automatically | Done (subtitlecat.com by code, in the background; also a button in the subtitles panel; kept only when the length fits) |
+| 97 | The whole title shows in the player, also in the Android app | Done (Its own player needs the next app version) |
+| 98 | The phone's own Home and Back buttons show together with the player's controls | Done (Checked on an Android 17 emulator, not on the ZX707; needs the next app version) |
+| 100 | ChickenRice subtitles on Google Colab's free graphics card while the PC is off, started again by itself when Google ends it | Partly (Built with one Google account; the model and the sign-in page were tried, a real Colab session was not yet) |
+| 99 | JAV titles in Chinese, else Japanese, else English | Done (Translated with NVIDIA in the background, each title once; without a key the Japanese one shows) |

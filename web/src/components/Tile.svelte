@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagName } from '../lib/tagWords.svelte'
   import { jaLang } from '../lib/i18n.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
@@ -129,7 +130,7 @@
     {/if}
     {#if card.code}<CoverBadge code={card.code} age={card.age} small={size < 150} />{/if}
     {#if onCover.length}
-      <div class="tags" class:low={!!card.code}>{#each onCover as t (t)}<span class="tag">{t}</span>{/each}</div>
+      <div class="tags" class:low={!!card.code}>{#each onCover as t (t)}<span class="tag">{tagName(t)}</span>{/each}</div>
     {/if}
     {#if entry.watched || entry.watchedCount || entry.favorite}
       <div class="marks" style="top:{6 + marksRow * 24}px">
@@ -156,7 +157,7 @@
     {/if}
   </div>
   <div class="label" lang={jaLang(card.title)} title={tipOf(entry)}>{card.title}</div>
-  {#if words}<WorkWords {card} own={tags} />{/if}
+  {#if words}<WorkWords {card} own={tags} rows={2} />{/if}
 </div>
 
 <style>

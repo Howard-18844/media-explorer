@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { tagName, tagWords } from '../lib/tagWords.svelte'
   import { t as tx } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
   import { smart } from '../lib/smart.svelte'
@@ -157,7 +158,7 @@
   {#if q.trim()}
     <div class="hints" role="group" aria-label={tx('Suggestions')}>
       {#each hints as h (h.kind + h.name)}
-        <button class="opt" title={h.alt} onclick={() => pickHint(h)}><small>{h.what}</small>{h.name}<i>{h.count}</i></button>
+        <button class="opt" title={h.kind === 'tag' ? tagWords.others(h.name) : h.alt} onclick={() => pickHint(h)}><small>{h.what}</small>{h.kind === 'tag' ? tagName(h.name) : h.name}<i>{h.count}</i></button>
       {:else}<span class="none">{terms ? tx('No tag, voice or circle has this in its name.') : ''}</span>{/each}
     </div>
   {/if}

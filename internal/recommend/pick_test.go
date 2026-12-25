@@ -70,17 +70,17 @@ func TestTagPair_SkipsTagsAboutTheFile(t *testing.T) {
 		}
 		pool = append(pool, Pick{Work: w})
 	}
-	if !aboutFile("Hi-Def") || !aboutFile("Exclusive Distribution") {
+	if !AboutFile("Hi-Def") || !AboutFile("Exclusive Distribution") {
 		t.Error("Hi-Def or Exclusive Distribution offered")
 	}
-	if got := tagPair(pool, nil); len(got) != 2 || aboutFile(got[0]) || aboutFile(got[1]) {
+	if got := tagPair(pool, nil); len(got) != 2 || AboutFile(got[0]) || AboutFile(got[1]) {
 		t.Fatalf("offered %v", got)
 	}
 	if got := tagPair(pool, map[string]bool{"癒し": true}); got != nil {
 		t.Fatalf("offered %v", got)
 	}
 	for _, n := range []string{"バイノーラル/ダミヘ", "Binaural", "Drama", "ASMR", "癒し", "Healing", "耳かき", "ささやき"} {
-		if aboutFile(n) {
+		if AboutFile(n) {
 			t.Errorf("%s says what a work is like", n)
 		}
 	}

@@ -171,16 +171,16 @@ func TestWorks_LongListingIsBrief(t *testing.T) {
 		e.add(fmt.Sprintf("A/%d", i), "dir", 0, 1, false, "")
 	}
 	e.work("A/7", "RJ01000001", "One", "maker:North", "author:Someone", "actor:A", "actor:B", "actor:C", "actor:D",
-		"tag:1", "tag:2", "tag:3", "tag:4", "tag:5")
+		"tag:1", "tag:2", "tag:3", "tag:4", "tag:5", "tag:6", "tag:7", "tag:8", "tag:9")
 	c := e.login()
 	out, _ := c.ls("path=media/A")
 	w := entryNamed(t, out.Entries, "7").Work
-	if !w.Brief || len(w.Terms) != 1+3+4 {
+	if !w.Brief || len(w.Terms) != 1+3+tagsOnCard {
 		t.Errorf("brief %v, %d terms", w.Brief, len(w.Terms))
 	}
 	var full struct{ Work *WorkInfo }
 	c.decode("GET", "/api/work?path=media/A/7", "", &full)
-	if full.Work == nil || full.Work.Brief || len(full.Work.Terms) != 11 {
+	if full.Work == nil || full.Work.Brief || len(full.Work.Terms) != 15 {
 		t.Errorf("full %+v", full.Work)
 	}
 }

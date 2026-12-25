@@ -137,7 +137,7 @@ type taskReply struct {
 // change does the work f and answers with its result, or, when it takes
 // longer than a moment, with a task to ask about.
 func (s *server) change(w http.ResponseWriter, r *http.Request, total int, f func(ctx context.Context) *fileops.Result) {
-	t := s.Files.Start(r.Context(), total, f)
+	t := s.Files.Start(r.Context(), total, s.logResult(r, f))
 	if res := t.Wait(r.Context(), taskPatience); res != nil {
 		writeJSON(w, http.StatusOK, res)
 		return

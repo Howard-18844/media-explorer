@@ -6,6 +6,9 @@
   import { sfw } from '../lib/sfw.svelte'
   import { seriesApi, type SeriesCard } from '../lib/series'
   import RowThumb from './RowThumb.svelte'
+  import Icon from './Icon.svelte'
+  import PossibleSeries from './PossibleSeries.svelte'
+  import { files } from '../lib/files.svelte'
 
   // The series made by hand, above a listing: all of them (parent null, in My list), or those
   // whose folders all lie in this one.
@@ -27,12 +30,20 @@
     }, () => { all = []; known = true })
   })
   const shown = $derived(parent === null ? all : all.filter((s) => s.parent === parent))
+  // What may be a series too, for admins in My list.
+  let possible = $state(0)
+  let asking = $state(false)
+  $effect(() => {
+    void actions.seriesChanged
+    if (parent !== null || !files.allowed || asking) return
+    seriesApi.possibleCount().then((p) => (possible = p.total + p.refused), () => {})
+  })
   $effect(() => { count = known ? shown.length : -1 })
 </script>
 
-{#if shown.length}
+{#if shown.length || possible}
   <section aria-label={t('Series')}>
-    <h2>{t('Series')}</h2>
+    <div class="top"><h2>{t('Series')}</h2>{#if possible}<button class="find" onclick={() => (asking = true)}><Icon name="wand" size={16} />{t('Possible series')}</button>{/if}</div>
     <ul>
       {#each shown as s (s.id)}
         <li>
@@ -45,10 +56,14 @@
     </ul>
   </section>
 {/if}
+{#if asking}<PossibleSeries onClose={() => (asking = false)} />{/if}
 
 <style>
   section { padding: 8px 16px 0; }
-  h2 { margin: 0 0 4px; font: 600 14px/1.4 var(--font-display); color: var(--muted); }
+  .top { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+  .find { width: auto; min-height: 32px; gap: 6px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+  @media (pointer: coarse) { .find { min-height: 40px; } }
+  h2 { margin: 0; font: 600 14px/1.4 var(--font-display); color: var(--muted); }
   ul { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0 0 8px; overflow-x: auto; }
   @media (pointer: coarse) { ul { scrollbar-width: none; } ul::-webkit-scrollbar { display: none; } }
   li { flex: none; max-width: 280px; }

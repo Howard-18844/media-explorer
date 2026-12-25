@@ -15,14 +15,16 @@
   import { sfw } from '../lib/sfw.svelte'
   import SoundSettings from './SoundSettings.svelte'
   import HearSettings from './HearSettings.svelte'
+  import JavSubs from './JavSubs.svelte'
   import HelperCopies from './HelperCopies.svelte'
   import BackgroundWork from './BackgroundWork.svelte'
   import Accounts from './Accounts.svelte'
   import ChangePassword from './ChangePassword.svelte'
   import TwoStep from './TwoStep.svelte'
+  import { TAG_LANGS, tagWords } from '../lib/tagWords.svelte'
   import { fadeEdges } from '../lib/fadeEdges'
 
-  let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout, onStats }: {
+  let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout, onStats, onLog }: {
     settings: UserSettings
     hideOffline: boolean
     onChange: (p: Partial<UserSettings>) => void
@@ -30,6 +32,7 @@
     onClose: () => void
     onLogout: () => void
     onStats: () => void
+    onLog?: () => void // for admins: what was done in the app
   } = $props()
 
   type Tab = 'browse' | 'sound' | 'phone' | 'details' | 'services' | 'account' | 'about'
@@ -128,9 +131,13 @@
               options={[{ v: 'system', label: tx('System') }, { v: 'dark', label: tx('Dark') }, { v: 'light', label: tx('Light') }, { v: 'black', label: tx('Black') }]} /></div>
           </div>
           <div class="item">
-            <div class="txt"><span class="name">{tx('Language')}</span><span class="hint">{tx('Names of works and tags stay as they are.')}</span></div>
+            <div class="txt"><span class="name">{tx('Language')}</span><span class="hint">{tx('Names of works stay as they are.')}</span></div>
             <div class="ctl choice"><Segmented label={tx('Language')} value={i18n.choice} onPick={(v) => void i18n.set(v)}
               options={[{ v: 'system', label: tx('System') }, { v: 'en', label: 'English' }, { v: 'zh', label: '繁體中文' }]} /></div>
+          </div>
+          <div class="item">
+            <div class="txt"><span class="name">{tx('Language of tags')}</span><span class="hint">{tx('For your account, on all devices. You can search a tag in any of the three.')}</span></div>
+            <div class="ctl choice"><Segmented label={tx('Language of tags')} value={tagWords.lang} onPick={(v) => onChange({ tagLang: v })} options={TAG_LANGS} /></div>
           </div>
         </div>
         {#if canHover}
@@ -158,7 +165,7 @@
           {@render toggle('s-priv', player.privacy, tx('Blur covers'), tx('Also hides what plays from the notification.'), (v) => player.setPrivacy(v))}
           {#if canHover}{@render toggle('s-click', clicks.single, tx('Open with one click'), tx('A circle on each file, or Ctrl and Shift, selects instead. For the mouse, in this browser.'), (v) => clicks.set(v))}{/if}
           {@render toggle('s-sfw', sfw.on, tx('SFW mode'), tx('Hides covers and titles of works not rated for all ages, and of ASMR and JAV without a known rating. Also a button in the top bar.'), (v) => sfw.set(v))}
-          {@render toggle('s-cards', !cards.compact, tx('Full work cards'), tx('Circle, voices and tags under each work in the grid. Off: only the title.'), (v) => cards.setCompact(!v))}
+          {@render toggle('s-cards', !cards.compact, tx('Full work cards'), tx('Voices, circle and tags of each work, in the grid and in lists. Off: only the title.'), (v) => cards.setCompact(!v))}
           {@render toggle('s-off', hideOffline, tx('Hide offline items'), tx('Leave out what is on drives that are not plugged in.'), onHideOffline)}
           <BlockedList />
         </div>
@@ -174,7 +181,7 @@
       {:else if current.v === 'sound'}
         <SoundSettings />
         <HelperCopies admin={!!services} />
-        {#if services}<HearSettings />{/if}
+        {#if services}<JavSubs /><HearSettings />{/if}
 
       {:else if current.v === 'phone'}
         <div class="group">
@@ -215,6 +222,7 @@
         {/if}
 
       {:else if current.v === 'about'}
+        {#if onLog}<button type="button" class="btn out" onclick={() => { dlg.close(); onLog() }}>{tx('See what happened (log)')}</button>{/if}
         <BackgroundWork admin={!!services} />
         <div class="group">
           <div class="item">

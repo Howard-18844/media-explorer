@@ -22,6 +22,9 @@ import (
 func (s *server) registerSeries(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/series", s.getSeriesAt)
 	mux.Handle("POST /api/series", s.adminOnly(s.addSeries))
+	mux.Handle("GET /api/series/possible", s.adminOnly(s.possibleSeries))
+	mux.Handle("POST /api/series/possible/no", s.adminOnly(s.notSeries))
+	mux.Handle("DELETE /api/series/possible/no", s.adminOnly(s.allPossible))
 	mux.HandleFunc("GET /api/series/{id}", s.getSeries)
 	mux.Handle("PUT /api/series/{id}", s.adminOnly(s.putSeries))
 	mux.Handle("DELETE /api/series/{id}", s.adminOnly(s.deleteSeries))
@@ -536,6 +539,7 @@ func (s *server) saveSeries(w http.ResponseWriter, r *http.Request, id int64) {
 		fail500(w)
 		return
 	}
+	s.shared.possible.forget()
 	writeJSON(w, http.StatusOK, seriesCard{ID: id, Name: name, Count: len(keys)})
 }
 
@@ -551,6 +555,7 @@ func (s *server) deleteSeries(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.shared.possible.forget()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -576,5 +581,6 @@ func (s *server) putSeriesPref(w http.ResponseWriter, r *http.Request) {
 		fail500(w)
 		return
 	}
+	s.shared.possible.forget()
 	w.WriteHeader(http.StatusNoContent)
 }

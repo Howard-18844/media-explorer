@@ -451,9 +451,9 @@ func (c *Client) JAVByCode(ctx context.Context, code string) (Work, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return Work{}, fmt.Errorf("%w (unexpected answer)", ErrRefused)
 	}
-	w := Work{Source: "r18", Code: code, Title: m.TitleEn, AltTitle: m.TitleJa, Released: day(m.Released)}
+	w := Work{Source: "r18", Code: code, Title: m.TitleJa, AltTitle: m.TitleEn, Released: day(m.Released)}
 	if w.Title == "" {
-		w.Title, w.AltTitle = m.TitleJa, ""
+		w.Title, w.AltTitle = m.TitleEn, ""
 	}
 	if w.Title == "" {
 		return Work{}, ErrNotFound

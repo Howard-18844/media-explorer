@@ -16,6 +16,9 @@ export type Episode = {
   files: Entry[]
 }
 export type SeriesView = { id?: number; title: string; auto: boolean; episodes: Episode[] }
+// A possible series the server found. into: a series that is there and lacks these folders.
+export type Possible = { key: string; name: string; why: 'term' | 'numbers' | 'titles'; into?: { id: number; name: string }; paths?: string[]; entries: Entry[] }
+export type PossibleList = { total: number; refused: number; groups: Possible[] }
 export type SeriesCard = { id: number; name: string; count: number; cover?: Entry; parent: string }
 
 const q = encodeURIComponent
@@ -26,6 +29,10 @@ export const seriesApi = {
   make: (name: string, paths: string[]) => call<SeriesCard>('POST', '/api/series', { name, paths }),
   save: (id: number, name: string, paths: string[]) => call<SeriesCard>('PUT', `/api/series/${id}`, { name, paths }),
   remove: (id: number) => call<void>('DELETE', `/api/series/${id}`),
+  possible: (from = 0) => call<PossibleList>('GET', `/api/series/possible?from=${from}`),
+  possibleCount: () => call<PossibleList>('GET', '/api/series/possible?count=1'),
+  refuse: (key: string) => call<void>('POST', '/api/series/possible/no', { key }),
+  askAgain: () => call<void>('DELETE', '/api/series/possible/no'),
   show: (path: string, on: boolean) => call<void>('PUT', '/api/series/pref', { path, on }),
 }
 

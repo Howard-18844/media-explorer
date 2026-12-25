@@ -2,6 +2,7 @@
   import { t as tx } from '../lib/i18n.svelte'
   import { onDestroy, tick } from 'svelte'
   import { blockedTags } from '../lib/blocked.svelte'
+  import { tagName } from '../lib/tagWords.svelte'
   import { setOverlay } from '../lib/overlay'
 
   // "Never show…" beside tags: puts some of them on the list of tags the user never wants to see.
@@ -37,7 +38,7 @@
       <p>{tx('Works with a tag you turn on here are left out of lists, searches and suggestions. Settings has the whole list.')}</p>
       <ul>
         {#each tags as t (t)}
-          <li><label><span>{t}</span><input type="checkbox" role="switch" checked={blockedTags.has(t)} onchange={(e) => set(t, e.currentTarget.checked)} /></label></li>
+          <li><label><span>{tagName(t)}</span><input type="checkbox" role="switch" checked={blockedTags.has(t)} onchange={(e) => set(t, e.currentTarget.checked)} /></label></li>
         {/each}
       </ul>
       {#if error}<p class="err" role="alert">{error}</p>{/if}

@@ -33,6 +33,8 @@ func (s *server) registerCovers(mux *http.ServeMux) {
 	mux.Handle("PUT /api/covers/pv", s.adminOnly(s.putPV))
 	mux.HandleFunc("GET /api/covers/dlsite", s.dlsiteMedia)
 	mux.HandleFunc("GET /api/covers/sample", s.sampleVideo)
+	mux.Handle("GET /api/covers/frame", s.adminOnly(s.coverFrame))
+	mux.Handle("GET /api/covers/frame/best", s.adminOnly(s.coverFrameBest))
 	mux.Handle("POST /api/covers/upload", s.Auth.RequireAdmin(http.HandlerFunc(s.uploadCover)))
 }
 
@@ -345,8 +347,9 @@ func (s *server) dlsiteMedia(w http.ResponseWriter, r *http.Request) {
 func (s *server) putCover(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path    string  `json:"path"`
-		Source  *string `json:"source"` // "file", "dlsite" or ""
+		Source  *string `json:"source"` // "file", "dlsite", "frame" (a picture of a video, saved as folder.jpg) or ""
 		File    string  `json:"file"`
+		At      int64   `json:"at"` // of a frame, ms
 		Picture string  `json:"picture"`
 		Save    bool    `json:"save"` // the picture goes into the folder as folder.jpg
 		Below   bool    `json:"below"`
@@ -354,7 +357,7 @@ func (s *server) putCover(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in, true) {
 		return
 	}
-	root, row, ok := s.coverFolder(w, in.Path, in.Save)
+	root, row, ok := s.coverFolder(w, in.Path, in.Save || in.Source != nil && *in.Source == "frame")
 	if !ok {
 		return
 	}
@@ -441,8 +444,26 @@ func (s *server) putCover(w http.ResponseWriter, r *http.Request) {
 			saveErr(w, err)
 			return
 		}
+	case *in.Source == "frame":
+		if u, _ := auth.UserFrom(r.Context()); !u.IsAdmin {
+			writeErr(w, http.StatusForbidden, "Only an admin can save files in folders.")
+			return
+		}
+		v, abs, ok := s.frameVideo(w, r, in.File)
+		if !ok {
+			return
+		}
+		b, err := s.frameOf(r.Context(), v, abs, in.At, 0)
+		if err != nil {
+			frameErr(w, r, err)
+			return
+		}
+		if c.File, err = s.saveIn(r.Context(), root, row, "folder.jpg", bytes.NewReader(b)); err != nil {
+			saveErr(w, err)
+			return
+		}
 	default:
-		writeErr(w, http.StatusBadRequest, "source must be file, dlsite or empty")
+		writeErr(w, http.StatusBadRequest, "source must be file, dlsite, frame or empty")
 		return
 	}
 	if err := covers.Choose(s.Store.DB, c); err != nil {

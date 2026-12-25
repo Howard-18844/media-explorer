@@ -3,6 +3,7 @@
   import type { TermKind } from '../lib/api'
   import type { StatsName } from '../lib/stats'
   import { spent } from '../lib/statsWords'
+  import { tagName } from '../lib/tagWords.svelte'
   import { sfw } from '../lib/sfw.svelte'
 
   // The voices, circles or tags played most; a row opens everything with it.
@@ -12,6 +13,7 @@
     list: StatsName[]
     onTerm: (kind: TermKind, name: string) => void
   } = $props()
+  const label = (n: string) => (kind === 'tag' ? tagName(n) : n)
   const most = $derived(list[0]?.ms || 1)
 </script>
 
@@ -25,7 +27,7 @@
         <li>
           <button type="button" title={t('Show everything with this')} onclick={() => onTerm(kind, n.name)}>
             <span class="pos">{i + 1}</span>
-            <span class="name" lang={jaLang(n.name)}>{n.name}</span>
+            <span class="name" lang={jaLang(label(n.name))}>{label(n.name)}</span>
             <span class="time">{spent(n.ms)}</span>
             <span class="line" style="width:{(n.ms / most) * 100}%"></span>
           </button>

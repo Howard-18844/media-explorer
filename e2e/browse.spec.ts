@@ -186,7 +186,8 @@ test('language switches at once and survives a reload', async ({ page }) => {
     await ask(settings).click()
     const dialog = page.getByRole('dialog', { name: settings })
     await dialog.getByRole('tab', { name: tab }).click()
-    await dialog.getByRole('button', { name: language, exact: true }).click()
+    // The tags have a language of their own beside it.
+    await dialog.getByRole('group', { name: settings === 'Settings' ? 'Language' : '語言', exact: true }).getByRole('button', { name: language, exact: true }).click()
   }
   await expect(ask('What should I play?')).toBeVisible()
   await choose('Settings', 'Browsing', '繁體中文')

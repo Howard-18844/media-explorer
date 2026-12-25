@@ -4,7 +4,7 @@ import type { Entry } from './api'
 import type { CoverView } from './covers'
 
 export type SeriesAsk =
-  | { kind: 'make' | 'add'; entries: Entry[] }
+  | { kind: 'make' | 'add'; entries: Entry[]; name?: string } // name: a better one than the folders tell
   | { kind: 'edit'; id: number; name: string; entries: Entry[] }
 
 class Actions {
