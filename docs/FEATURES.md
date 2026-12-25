@@ -150,8 +150,9 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 93 | `folder.jpg` from a video, for folders with only videos: picked automatically, or a frame chosen with a slider | Done (Cover and PV → From the video; never replaces a file) |
 | 94 | Tags always in Traditional Chinese, switchable to English or Japanese in Settings | Done (For each account; Chinese names asked of DLsite once for each tag, a built-in list and the NVIDIA translator fill the gaps; not checked with the real DLsite) |
 | 95 | A mode where only a small player shows, with its switch in the player bar | Done (Website and Android app) |
-| 96 | Subtitles of JAV videos looked for automatically | Done (subtitlecat.com by code, in the background; also a button in the subtitles panel; kept only when the length fits) |
+| 96 | Subtitles of JAV videos looked for automatically | Done (Xunlei, then subtitlecat.com, by code, in the background; also a button in the subtitles panel; kept only when the length fits) |
 | 97 | The whole title shows in the player, also in the Android app | Done (Its own player needs the next app version) |
 | 98 | The phone's own Home and Back buttons show together with the player's controls | Done (Checked on an Android 17 emulator, not on the ZX707; needs the next app version) |
 | 100 | ChickenRice subtitles on Google Colab's free graphics card while the PC is off, started again by itself when Google ends it | Partly (Built with one Google account; the model and the sign-in page were tried, a real Colab session was not yet) |
 | 99 | JAV titles in Chinese, else Japanese, else English | Done (Translated with NVIDIA in the background, each title once; without a key the Japanese one shows) |
+| 101 | A better subtitle site than subtitlecat.com for JAV | Done (Xunlei first; machine-made ones are told apart and replaced when better ones turn up, also those found before) |

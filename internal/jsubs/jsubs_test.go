@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/davidho/media-explorer/internal/db"
 	"github.com/davidho/media-explorer/internal/index"
@@ -26,13 +27,16 @@ func srt(n, end int) string {
 
 type fake struct {
 	*httptest.Server
-	asked []string
-	code  int
-	files map[string]string
+	asked  []string
+	xasked int
+	code   int
+	xl     string // what Xunlei answers
+	xcode  int
+	files  map[string]string
 }
 
 func site(t *testing.T) (*fake, *Site) {
-	f := &fake{files: map[string]string{}}
+	f := &fake{xl: `{"code":0,"data":[]}`, files: map[string]string{}}
 	row := func(href, name string, n int, good string) string {
 		return fmt.Sprintf(`<tr>
 		<td><a href="%s">%s</a> (translated from Korean)</td><td>%s</td>
@@ -42,6 +46,15 @@ func site(t *testing.T) (*fake, *Site) {
 		return fmt.Sprintf(`<a id="download_%s"  onclick="x('%s');" href="%s" class="green-link">`, lang, lang, href)
 	}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oracle/subtitle" {
+			f.xasked++
+			if f.xcode != 0 {
+				w.WriteHeader(f.xcode)
+				return
+			}
+			fmt.Fprint(w, strings.ReplaceAll(f.xl, "BASE", f.URL))
+			return
+		}
 		f.asked = append(f.asked, r.URL.Path)
 		if r.UserAgent() != "media-explorer/1.0" {
 			t.Error(r.UserAgent())
@@ -74,7 +87,7 @@ func site(t *testing.T) (*fake, *Site) {
 	}))
 	t.Cleanup(f.Close)
 	s := NewSite(nil)
-	s.Base, s.Gap = f.URL, -1
+	s.Base, s.Xunlei, s.Gap = f.URL, f.URL, -1
 	return f, s
 }
 
@@ -107,6 +120,86 @@ func TestFind(t *testing.T) {
 		if _, err := s.Find(context.Background(), "SSIS-001", hour); !errors.Is(err, ErrRefused) {
 			t.Fatal(code, err)
 		}
+	}
+}
+
+// zhSRT is a text of a hundred lines; stop ends each.
+func zhSRT(words, stop string, end int) string {
+	var b strings.Builder
+	for i := 1; i <= 100; i++ {
+		t := end * i / 100
+		fmt.Fprintf(&b, "%d\r\n00:00:01,000 --> %02d:%02d:%02d,5\r\n<i>%s%s</i>\r\n\r\n", i, t/3600, t/60%60, t%60, words, stop)
+	}
+	return b.String()
+}
+
+func TestXunlei(t *testing.T) {
+	f, s := site(t)
+	const hour = 3600_000
+	item := func(name, lang string, end int, body string) string {
+		ext := "srt"
+		if strings.Contains(body, "[Events]") {
+			ext = "ass"
+		}
+		path := fmt.Sprintf("/x/%d.%s", len(f.files), ext)
+		f.files[path] = body
+		return fmt.Sprintf(`{"url":"BASE%s","ext":"%s","name":"%s","duration":%d,"languages":["%s"]}`, path, ext, name, end*1000, lang)
+	}
+	put := func(items ...string) {
+		f.asked = nil
+		f.xl = `{"code":0,"data":[` + strings.Join(items, ",") + `]}`
+	}
+	find := func() File {
+		t.Helper()
+		got, err := s.Find(context.Background(), "SSIS-001", hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	simp, trad := "我们这样说吧", "我們這樣說吧"
+	ass := "[Script Info]\n[Events]\n" + strings.Repeat("Dialogue: 0,0:00:01.00,0:55:00.50,Default,,0,0,0,,{\\an8}"+trad+"\n", 60)
+
+	// People's come before a machine's, though that is Traditional and there more often.
+	put(item("SSIS-0011", "繁体", 3500, zhSRT(trad, "", 3500)), // another work
+		item("SSIS-001", "繁体", 3400, zhSRT(trad, "。", 3400)), item("SSIS-001", "繁体", 3400, zhSRT(trad, "。", 3400)),
+		item("ssis001.srt", "简体", 3500, zhSRT(simp, "", 3500)))
+	if g := find(); g.Lang != "zh-CN" || g.Poor || g.Name("SSIS-001") != "SSIS-001.zh-CN.srt" {
+		t.Fatal(g.Lang, g.Poor)
+	}
+	for _, a := range f.asked {
+		if !strings.HasPrefix(a, "/x/") {
+			t.Fatal("subtitlecat was asked too:", f.asked)
+		}
+	}
+	// Traditional before Simplified; .ass is read too; one too long is not even fetched.
+	put(item("ssis001", "简体", 3300, zhSRT(simp, "", 3300)), item("ssis001", "繁体", 7200, zhSRT(trad, "", 7200)), item("ssis-001", "繁体", 3300, ass))
+	if g := find(); g.Lang != "zh-TW" || g.Poor || g.Format != "ass" || len(f.asked) != 1 {
+		t.Fatal(g.Lang, g.Poor, g.Format, f.asked)
+	}
+	// Only a machine's: kept, but poor. Files on other hosts and in other languages are left.
+	put(item("SSIS-001", "简体", 3500, zhSRT(simp, "。", 3500)), item("SSIS-001", "", 3400, srt(100, 3400)),
+		`{"url":"https://elsewhere.example/a.srt","ext":"srt","name":"SSIS-001","duration":3500000,"languages":["繁体"]}`)
+	if g := find(); g.Lang != "zh-CN" || !g.Poor {
+		t.Fatal(g.Lang, g.Poor)
+	}
+	// It refuses: the other site is asked, and it is left alone for a while.
+	f.files["/subs/4/a-zh-CN.srt"] = srt(400, 3500)
+	f.xcode, f.xasked = 403, 0
+	for range 2 {
+		if g := find(); !g.Poor || !g.Half || f.xasked != 1 {
+			t.Fatal(g.Poor, f.xasked)
+		}
+	}
+	delete(f.files, "/subs/4/a-zh-CN.srt")
+	if g, err := s.Find(context.Background(), "SSIS-001", hour); !errors.Is(err, ErrNone) || !g.Half {
+		t.Fatal("not known to have none:", err)
+	}
+	// One file that is gone does not hide the others; two are the site's refusal.
+	s.rest, f.xcode = time.Time{}, 0
+	put(`{"url":"BASE/gone","ext":"srt","name":"SSIS-001","duration":3500000,"languages":["繁体"]}`, item("SSIS-001", "简体", 3500, zhSRT(simp, "", 3500)))
+	if g := find(); g.Poor || g.Lang != "zh-CN" {
+		t.Fatal(g.Lang)
 	}
 }
 
@@ -177,6 +270,39 @@ func TestWorker(t *testing.T) {
 	if d.QueryRow(`SELECT COUNT(*) FROM subtitle_added`).Scan(&n); n != 1 {
 		t.Fatal(n)
 	}
+	// Those were a machine's: a month later better ones take their place, once; others do not.
+	exec(`UPDATE sub_searches SET at=0 WHERE rel='SSIS-001/v.mp4'`)
+	body := func() (b string) {
+		d.QueryRow(`SELECT body FROM subtitle_added`).Scan(&b)
+		return
+	}
+	was := body()
+	f.files["/subs/4/a-zh-CN.srt"] = srt(300, 3400)
+	if _, err := w.pass(ctx); err != nil || body() != was {
+		t.Fatal("as poor as before, it stays:", err)
+	}
+	exec(`UPDATE sub_searches SET at=0 WHERE rel='SSIS-001/v.mp4'`)
+	f.files["/x.srt"] = zhSRT("我們這樣說吧", "", 3500)
+	f.xl = `{"code":0,"data":[{"url":"BASE/x.srt","ext":"srt","name":"SSIS-001","duration":3500000,"languages":["繁体"]}]}`
+	if _, err := w.pass(ctx); err != nil || body() != f.files["/x.srt"] {
+		t.Fatal("better, it takes the place:", err)
+	}
+	exec(`UPDATE sub_searches SET at=0 WHERE rel='SSIS-001/v.mp4'`)
+	f.xasked, f.xl = 0, `{"code":0,"data":[]}`
+	if _, err := w.pass(ctx); err != nil || f.xasked != 0 {
+		t.Fatal("good ones are left:", err, f.xasked)
+	}
+	// By hand while Xunlei refuses: a machine's does not take the place of a good one.
+	f.xcode = 403
+	if _, err := w.Look(ctx, row, "SSIS-001"); err != nil || body() != f.files["/x.srt"] {
+		t.Fatal(err)
+	}
+	exec(`UPDATE subtitle_added SET web=0`)
+	exec(`UPDATE sub_searches SET at=0, poor=1`)
+	if list, err := w.due(ctx); err != nil || len(list) != 1 || list[0].code != "ABC-999" {
+		t.Fatal("somebody's own is theirs:", list, err)
+	}
+	f.xcode = 0
 	exec(`DELETE FROM sub_searches`)
 	exec(`DELETE FROM subtitle_added`)
 	if err := w.Turn(false); err != nil {

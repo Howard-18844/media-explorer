@@ -18,6 +18,7 @@ import (
 const (
 	onKey     = "jav_subs"
 	again     = 30 * 24 * time.Hour // a video without any is looked for again after this
+	halfAgain = 3 * 24 * time.Hour  // the same when Xunlei could not be asked
 	lookEvery = 10 * time.Minute    // for new videos
 	firstRest = 10 * time.Minute    // after the site refused; doubles up to maxRest
 	maxRest   = 12 * time.Hour
@@ -29,7 +30,8 @@ type Worker struct {
 	Site  *Site
 	Store index.Store
 	Idle  *idle.Gate
-	// Has reports whether a video has subtitles already; set by the API.
+	// Has reports whether a video has subtitles already, other than those found
+	// here; set by the API.
 	Has func(f index.FileRow) (bool, error)
 	// Kept is told of each that was found; nil: nobody.
 	Kept func(f index.FileRow, name string)
@@ -107,15 +109,19 @@ func (w *Worker) State(ctx context.Context) (State, error) {
 }
 
 // dueFrom are the videos f of a JAV work w (the file, or the folder it is in)
-// that nobody added subtitles to and that were not looked for lately. Several
+// that nobody added subtitles to and that were not looked for lately. Those
+// whose subtitles are poor are among them, until better ones are found. Several
 // long videos of one work are its parts, or other cuts: which subtitles go with
 // which can't be told, so those are left to be looked for by hand.
 const dueFrom = `FROM works w JOIN files f ON f.root=w.root AND f.kind='video' AND (f.rel=w.rel OR f.parent_rel=w.rel)
 	WHERE w.source='r18' AND w.code<>'' AND f.duration_ms>=600000 AND f.broken IS NULL AND f.name NOT LIKE '.%' AND COALESCE(f.text_subs,0)<=0
-	AND NOT EXISTS(SELECT 1 FROM subtitle_added a WHERE a.root=f.root AND a.rel=f.rel)
+	AND NOT EXISTS(SELECT 1 FROM subtitle_added a WHERE a.root=f.root AND a.rel=f.rel AND NOT(a.web=1 AND ` + poorSearch + `))
 	AND NOT EXISTS(SELECT 1 FROM files g WHERE g.root=f.root AND g.parent_rel=f.parent_rel AND g.kind='video' AND g.id<>f.id AND g.duration_ms>=600000
 		AND (w.rel=f.parent_rel OR EXISTS(SELECT 1 FROM works v WHERE v.root=g.root AND v.rel=g.rel AND v.code=w.code)))
-	AND NOT EXISTS(SELECT 1 FROM sub_searches s WHERE s.root=f.root AND s.rel=f.rel AND (s.found>0 OR s.at>?))`
+	AND NOT EXISTS(SELECT 1 FROM sub_searches s WHERE s.root=f.root AND s.rel=f.rel AND (s.at>? OR s.found>0 AND NOT(s.poor=1
+		AND EXISTS(SELECT 1 FROM subtitle_added b WHERE b.root=f.root AND b.rel=f.rel AND b.web=1))))`
+
+const poorSearch = `EXISTS(SELECT 1 FROM sub_searches p WHERE p.root=f.root AND p.rel=f.rel AND p.poor=1)`
 
 type due struct {
 	id   int64
@@ -223,7 +229,7 @@ func (w *Worker) pass(ctx context.Context) (some bool, err error) {
 				continue
 			}
 		}
-		if _, err = w.Look(ctx, f, d.code); err != nil && !errors.Is(err, ErrNone) {
+		if _, err = w.look(ctx, f, d.code, false); err != nil && !errors.Is(err, ErrNone) {
 			if errors.Is(err, ErrRefused) {
 				w.turns++
 				w.refused[d.id] = w.turns
@@ -250,6 +256,12 @@ func (w *Worker) Code(f index.FileRow) (string, error) {
 // Look looks for the subtitles of one video now, keeps them, and returns
 // their id.
 func (w *Worker) Look(ctx context.Context, f index.FileRow, code string) (int64, error) {
+	return w.look(ctx, f, code, true)
+}
+
+// look: what is found takes the place of the one before; a poor one only that of
+// a poor one, and only by hand.
+func (w *Worker) look(ctx context.Context, f index.FileRow, code string, byHand bool) (int64, error) {
 	file, err := w.Site.Find(ctx, code, f.DurationMs)
 	if err != nil && !errors.Is(err, ErrNone) {
 		return 0, err
@@ -261,28 +273,41 @@ func (w *Worker) Look(ctx context.Context, f index.FileRow, code string) (int64,
 	}
 	defer tx.Rollback()
 	now := time.Now().UnixMilli()
-	found, id := 0, int64(0)
+	at := now
+	if file.Half {
+		at -= (again - halfAgain).Milliseconds()
+	}
+	found, id, kept, poor := 0, int64(0), false, file.Poor
 	name := file.Name(code)
 	if !none {
 		found = 1
-		// Asked for again by hand, it takes the place of the one found before.
-		err := tx.QueryRow(`SELECT id FROM subtitle_added WHERE root=? AND rel=? AND web=1 LIMIT 1`, f.Root, f.Rel).Scan(&id)
+		var was bool // the one before is poor
+		err := tx.QueryRow(`SELECT a.id, COALESCE((SELECT poor FROM sub_searches s WHERE s.root=a.root AND s.rel=a.rel), 1)
+			FROM subtitle_added a WHERE a.root=? AND a.rel=? AND a.web=1 LIMIT 1`, f.Root, f.Rel).Scan(&id, &was)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			err = tx.QueryRow(`INSERT INTO subtitle_added(root,rel,name,format,charset,body,user_id,at,web) VALUES(?,?,?,'srt','utf-8',?,0,?,1) RETURNING id`,
-				f.Root, f.Rel, name, file.Body, now).Scan(&id)
-		case err == nil:
-			_, err = tx.Exec(`UPDATE subtitle_added SET name=?, body=?, at=? WHERE id=?`, name, file.Body, now, id)
-			if err == nil { // how far the other was moved in time says nothing about this one
-				_, err = tx.Exec(`DELETE FROM subtitle_offsets WHERE root=? AND rel=? AND track=?`, f.Root, f.Rel, "a"+strconv.FormatInt(id, 10))
+			err = tx.QueryRow(`INSERT INTO subtitle_added(root,rel,name,format,charset,body,user_id,at,web) VALUES(?,?,?,?,'utf-8',?,0,?,1) RETURNING id`,
+				f.Root, f.Rel, name, file.Format, file.Body, now).Scan(&id)
+			kept = true
+		case err == nil && (!file.Poor || byHand && was):
+			kept = true
+			_, err = tx.Exec(`UPDATE subtitle_added SET name=?, format=?, charset='utf-8', body=?, at=? WHERE id=?`, name, file.Format, file.Body, now, id)
+			// How far the other was moved in time, and its translations, are not this one's.
+			for _, table := range []string{"subtitle_offsets", "subtitle_tasks"} {
+				if err == nil {
+					_, err = tx.Exec(`DELETE FROM `+table+` WHERE root=? AND rel=? AND track=?`, f.Root, f.Rel, "a"+strconv.FormatInt(id, 10))
+				}
 			}
+		case err == nil:
+			poor = was
 		}
 		if err != nil {
 			return 0, err
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO sub_searches(root,rel,code,found,at) VALUES(?,?,?,?,?)
-		ON CONFLICT(root,rel) DO UPDATE SET code=excluded.code, found=max(found, excluded.found), at=excluded.at`, f.Root, f.Rel, code, found, now); err != nil {
+	if _, err := tx.Exec(`INSERT INTO sub_searches(root,rel,code,found,at,poor) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(root,rel) DO UPDATE SET code=excluded.code, found=max(found, excluded.found), at=excluded.at,
+			poor=CASE WHEN excluded.found THEN excluded.poor ELSE poor END`, f.Root, f.Rel, code, found, at, poor); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -291,7 +316,10 @@ func (w *Worker) Look(ctx context.Context, f index.FileRow, code string) (int64,
 	if none {
 		return 0, ErrNone
 	}
-	slog.Info("found subtitles", "code", code, "lang", file.Lang)
+	if !kept {
+		return id, nil
+	}
+	slog.Info("found subtitles", "code", code, "lang", file.Lang, "poor", file.Poor)
 	if w.Kept != nil {
 		w.Kept(f, name)
 	}

@@ -24,7 +24,7 @@
     <div class="item">
       <div class="txt">
         <span class="name">{t('Find JAV subtitles')}</span>
-        <span class="hint">{t('Looks on subtitlecat.com by code while nobody uses the app, for videos without subtitles. Only the code is sent. Traditional Chinese first, then Simplified Chinese, Japanese and English; kept in the app, not in your folders. Many there are translated by machine.')}</span>
+        <span class="hint">{t('Looks by code while nobody uses the app, for videos without subtitles: first on Xunlei, where people wrote most of the Chinese ones, then on subtitlecat.com. Only the code is sent. Chinese comes before Japanese and English. Those translated by machine are kept until better ones turn up. All are kept in the app, not in your folders.')}</span>
         {#if javSubsLine(s)}<span class="hint" role="status">{javSubsLine(s)}</span>{/if}
         {#if error}<span class="bad" role="alert">{error}</span>{/if}
       </div>

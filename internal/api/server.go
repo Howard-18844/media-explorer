@@ -179,6 +179,9 @@ func newServer(d Deps) *server {
 	}
 	if d.JAVSubs != nil {
 		d.JAVSubs.Has = s.javHas
+		if d.JAVSubs.Site != nil {
+			d.JAVSubs.Site.Text = toUTF8
+		}
 	}
 	if d.Hear != nil {
 		d.Hear.Source = s.hearSource

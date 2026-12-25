@@ -188,10 +188,15 @@ func (s *server) getHear(w http.ResponseWriter, r *http.Request) {
 // hasSubs reports whether a video or song has words already. Folders are
 // remembered in seen, so each is read once.
 func (s *server) hasSubs(seen map[string][2][]index.FileRow, f index.FileRow) (bool, error) {
+	return s.hasSubsBut(seen, f, false)
+}
+
+// hasSubsBut is hasSubs; notWeb: those found on the web (see jsubs) do not count.
+func (s *server) hasSubsBut(seen map[string][2][]index.FileRow, f index.FileRow, notWeb bool) (bool, error) {
 	var has bool
-	err := s.Store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM subtitle_added WHERE root=?1 AND rel=?2)
+	err := s.Store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM subtitle_added WHERE root=?1 AND rel=?2 AND NOT(?4 AND web=1))
 		OR EXISTS(SELECT 1 FROM subtitle_links WHERE root=?1 AND rel=?2 AND use=1)
-		OR EXISTS(SELECT 1 FROM files WHERE id=?3 AND text_subs>0)`, f.Root, f.Rel, f.ID).Scan(&has)
+		OR EXISTS(SELECT 1 FROM files WHERE id=?3 AND text_subs>0)`, f.Root, f.Rel, f.ID, notWeb).Scan(&has)
 	if err != nil || has {
 		return has, err
 	}

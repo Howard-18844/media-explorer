@@ -403,7 +403,7 @@
       {#if isAdmin}<button class="btn" disabled={busy} onclick={find}>{say('Find in my folders')}</button>{/if}
       {#if isAdmin && player.isVideo}<button class="btn" disabled={busy} onclick={lookJav}>{say('Find JAV subtitles')}</button>{/if}
     </div>
-    {#if looking}<p class="muted" role="status">{say('Asking subtitlecat.com. This can take a minute.')}</p>{/if}
+    {#if looking}<p class="muted" role="status">{say('Asking the subtitle sites. This can take a minute or two.')}</p>{/if}
     {#if isAdmin}<label class="check"><input type="checkbox" bind:checked={beside} />{say('Save added files next to the song or video')}</label>{/if}
     {#if track && track.from !== 'inside'}
       <label class="check">{say('Letters look wrong?')}

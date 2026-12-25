@@ -14,7 +14,7 @@ import (
 
 // ---- subtitles of JAV videos from the web (see jsubs) ----
 
-const javWait = 3 * time.Minute // a dozen requests, some seconds apart
+const javWait = 4 * time.Minute // some twenty requests, some seconds apart
 
 func (s *server) registerJAVSubs(in *http.ServeMux) {
 	in.Handle("GET /api/subs/jav", s.adminOnly(s.getJAVSubs))
@@ -22,12 +22,13 @@ func (s *server) registerJAVSubs(in *http.ServeMux) {
 	in.Handle("POST /api/subs/jav", s.adminOnly(s.lookJAVSubs))
 }
 
-// javHas is what the worker asks: whether a video has subtitles of any kind.
+// javHas is what the worker asks: whether a video has subtitles of any kind but
+// those it found itself.
 func (s *server) javHas(f index.FileRow) (bool, error) {
 	if _, off := s.offlineVolume(f.Root, f.Rel); off { // looked for once its drive is back
 		return true, nil
 	}
-	return s.hasSubs(map[string][2][]index.FileRow{}, f)
+	return s.hasSubsBut(map[string][2][]index.FileRow{}, f, true)
 }
 
 func (s *server) getJAVSubs(w http.ResponseWriter, r *http.Request) {

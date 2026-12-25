@@ -1,7 +1,8 @@
-// Package jsubs looks for subtitles of JAV videos on subtitlecat.com by their
-// code (SSIS-001). Only the code is sent. The site needs no account and lets
-// programs in; when it asks for anything else (a check for bots, a pause), it
-// is left alone.
+// Package jsubs looks for subtitles of JAV videos on the web by their code
+// (SSIS-001): on Xunlei's shelf first, where people wrote most of them, then on
+// subtitlecat.com, where most are translated by machine. Only the code is sent.
+// Neither needs an account; when one asks for anything else (a check for bots, a
+// pause), it is left alone.
 package jsubs
 
 import (
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/metadata"
@@ -46,12 +48,17 @@ var langs = []string{"zh-TW", "zh-CN", "ja", "en"}
 
 // Site asks for one thing at a time. NewSite makes one.
 type Site struct {
-	Base  string          // "": the real one; tests replace it
-	Gap   time.Duration   // between two requests; 0: three seconds, less: none
-	Proxy func() *url.URL // nil: none
+	Base   string              // subtitlecat; "": the real one; tests replace it
+	Xunlei string              // the same for Xunlei
+	Gap    time.Duration       // between two requests; 0: three seconds, less: none
+	Proxy  func() *url.URL     // nil: none
+	Text   func([]byte) []byte // makes a file's letters UTF-8; nil: they are
 
 	turn chan struct{}
 	last time.Time
+
+	mu   sync.Mutex
+	rest time.Time // Xunlei refused: it is left alone until then
 }
 
 // NewSite is a Site ready to use.
@@ -160,8 +167,15 @@ func named(code string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)(?:^|[^a-z0-9])` + m[1] + `[-_ ]?0*` + m[2] + `(?:[^0-9]|$)`)
 }
 
+// entry is a page of subtitles.
+type entry struct {
+	u       *url.URL
+	rank    int
+	chinese bool // its Chinese is what was put there, not a translation of it
+}
+
 // entries lists the pages of a code, the ones people liked first.
-func (s *Site) entries(ctx context.Context, code string) ([]*url.URL, error) {
+func (s *Site) entries(ctx context.Context, code string) ([]entry, error) {
 	is := named(code)
 	if is == nil {
 		return nil, ErrNone
@@ -180,10 +194,6 @@ func (s *Site) entries(ctx context.Context, code string) ([]*url.URL, error) {
 	if !strings.Contains(strings.ToLower(string(b)), "subtitle") { // some other page in its place
 		return nil, ErrRefused
 	}
-	type entry struct {
-		u    *url.URL
-		rank int
-	}
 	var list []entry
 	for _, row := range rowRe.FindAllString(string(b), -1) {
 		m := linkRe.FindStringSubmatch(row)
@@ -194,7 +204,7 @@ func (s *Site) entries(ctx context.Context, code string) ([]*url.URL, error) {
 		if at == nil {
 			continue
 		}
-		e := entry{u: at}
+		e := entry{u: at, chinese: strings.Contains(row, "translated from Chinese")}
 		if n := numRe.FindStringSubmatch(row); n != nil {
 			e.rank, _ = strconv.Atoi(n[1])
 			e.rank = min(e.rank, 100_000)
@@ -204,34 +214,73 @@ func (s *Site) entries(ctx context.Context, code string) ([]*url.URL, error) {
 		}
 		list = append(list, e)
 	}
-	slices.SortStableFunc(list, func(a, b entry) int { return b.rank - a.rank })
-	var out []*url.URL
-	for _, e := range list[:min(len(list), maxPages)] {
-		out = append(out, e.u)
-	}
-	return out, nil
+	slices.SortStableFunc(list, func(a, b entry) int {
+		if a.chinese != b.chinese {
+			if a.chinese {
+				return -1
+			}
+			return 1
+		}
+		return b.rank - a.rank
+	})
+	return list[:min(len(list), maxPages)], nil
 }
 
 // File is a subtitle file that was found.
 type File struct {
-	Lang string
-	Body []byte
+	Lang   string
+	Format string // srt or ass
+	Body   []byte
+	Poor   bool // translated by machine, or not Chinese: better ones may turn up
+	Half   bool // Xunlei could not be asked; so too beside ErrNone
 }
 
 // Find is the best subtitles for a code that fit a video this long (ms, 0:
 // not known). ErrNone when there are none.
 func (s *Site) Find(ctx context.Context, code string, durationMs int64) (File, error) {
+	var f File
+	var good bool
+	xerr := ErrRefused
+	s.mu.Lock()
+	rest := time.Now().Before(s.rest)
+	s.mu.Unlock()
+	if !rest {
+		f, good, xerr = s.xunlei(ctx, code, durationMs)
+		if errors.Is(xerr, ErrRefused) {
+			s.mu.Lock()
+			s.rest = time.Now().Add(time.Hour)
+			s.mu.Unlock()
+		}
+	}
+	if good || ctx.Err() != nil {
+		return f, ctx.Err()
+	}
+	other, err := s.subtitlecat(ctx, code, durationMs)
+	switch {
+	case ctx.Err() != nil:
+		return File{}, ctx.Err()
+	case err == nil && (!other.Poor || xerr != nil):
+		other.Half = errors.Is(xerr, ErrRefused)
+		return other, nil
+	case xerr == nil:
+		return f, nil
+	}
+	return File{Half: errors.Is(xerr, ErrRefused)}, err
+}
+
+func (s *Site) subtitlecat(ctx context.Context, code string, durationMs int64) (File, error) {
 	pages, err := s.entries(ctx, code)
 	if err != nil {
 		return File{}, err
 	}
 	type offer struct {
-		lang int
-		u    *url.URL
+		lang    int
+		u       *url.URL
+		chinese bool
 	}
 	var offers []offer
 	for _, p := range pages {
-		b, err := s.get(ctx, p, maxPage)
+		b, err := s.get(ctx, p.u, maxPage)
 		if errors.Is(err, errOdd) {
 			continue
 		}
@@ -241,12 +290,20 @@ func (s *Site) Find(ctx context.Context, code string, durationMs int64) (File, e
 		for _, m := range fileRe.FindAllStringSubmatch(string(b), -1) {
 			if l := slices.Index(langs, m[1]); l >= 0 {
 				if u := s.inside(m[2], ".srt"); u != nil {
-					offers = append(offers, offer{l, u})
+					offers = append(offers, offer{l, u, p.chinese && strings.HasPrefix(langs[l], "zh")})
 				}
 			}
 		}
 	}
-	slices.SortStableFunc(offers, func(a, b offer) int { return a.lang - b.lang })
+	slices.SortStableFunc(offers, func(a, b offer) int {
+		if a.chinese != b.chinese {
+			if a.chinese {
+				return -1
+			}
+			return 1
+		}
+		return a.lang - b.lang
+	})
 	for _, o := range offers[:min(len(offers), maxFiles)] {
 		b, err := s.get(ctx, o.u, maxFile)
 		if errors.Is(err, errOdd) {
@@ -256,16 +313,19 @@ func (s *Site) Find(ctx context.Context, code string, durationMs int64) (File, e
 			return File{}, err
 		}
 		if fits(string(b), durationMs) {
-			return File{Lang: langs[o.lang], Body: b}, nil
+			return File{Lang: langs[o.lang], Format: "srt", Body: b, Poor: !o.chinese || byMachine(string(b))}, nil
 		}
 	}
 	return File{}, ErrNone
 }
 
-// fits reports whether a text is subtitles of a video this long: those of one
-// part of it, or of a longer cut, are out of step.
+// fits reports whether a text is subtitles of a video this long.
 func fits(text string, durationMs int64) bool {
-	all := timeRe.FindAllStringSubmatch(text, -1)
+	re := timeRe
+	if strings.Contains(text, "[Events]") {
+		re = assRe
+	}
+	all := re.FindAllStringSubmatch(text, -1)
 	if len(all) < 10 {
 		return false
 	}
@@ -275,10 +335,13 @@ func fits(text string, durationMs int64) bool {
 		for i := range n {
 			n[i], _ = strconv.ParseInt(m[i+1], 10, 64)
 		}
+		for range 3 - len(m[4]) { // .5 is half a second
+			n[3] *= 10
+		}
 		end = max(end, ((n[0]*60+n[1])*60+n[2])*1000+n[3])
 	}
-	return durationMs <= 0 || end <= durationMs+60_000 && end >= durationMs*7/10
+	return lasts(end, durationMs)
 }
 
 // Name is what found subtitles are called.
-func (f File) Name(code string) string { return fmt.Sprintf("%s.%s.srt", code, f.Lang) }
+func (f File) Name(code string) string { return fmt.Sprintf("%s.%s.%s", code, f.Lang, f.Format) }
