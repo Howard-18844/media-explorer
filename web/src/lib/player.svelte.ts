@@ -17,7 +17,8 @@ import { HIDDEN, sfw } from './sfw.svelte'
 import { chainFor, matchFor, neutral, type Compare } from './soundMath'
 import { elVolume, SoundOut } from './soundOut'
 import { withLoop, type Loop } from './soundSettings'
-import { loudness, soundStore } from './soundStore.svelte'
+import { loudness, silences, soundStore } from './soundStore.svelte'
+import { SilenceSkip } from './silence'
 import { endedEarly, readQuality, saveQuality, noPicture, shouldRetry, snaps, streamDuration, streamed, type Quality } from './stream'
 
 const SLEEP_FADE_MS = 15_000 // the sleep timer turns the sound down over its last seconds
@@ -99,6 +100,8 @@ class Player {
   }
   private offset = 0 // seconds where the current piped stream (remux/transcode) starts
   private forced = false // this load already asked the server to convert (force=1)
+  // The sound track picked for a file; another file gets the remembered language from the server.
+  private audioPick: { path: string; n: number } | null = null
   private seekSeq = 0
   // A pause we asked for; any other pause (the browser hiding the page) is undone in background mode.
   private ownPause = false
@@ -162,6 +165,7 @@ class Player {
         if (!this.ready) return
         this.time = this.piped ? displayTime(this.offset, el.currentTime) : el.currentTime
         this.loopTick()
+        this.silenceTick()
         if (!el.paused && shouldSave(Date.now(), this.lastSaved)) {
           this.save()
           this.syncPosition()
@@ -358,6 +362,22 @@ class Player {
     await this.load(index, opts.startMs)
   }
 
+  // playAt: a moment found by its words, with the track they are in showing.
+  private wantSub: { path: string; id: string } | null = null
+  async playAt(e: Entry, startMs: number, track: string, source: QueueSource) {
+    // Not while the list is still on its way: it picks up the newest wish.
+    const loaded = this.subsFor === e.id && this.current?.path === e.path && this.subs.length > 0
+    this.wantSub = { path: e.path, id: track }
+    const playing = this.play([e], 0, source, { startMs })
+    const t = loaded ? this.subs.find((x) => x.id === track) : undefined // its tracks are here already
+    if (loaded) this.wantSub = null
+    if (t && t.id !== this.subId) void this.fetchCues(t, this.subSeq)
+    await playing
+  }
+  private wanted(path: string): string | null {
+    return this.wantSub?.path === path ? this.wantSub.id : null
+  }
+
   async jump(index: number, startMs?: number) {
     if (!this.queue[index]) return
     if (index !== this.index) this.save()
@@ -371,8 +391,11 @@ class Player {
     if (this.loadedPath !== e.path) {
       this.byHand = null
       this.loopFrom = null
+      this.quiet.seeked(null)
     }
     this.loopLeft()
+    if (startMs) this.quiet.seeked(startMs / 1000) // a chosen spot, as by a seek
+    if (this.audioPick && this.audioPick.path !== e.path) this.audioPick = null
     this.holdPicture?.(this.loadedPath === e.path)
     this.loadedPath = e.path
     // Stop the previous track first, so its events can't be saved as this one's position.
@@ -413,7 +436,8 @@ class Player {
     let info: PlayInfo
     try {
       // What a phone can't show is often also too big for it: 1080p is enough there.
-      info = await api.play(e.id, canHevc(), { q: opts.force && native && this.quality === 'original' ? '1080' : this.quality, force: opts.force })
+      const ask = () => api.play(e.id, canHevc(), { q: opts.force && native && this.quality === 'original' ? '1080' : this.quality, force: opts.force, audio: this.audioPick?.n })
+      info = await whenFree(ask, () => seq === this.loadSeq)
     } catch (err) {
       if (seq !== this.loadSeq) return
       this.loading = false
@@ -538,7 +562,8 @@ class Player {
     if (seq !== this.subSeq) return
     this.subs = tracks
     const lyrics = e.kind === 'audio'
-    const t = pickTrack(tracks, readPref(lyrics ? 'me.lyrics' : 'me.subLang'), lyrics)
+    const t = tracks.find((x) => x.id === this.wanted(e.path)) ?? pickTrack(tracks, readPref(lyrics ? 'me.lyrics' : 'me.subLang'), lyrics)
+    this.wantSub = null // once: what is chosen afterwards counts
     if (t) this.fetchCues(t, seq)
   }
   // keep: the same track anew (a translation grew), so its lines stay until the new ones are here.
@@ -625,6 +650,17 @@ class Player {
     }
   }
 
+  // setAudio: play this sound track from the same spot, and its language from now on.
+  setAudio(n: number) {
+    const e = this.current
+    const track = this.info?.audioTracks?.[n]
+    if (!e || !track || n === (this.info?.audio ?? 0)) return
+    this.audioPick = { path: e.path, n }
+    if (track.lang) api.saveSettings({ audioLang: track.lang }).catch(() => {})
+    const el = this.el
+    void this.load(this.index, this.time * 1000, { here: true, force: this.forced, keepPaused: !!el && el.paused && !this.loading })
+  }
+
   // setMeta runs f once on the next loadedmetadata of this load only.
   private setMeta(el: HTMLVideoElement, seq: number, f: () => void) {
     this.clearMeta()
@@ -656,6 +692,7 @@ class Player {
   // seek: jump to t seconds; play: start playing afterwards even if paused now.
   seek(t: number, play = false) {
     if (!this.move(t, play)) return
+    this.quiet.seeked(this.time)
     this.loopLeft()
     this.save()
     this.syncPosition()
@@ -702,6 +739,23 @@ class Player {
   }
   skipForward() {
     this.seekBy(this.skip.forward)
+  }
+
+  // ---- long silences ----
+  private quiet = new SilenceSkip(silences)
+  skippedSec = $state(0) // just passed over, shown for a moment
+  private skippedTimer: ReturnType<typeof setTimeout> | undefined
+  // Songs and voice works only: pictures and music would tear. Not while A-B goes round.
+  private silenceTick() {
+    const e = this.current, el = this.el, set = soundStore.s.silence
+    if (!e || !el) return
+    const may = set.on && e.kind === 'audio' && !this.loop?.on && !el.paused && !el.seeking && !this.loading
+    const jump = this.quiet.tick(e.path, this.time, may ? set.s : 0, Date.now())
+    if (!jump) return
+    this.seek(jump.to)
+    this.skippedSec = Math.round(jump.skipped)
+    clearTimeout(this.skippedTimer)
+    this.skippedTimer = setTimeout(() => (this.skippedSec = 0), 2500)
   }
 
   // ---- A-B loop ----
@@ -1145,14 +1199,18 @@ class Player {
     this.mxNote = msg('Playing in the phone’s player.')
     // Subtitles must not hold the video up: without an answer soon it starts with those inside it.
     await sfw.know(this.queue)
+    const sound = api.settings().then((s) => s.audioLang, () => undefined)
     const tracks = await Promise.race([api.subtitles(e.id).catch(() => []), new Promise<SubTrack[]>((r) => setTimeout(() => r([]), 2500))])
+    const audioLang = await Promise.race([sound, new Promise<undefined>((r) => setTimeout(r, 300))])
     if (seq !== this.loadSeq) return
     const { whole, ...q } = phoneQueue(this.queue, this.index, this.order, place)
-    q.items[q.index].subs = phoneSubs(tracks, null, pref)
+    q.items[q.index].subs = phoneSubs(tracks, this.wanted(e.path), pref)
+    const wantedLang = phoneLang(tracks, this.wanted(e.path), pref)
+    this.wantSub = null
     const hidden = q.items.filter((i) => sfw.hides(i.path))
     for (const i of hidden) i.title = tx(HIDDEN)
     const req: PhoneRequest = {
-      ...q, positionMs: Math.round(startMs ?? place(e)), subLang: phoneLang(tracks, null, pref), from: hidden.length ? '' : this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
+      ...q, audioLang, positionMs: Math.round(startMs ?? place(e)), subLang: wantedLang, from: hidden.length ? '' : this.source.title, rate: this.rate, repeat: this.repeat === 'all' && !whole ? 'off' : this.repeat,
       background: this.background, privacy: this.privacy || hidden.length > 0, boost: Math.round(this.boost * 100), sleepMs: Math.round(this.sleepLeft), sleepTrack: this.sleepTrack, mx: this.canMx, lang: playerText.lang,
     }
     // The app keeps this for all its own screens.
@@ -1175,7 +1233,7 @@ class Player {
     const subs = phoneSubs(tracks, null, readPref('me.subLang'))
     if (subs.length) native?.videoSubs?.(next.path, JSON.stringify(subs))
   }
-  private phoneTold(r: { path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }) {
+  private phoneTold(r: { path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean; audioTrack?: number }) {
     if (r.durationMs > 0 && (r.finished || r.positionMs > 0))
       void this.keepPlace(r.path, { positionMs: r.finished ? r.durationMs : r.positionMs, durationMs: r.durationMs })
     // The app has the same button. Only a change made there counts: it also sends back what it was
@@ -1196,6 +1254,7 @@ class Player {
     }
     this.mxNote = ''
     this.index = i
+    if (r.audioTrack !== undefined) this.audioPick = { path: r.path, n: r.audioTrack }
     if (r.fallback) {
       if (r.sleepTrack) this.setSleep('track')
       else if (r.sleepMs) this.setSleep(r.sleepMs / 60_000)
@@ -1430,6 +1489,19 @@ async function flushProgress() {
 }
 
 export const player = new Player()
+
+// whenFree asks again, a few times, while the server is busy (429) or could not read the file (503).
+async function whenFree<T>(ask: () => Promise<T>, still: () => boolean): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await ask()
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      if ((status !== 429 && status !== 503) || i > 3 || !still()) throw e
+      await new Promise((r) => setTimeout(r, 400 * 2 ** i))
+    }
+  }
+}
 
 function readPref(key: string): string | null {
   try { return localStorage.getItem(key) } catch { return null }

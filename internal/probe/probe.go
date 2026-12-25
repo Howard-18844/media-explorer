@@ -20,9 +20,18 @@ type Result struct {
 	VideoCodec, AudioCodec string
 	HasEmbeddedArt         bool
 	Broken                 string
+	// TextSubs is how many subtitle streams inside are text (IsTextSub).
+	TextSubs int
 	// Canceled is set when ctx ended mid-probe; the result must not be persisted.
 	Canceled bool
 }
+
+// Embedded subtitle codecs that are text: those a player can be given.
+var textSubCodecs = map[string]bool{"subrip": true, "srt": true, "ass": true, "ssa": true, "webvtt": true, "mov_text": true, "text": true, "microdvd": true, "subviewer": true, "subviewer1": true, "sami": true, "realtext": true, "jacosub": true, "mpl2": true, "pjs": true, "vplayer": true, "stl": true}
+
+// IsTextSub reports whether a subtitle stream of this codec is text (PGS,
+// VobSub and other pictures are not).
+func IsTextSub(codec string) bool { return textSubCodecs[strings.ToLower(codec)] }
 
 var rawExts = map[string]bool{".cr2": true, ".nef": true, ".arw": true, ".dng": true}
 
@@ -73,6 +82,8 @@ func Probe(ctx context.Context, r execx.Runner, absPath string) Result {
 			if res.AudioCodec == "" {
 				res.AudioCodec = s.CodecName
 			}
+		case s.CodecType == "subtitle" && IsTextSub(s.CodecName):
+			res.TextSubs++
 		}
 	}
 	if d, err := strconv.ParseFloat(p.Format.Duration, 64); err == nil && d > 0 {

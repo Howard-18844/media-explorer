@@ -4,6 +4,9 @@
   import { docs, isDoc } from '../lib/docs.svelte'
   import { nameOf, sfw, tipOf } from '../lib/sfw.svelte'
   import { api, type Entry, type PlaylistInfo } from '../lib/api'
+  import { ruleWords, type Rule } from '../lib/search'
+  import type { SmartEdit } from '../lib/smart.svelte'
+  import Icon from './Icon.svelte'
   import { PLAYLISTS, playlistId, playlistLoc } from '../lib/nav'
   import { player } from '../lib/player.svelte'
   import { playable } from '../lib/playlist'
@@ -15,24 +18,26 @@
   import Empty from './Empty.svelte'
 
   // All playlists, one playlist, or the play history: lists kept in their own order.
-  let { loc, onGo, onOffline, onToast }: {
+  let { loc, onGo, onOffline, onToast, onRule }: {
     loc: string
     onGo: (loc: string) => void
     onOffline: (location: string) => void
     onToast: (message: string) => void
+    onRule: (edit: SmartEdit) => void // make or change a smart playlist, on the search page
   } = $props()
 
   let lists = $state<PlaylistInfo[]>([])
   let entries = $state.raw<Entry[]>([])
   let title = $state('')
+  let rule = $state.raw<Rule | undefined>() // of a playlist that fills itself
   let gone = $state(0) // files of the playlist that can't be found right now
   let ready = $state(false)
   let error = $state('')
   let newName = $state('')
   const id = $derived(playlistId(loc))
-  type Shown = { lists: PlaylistInfo[]; entries: Entry[]; title: string; gone: number }
+  type Shown = { lists: PlaylistInfo[]; entries: Entry[]; title: string; gone: number; rule?: Rule }
   let shownAt = $state('') // the location the lists above belong to
-  $effect(() => { if (shownAt) keptLists.put(shownAt, { lists, entries, title, gone } satisfies Shown) })
+  $effect(() => { if (shownAt) keptLists.put(shownAt, { lists, entries, title, gone, rule } satisfies Shown) })
   let seq = 0
   let during: ((e: Entry) => Entry)[] = [] // changes made while a list is on its way
   async function load(at: string) {
@@ -48,6 +53,7 @@
         if (s !== seq) return
         entries = during.reduce((l, change) => l.map(change), r.entries)
         title = r.name
+        rule = 'rule' in r ? (r.rule as Rule | undefined) : undefined
         gone = Math.max(0, r.count - r.entries.length)
       }
       if (s === seq) { error = ''; shownAt = at }
@@ -66,6 +72,7 @@
       entries = k?.entries ?? []
       title = k?.title ?? ''
       gone = k?.gone ?? 0
+      rule = k?.rule
       error = ''
     })
     void load(at)
@@ -144,6 +151,7 @@
     <input class="field" placeholder={tx('New playlist')} aria-label={tx('New playlist name')} maxlength="100" required bind:value={newName} />
     <button class="btn primary">{tx('Create')}</button>
   </form>
+  <p class="new"><button class="btn" type="button" onclick={() => onRule({ id: null, name: '', rule: null })}><Icon name="wand" size={16} /> {tx('New smart playlist')}</button></p>
 {/snippet}
 
 <div class="page" class:empty data-scroll>
@@ -160,8 +168,8 @@
     <ul>
       {#each lists as l (l.id)}
         <li><button class="row" onclick={() => onGo(playlistLoc(l.id))}>
-          <span class="th"><KindIcon kind="audio" size={20} /></span>
-          <span class="txt"><span class="name">{l.name}</span><span class="sub">{l.count} {l.count === 1 ? tx('file') : tx('files')}</span></span>
+          <span class="th">{#if l.smart}<Icon name="wand" size={20} />{:else}<KindIcon kind="audio" size={20} />{/if}</span>
+          <span class="txt"><span class="name">{l.name}</span><span class="sub">{l.smart ? tx('Fills itself') : `${l.count} ${l.count === 1 ? tx('file') : tx('files')}`}</span></span>
         </button></li>
       {/each}
     </ul>
@@ -173,6 +181,9 @@
         <button class="btn" type="button" onclick={() => (renaming = null)}>{tx('Cancel')}</button>
       </form>
     {:else if id !== null}<h1>{title || tx('Playlist')}</h1>{/if}
+    {#if rule}
+      <p class="rule"><Icon name="wand" size={16} /><span>{tx('Fills itself')}{tx(': ')}{ruleWords(rule, (p) => sfw.beside(p, p.split('/').pop())).join(' · ')}</span></p>
+    {/if}
     {#if ready && !error && !empty}<p class="sub">{tx(entries.length === 1 ? '{n} file' : '{n} files', { n: entries.length })}{total ? ' · ' + fmtTime(total) : ''}{gone ? ' · ' + tx('{n} can\'t be found right now', { n: gone }) : ''}</p>{/if}
     {#if !empty || id !== null}
       <div class="acts">
@@ -180,6 +191,7 @@
           <button class="btn primary" disabled={!tracks.length} onclick={() => play(tracks, 0)}>{tx('Play')}</button>
           <button class="btn" disabled={tracks.length < 2} onclick={() => play(tracks, Math.floor(Math.random() * tracks.length), true)}>{tx('Shuffle')}</button>
         {/if}
+        {#if id !== null && rule}<button class="btn" onclick={() => onRule({ id, name: title, rule: rule! })}>{tx('Edit')}</button>{/if}
         {#if id !== null}<button class="btn" onclick={() => (renaming = title)}>{tx('Rename')}</button>{/if}
         <button class="btn" class:danger={sure} onclick={remove}>
           {sure ? (id !== null ? tx('Delete this playlist?') : tx('Clear it all?')) : id !== null ? tx('Delete') : tx('Clear')}
@@ -189,7 +201,8 @@
     {/if}
     {#if error}<p class="none" role="alert">{error}</p>
     {:else if empty}
-      {#if id !== null}<Empty icon="list"><p>{tx('Nothing in here yet. Use “Add to playlist” on a file or folder.')}</p></Empty>
+      {#if rule}<Empty icon="list"><p>{tx('Nothing matches its rule right now.')}</p></Empty>
+      {:else if id !== null}<Empty icon="list"><p>{tx('Nothing in here yet. Use “Add to playlist” on a file or folder.')}</p></Empty>
       {:else}<Empty icon="clock"><p>{tx('Nothing played yet. Play a video or a song and it is listed here.')}</p></Empty>{/if}
     {/if}
     <ol>
@@ -203,7 +216,7 @@
             </span>
             <span class="dur">{e.durationMs ? fmtTime(e.durationMs) : ''}</span>
           </button>
-          {#if id !== null}
+          {#if id !== null && !rule}
             <button class="iconbtn" aria-label={tx('Move up')} title={tx('Move up')} disabled={i === 0} onclick={() => move(i, -1)}><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" /></svg></button>
             <button class="iconbtn" aria-label={tx('Move down')} title={tx('Move down')} disabled={i === entries.length - 1} onclick={() => move(i, 1)}><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" /></svg></button>
             <button class="iconbtn" aria-label={tx('Remove from playlist')} title={tx('Remove from playlist')} onclick={() => arrange(entries.filter((x) => x.path !== e.path), { remove: [e.path] })}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
@@ -241,8 +254,14 @@
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dur { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .none { color: var(--muted); }
+  .new { margin: -8px 0 16px; }
+  .new .btn { display: inline-flex; align-items: center; gap: 6px; }
+  .page.empty .new, .page.empty > :global(.nothing .new) { margin: 8px 0 0; text-align: center; }
+  .rule { display: flex; gap: 8px; margin: 0 0 8px; max-width: 900px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .rule :global(svg) { flex: none; margin-top: 2px; }
   @media (max-width: 767px) {
     .btn, form .field { height: 40px; }
+    .new .btn { min-height: 40px; }
     li .iconbtn { width: 40px; height: 40px; }
   }
 </style>

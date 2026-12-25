@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -29,6 +30,7 @@ import (
 	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/execx"
 	"github.com/davidho/media-explorer/internal/fileops"
+	"github.com/davidho/media-explorer/internal/hear"
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
@@ -42,6 +44,7 @@ import (
 	"github.com/davidho/media-explorer/internal/power"
 	"github.com/davidho/media-explorer/internal/services"
 	"github.com/davidho/media-explorer/internal/subs"
+	"github.com/davidho/media-explorer/internal/subsearch"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
 	"github.com/davidho/media-explorer/web"
@@ -143,6 +146,9 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	copies.Start()
 	q.Handle(jumps.Job, points.Handler())
 	q.Handle(helpers.Job, copies.Handler())
+	// Videos indexed before their subtitle streams were counted.
+	inside := &index.SubCounter{Store: store, Roots: roots, Live: monitor, R: runner, Q: q, Resting: func(f index.FileRow) bool { return resting(f.Root, f.Rel) }}
+	q.Handle(index.SubCountJob, inside.Handler())
 	files := &fileops.Service{DB: database, Roots: roots, Bus: bus, Online: monitor.Online, Renamed: gen.Moved, Keep: []string{dataDir}}
 	finder := &dupes.Service{DB: database, Roots: roots, Online: monitor.Online, Q: q, Idle: gate, Files: files}
 	q.Handle(dupes.Kind, finder.Handle)
@@ -262,6 +268,16 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		go func() { defer wg.Done(); meta.RunRankings(ctx) }()
 	}
 
+	whisper := os.Getenv("ME_WHISPER")
+	if whisper == "" {
+		whisper = "whisper-cli"
+	}
+	if whisper, err = exec.LookPath(whisper); err != nil {
+		slog.Info("subtitles from the sound need whisper-cli or a second computer", "err", err)
+		whisper = ""
+	}
+	speech := &hear.Worker{DB: database, Idle: gate, Binary: whisper, Dir: filepath.Join(dataDir, "models"),
+		Temp: filepath.Join(dataDir, "cache", "hear"), Proxy: svc.Proxy, Free: helpers.DiskFree}
 	// And again now and then: scans find new videos. The queue takes no file twice.
 	wg.Add(1)
 	go func() {
@@ -270,7 +286,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		tick := time.NewTimer(30 * time.Second)
 		defer tick.Stop()
 		for {
-			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx)); err != nil && ctx.Err() == nil {
+			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx), inside.Kick(ctx)); err != nil && ctx.Err() == nil {
 				slog.Warn("could not queue background work", "err", err)
 			}
 			select {
@@ -286,11 +302,12 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		defer wg.Done()
 		drives.Run(ctx, func() {
 			q.Wake()
+			speech.Wake()
 			watcher.Woke()
 			if meta != nil {
 				meta.Wake()
 			}
-			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx)); err != nil && ctx.Err() == nil {
+			if err := errors.Join(points.Kick(ctx), copies.Kick(ctx), inside.Kick(ctx)); err != nil && ctx.Err() == nil {
 				slog.Warn("could not queue background work", "err", err)
 			}
 			if err := meter.Kick(ctx); err != nil && ctx.Err() == nil {
@@ -310,10 +327,13 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	go func() { defer wg.Done(); streamer.Wait() }()
 	words := &subs.Translator{DB: database, Idle: gate, Services: []subs.Chat{ai.NVIDIA{Clients: clients}, ai.Gemini{Clients: clients}}}
 	svc.OnChange(words.Wake)
+	lines := &subsearch.Indexer{DB: database, Idle: gate}
 	handler := api.New(api.Deps{
-		Subs: words,
-		UI:   ui,
-		Auth: authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
+		Lines: lines,
+		Subs:  words,
+		Hear:  speech,
+		UI:    ui,
+		Auth:  authSvc, Store: store, Roots: roots, Gen: gen, Q: q, Bus: bus, Version: version,
 		Libs: libraries.Store{DB: database, Roots: roots, Index: store},
 		Vols: monitor, VAAPI: vaapi, TranscodeLimit: cfg.TranscodeLimit, Meta: meta, Idle: gate, Power: drives,
 		Covers: art, Rescan: watcher.RescanDir, DataDir: dataDir,
@@ -327,6 +347,10 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 	})
 	wg.Add(1) // after api.New, which tells it how to read a track
 	go func() { defer wg.Done(); words.Run(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); lines.Run(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); speech.Run(ctx) }()
 	// No WriteTimeout: SSE and large file streams must not be cut off.
 	// BaseContext ends SSE streams promptly on shutdown. In-flight downloads
 	// (ServeContent ignores ctx) continue until the Shutdown deadline, after
@@ -350,6 +374,7 @@ func run(ctx context.Context, cfg config.Config, ln net.Listener) error {
 		slog.Warn("shutdown", "err", err)
 		srv.Close()
 	}
+	handler.Close()
 	// Stop background work and wait for it before the db closes (deferred).
 	cancel()
 	drained := make(chan struct{})

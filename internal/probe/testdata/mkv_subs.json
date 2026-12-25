@@ -1,0 +1,11 @@
+{
+  "streams": [
+    {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080},
+    {"codec_type": "audio", "codec_name": "aac"},
+    {"codec_type": "subtitle", "codec_name": "subrip"},
+    {"codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle"},
+    {"codec_type": "subtitle", "codec_name": "ASS"},
+    {"codec_type": "subtitle", "codec_name": "dvd_subtitle"}
+  ],
+  "format": {"duration": "90.000000"}
+}

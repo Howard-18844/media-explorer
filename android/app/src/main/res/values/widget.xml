@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Resume</string>
+    <string name="widget_about">What was playing last, and “Surprise me”.</string>
+    <string name="widget_left">%1$s left</string>
+    <string name="widget_surprise">Surprise me</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_nothing">Nothing in progress</string>
+    <string name="widget_signed_out">Not signed in</string>
+    <string name="widget_open">Tap to open the app</string>
+    <string name="widget_away">Server not reachable</string>
+    <string name="widget_unread">Open the app once to show titles</string>
+    <string name="widget_offline">Drive offline</string>
+
+    <!-- The page's light colours; values-night has its dark ones. -->
+    <color name="widget_bg">#f7f7f6</color>
+    <color name="widget_well">#dfdfdd</color>
+    <color name="widget_text">#1b1a18</color>
+    <color name="widget_muted">#59564f</color>
+    <color name="widget_accent">#84601e</color>
+    <color name="widget_accent_fg">#ffffff</color>
+    <color name="widget_dim">#8cf7f7f6</color>
+    <dimen name="widget_radius">20dp</dimen>
+</resources>

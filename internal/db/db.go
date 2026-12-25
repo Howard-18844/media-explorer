@@ -25,14 +25,18 @@ func init() {
 	})
 }
 
+// dsn is how the database at path is opened.
+// _txlock=immediate: every transaction takes the write lock at BEGIN, so a
+// read-then-write transaction waits (busy_timeout) for other writers
+// instead of failing with SQLITE_BUSY_SNAPSHOT when one commits mid-way.
+func dsn(path string) string {
+	return path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"
+}
+
 // Open opens (creating if needed) the database at path in WAL mode and
 // applies pending migrations.
 func Open(path string) (*sql.DB, error) {
-	// _txlock=immediate: every transaction takes the write lock at BEGIN, so a
-	// read-then-write transaction waits (busy_timeout) for other writers
-	// instead of failing with SQLITE_BUSY_SNAPSHOT when one commits mid-way.
-	dsn := path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"
-	d, err := sql.Open("sqlite", dsn)
+	d, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, err
 	}

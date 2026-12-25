@@ -6,6 +6,7 @@
   import { translations } from '../lib/translate.svelte'
   import SfwButton from './SfwButton.svelte'
   import TopMore from './TopMore.svelte'
+  import { uploads } from '../lib/uploads.svelte'
   const LIB_VIEWS: { v: LibraryView; label: string }[] = [
     { v: 'items', label: msg('Items') }, { v: 'folders', label: msg('Folders') }, { v: 'files', label: msg('All files') },
   ]
@@ -76,6 +77,7 @@
     title={translations.on ? (translations.problem ? tx('Translating: ') + translations.problem : tx('Showing Japanese names in traditional Chinese. Click to show them as they are.')) : tx('Show Japanese names in traditional Chinese (nothing is renamed)')}
     onclick={() => translations.toggle()}>訳</button>
   <SfwButton />
+  {#if uploads.target}<button class="iconbtn" aria-label={tx('Upload files')} title={tx('Upload files')} onclick={() => uploads.pick()}><Icon name="upload" size={17} /></button>{/if}
   {#if libView}
     <div class="libview" role="group" aria-label={tx('Library view')}>
       {#each LIB_VIEWS as o (o.v)}

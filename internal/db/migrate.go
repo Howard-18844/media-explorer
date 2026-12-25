@@ -72,12 +72,24 @@ var schemaV21 string
 //go:embed schema_v22.sql
 var schemaV22 string
 
+//go:embed schema_v23.sql
+var schemaV23 string
+
+//go:embed schema_v24.sql
+var schemaV24 string
+
+//go:embed schema_v25.sql
+var schemaV25 string
+
+//go:embed schema_v26.sql
+var schemaV26 string
+
 // steps[i] upgrades user_version i -> i+1; schema.sql is step 0, schema_v2.sql
 // is step 1, and so on.
 var steps = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10,
-	schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22}
+	schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26}
 
-const schemaVersion = 22
+const schemaVersion = 26
 
 // migrate applies each pending step in its own transaction, bumping
 // user_version inside that transaction so a failure leaves the DB at the

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -87,6 +88,10 @@ func (c *Client) Ranking(ctx context.Context, period string) ([]Ranked, error) {
 
 // RunRankings keeps the ranking lists a day fresh until ctx ends.
 func (s *Service) RunRankings(ctx context.Context) {
+	// The new works of followed people and circles are read beside it.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.runReleases(ctx) })
 	for {
 		if err := s.rankingPass(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			slog.Warn("reading DLsite's ranking", "err", err)

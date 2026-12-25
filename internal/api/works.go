@@ -243,6 +243,9 @@ func (s *server) metadataStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	if s.limited != 0 { // the counts are of the whole library
+		st.Found, st.None, st.Waiting = 0, 0, 0
+	}
 	writeJSON(w, http.StatusOK, st)
 }
 

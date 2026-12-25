@@ -354,7 +354,7 @@ func TestEvents_StreamsThumbEvent(t *testing.T) {
 
 func TestEvents_Heartbeat(t *testing.T) {
 	e := newEnv(t)
-	s := &server{Deps: Deps{Bus: e.bus}, hb: 30 * time.Millisecond}
+	s := &server{shared: &shared{}, Deps: Deps{Bus: e.bus}, hb: 30 * time.Millisecond}
 	ts := httptest.NewServer(http.HandlerFunc(s.events))
 	defer ts.Close()
 	resp, err := http.Get(ts.URL)
@@ -470,5 +470,30 @@ func TestThumb_UnprobedCoverVideoQueuesThumb(t *testing.T) {
 	}
 	if n := e.jobCount("probe", id); n != 0 {
 		t.Fatalf("cover queued %d probes", n)
+	}
+}
+
+// The seek sheet is queued as background work, and only for a video of known length.
+func TestSeekSheet(t *testing.T) {
+	e := newEnv(t)
+	v := e.add("a.mp4", "video", 10, 5, false, "")
+	img := e.add("a.jpg", "image", 10, 5, false, "")
+	c := e.login()
+	get := func(id int64, want int) {
+		t.Helper()
+		r := e.get(c, fmt.Sprintf("/api/seek/%d", id))
+		r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("%d: %d want %d", id, r.StatusCode, want)
+		}
+	}
+	get(v, 404)
+	get(img, 404)
+	if _, err := e.db.Exec("UPDATE files SET duration_ms=180000 WHERE id=?", v); err != nil {
+		t.Fatal(err)
+	}
+	get(v, 202)
+	if p, ok := e.jobPrio(v, "seek"); !ok || p != jobs.PrioBackground {
+		t.Fatalf("priority %d", p)
 	}
 }

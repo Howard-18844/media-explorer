@@ -1,6 +1,6 @@
 import { msg, t as tx, locale } from './i18n.svelte'
 import { call, type SearchResult, type TermCount, type TermKind, type TermList, type TermLists } from './api'
-import type { SortBy } from './sort'
+import { SORT_LABELS, type SortBy } from './sort'
 
 export type CreditKind = Exclude<TermKind, 'tag' | 'month'>
 export type Age = 'all' | 'r15' | 'r18' | 'unknown'
@@ -113,6 +113,56 @@ export function opened(s: unknown): { q: string; filters: Filters } {
       progress: oneOf(f.progress, PROGRESS.map((x) => x.v)), subs: f.subs === true, favorite: f.favorite === true, here: f.here === true,
     },
   }
+}
+
+// ---- the rule of a playlist that fills itself ----
+
+// Rule: the parameters of a search, and how much of what it finds, in which order.
+export type Rule = { search: Record<string, string | string[]>; sort?: SortBy; desc?: boolean; limit: number; shuffle?: boolean }
+export type RuleOrder = { sort: SortBy; desc: boolean; limit: number; shuffle: boolean }
+
+export function ruleOf(q: string, f: Filters, folder: string, how: RuleOrder): Rule {
+  const p = new URLSearchParams(searchQuery(q, f, folder))
+  p.delete('limit')
+  const search: Rule['search'] = {}
+  for (const k of new Set(p.keys())) {
+    const v = p.getAll(k)
+    search[k] = v.length > 1 ? v : v[0]
+  }
+  return { search, sort: how.sort, desc: how.desc, limit: how.limit, ...(how.shuffle ? { shuffle: true } : {}) }
+}
+
+// fromRule: a rule as the search page holds it; folder is the one it is limited to ('' is none).
+export function fromRule(rule: Rule): { q: string; filters: Filters; folder: string } {
+  const s = rule.search ?? {}
+  const all = (k: string) => [s[k] ?? []].flat()
+  const one = (k: string) => all(k)[0] ?? ''
+  const range = (from: string, to: string) => ({ from: Number(one(from)) || 0, to: Number(one(to)) || 0 })
+  const split = (k: string) => one(k).split(',')
+  const terms = PICKS.filter((p) => p.kind !== 'tag' && p.kind !== 'month').flatMap((p) => all(p.kind).map((name) => ({ kind: p.kind, name })))
+  return {
+    ...opened({ q: one('q'), filters: {
+      kinds: split('kind'), tags: all('tag'), notTags: all('notag'), terms, any: split('any'), released: all('released'), ages: all('age'), langs: all('lang'),
+      stars: range('stars', 'starsTo'), rating: range('rating', 'ratingTo'), minutes: range('minutes', 'minutesTo'), progress: split('progress'),
+      subs: one('subs') === '1', favorite: one('favorite') === '1', here: one('in') !== '',
+    } }),
+    folder: one('in'),
+  }
+}
+
+// ruleWords: what a rule asks for, filter by filter; folder is how its folder is called.
+export function ruleWords(rule: Rule, folder: (path: string) => string): string[] {
+  const { q, filters, folder: path } = fromRule(rule)
+  const by = SORT_LABELS.find((x) => x.by === (rule.sort ?? 'name'))
+  const order = rule.shuffle || rule.sort === 'random' ? tx('Shuffled, a new order each day')
+    : tx('Sort by') + tx(': ') + (by ? tx(by.label) : '') + (rule.desc ? ' ↓' : ' ↑')
+  return [
+    q && `“${q}”`,
+    ...applied({ ...filters, here: false }).map((a) => (a.out ? tx('Not ') : '') + a.label),
+    path && tx('In {name}', { name: folder(path) }),
+    order,
+    tx('at most {n}', { n: rule.limit }),
+  ].filter(Boolean) as string[]
 }
 
 // ---- what there is to choose ----

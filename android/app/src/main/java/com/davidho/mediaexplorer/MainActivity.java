@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -78,6 +79,7 @@ public class MainActivity extends Activity {
     private volatile float brightness = -1; // -1: follows the phone
     private boolean askedNotify;
     private ValueCallback<Uri[]> chooser; // a file field of the page that waits for its file
+    private String link; // a place in the page that was asked for (the widget), until it is shown
 
     private PlaybackService.Buttons buttons; // the page's own, for the notification
 
@@ -112,8 +114,28 @@ public class MainActivity extends Activity {
             if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('me-native'))", null);
         });
         server = prefs.getString("server", null);
+        // Once: not again when Android rebuilds the window or brings it back from the recent apps.
+        if (saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) link = linkOf(getIntent());
         if (server == null) askServer();
         else openServer();
+    }
+
+    private static String linkOf(Intent i) {
+        String s = i.getStringExtra(ResumeWidget.LINK);
+        return WidgetData.isLink(s) ? s : null;
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String to = linkOf(intent);
+        if (to == null) return;
+        if (web != null && shown && sorry == null && Server.owns(server, web.getUrl())) {
+            // Within the page, so what plays goes on.
+            web.evaluateJavascript("location.hash=" + JSONObject.quote(to), null);
+        } else {
+            link = to;
+            if (server != null) openServer();
+        }
     }
 
     // ---- the page ----
@@ -154,6 +176,7 @@ public class MainActivity extends Activity {
             @Override public void onPageCommitVisible(WebView v, String url) {
                 if (v != web || !Server.owns(server, url)) return;
                 shown = true;
+                link = null;
                 if (sorry != null) root.removeView(sorry);
                 sorry = null;
                 v.setVisibility(View.VISIBLE);
@@ -223,7 +246,7 @@ public class MainActivity extends Activity {
         });
         web.setDownloadListener((url, agent, disposition, mime, length) -> download(url, disposition, mime));
         root.addView(web, full());
-        web.loadUrl(server);
+        web.loadUrl(link == null ? server : server + "/" + link);
     }
 
     private boolean chooseFile(ValueCallback<Uri[]> done, WebChromeClient.FileChooserParams params) {
@@ -748,6 +771,19 @@ public class MainActivity extends Activity {
         super.onPause();
         // The page is left running, so sound goes on with the screen off.
         CookieManager.getInstance().flush();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        // The home screen is what is looked at now: the widget hears of what was just played.
+        Context app = getApplicationContext();
+        if (web != null && shown && Server.owns(server, web.getUrl())) {
+            String from = server;
+            web.evaluateJavascript("JSON.stringify([localStorage.getItem('me.sfw'),document.documentElement.lang])", said -> {
+                ResumeWidget.seen(app, from, said);
+                ResumeWidget.update(app);
+            });
+        } else ResumeWidget.update(app);
     }
 
     @Override protected void onDestroy() {

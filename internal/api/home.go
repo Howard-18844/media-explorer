@@ -358,7 +358,8 @@ func (s *server) because(sh *ownedWorks, ranked []recommend.Pick, add func(homeR
 func (d *Deps) homeSigns(uid int64) (hard, soft string, err error) {
 	err = d.Store.DB.QueryRow(`SELECT
 		COALESCE((SELECT value FROM user_settings WHERE user_id=?1 AND key=?2),'')
-			||'|'||COALESCE((SELECT group_concat(name) FROM blocked_tags WHERE user_id=?1),''),
+			||'|'||COALESCE((SELECT group_concat(name) FROM blocked_tags WHERE user_id=?1),'')
+			||'|'||(SELECT limited FROM users WHERE id=?1)||COALESCE((SELECT group_concat(root||'/'||rel, '//') FROM account_folders WHERE user_id=?1),''),
 		(SELECT count(*)||','||total(added_at) FROM favorites WHERE user_id=?1)
 			||'|'||(SELECT count(*)||','||total(stars*rowid) FROM ratings WHERE user_id=?1)
 			||'|'||(SELECT count(*)||','||total(plays) FROM play_history WHERE user_id=?1)

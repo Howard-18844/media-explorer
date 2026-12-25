@@ -49,6 +49,8 @@ func (s *server) registerSubs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/subs/add", s.addSub)
 	mux.HandleFunc("DELETE /api/subs/added/{id}", s.deleteSub)
 	mux.HandleFunc("GET /api/subs/matches", s.subMatches)
+	mux.HandleFunc("GET /api/subs/online", s.searchOnline) // subs_online.go
+	mux.HandleFunc("POST /api/subs/online", s.keepOnline)
 	mux.Handle("PUT /api/subs/link", s.adminOnly(s.linkSub))
 	mux.HandleFunc("PUT /api/subs/offset", s.offsetSub)
 	mux.HandleFunc("GET /api/subs/translation", s.getTranslation)
@@ -152,20 +154,28 @@ func (s *server) tracksOf(ctx context.Context, row index.FileRow, u auth.User) (
 			out = append(out, t)
 		}
 	}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id, name, format, user_id FROM subtitle_added WHERE root=? AND rel=? ORDER BY id`, row.Root, row.Rel)
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id, name, format, user_id, heard, at FROM subtitle_added WHERE root=? AND rel=? ORDER BY heard, id`, row.Root, row.Rel)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, owner int64
+		var id, owner, at int64
 		var name, format string
-		if err := rows.Scan(&id, &name, &format, &owner); err != nil {
+		var heard bool
+		if err := rows.Scan(&id, &name, &format, &owner, &heard, &at); err != nil {
 			return nil, err
 		}
 		n := strconv.FormatInt(id, 10)
-		out = append(out, subTrack{ID: "a" + n, Label: name, Format: format, From: "added",
-			URL:     "/api/subtitle/" + strconv.FormatInt(row.ID, 10) + "?added=" + n,
+		lang, again := "", ""
+		if heard { // "From the sound (ja).srt" says which
+			// Made again, it has the same id: another address, so no kept copy is shown.
+			again = "&at=" + strconv.FormatInt(at, 10)
+			_, after, _ := strings.Cut(name, "(")
+			lang, _, _ = strings.Cut(after, ")")
+		}
+		out = append(out, subTrack{ID: "a" + n, Label: name, Lang: lang, Heard: heard, Format: format, From: "added",
+			URL:     "/api/subtitle/" + strconv.FormatInt(row.ID, 10) + "?added=" + n + again,
 			Untimed: format == "txt", Removable: u.IsAdmin || owner == u.ID})
 	}
 	if err := rows.Err(); err != nil {
@@ -261,53 +271,17 @@ func (s *server) addSub(w http.ResponseWriter, r *http.Request) {
 	if utf8.RuneCountInString(name) > 200 {
 		name = string([]rune(name)[:200])
 	}
-	_, ext := splitExt(name)
 	body, err := io.ReadAll(file)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "the file did not arrive whole")
 		return
 	}
-	text := decodeSub(body, charset)
-	if !addExts[ext] || strings.IndexByte(string(text), 0) >= 0 {
-		writeErr(w, http.StatusUnsupportedMediaType, "Add an SRT, VTT, ASS, LRC or text file.")
-		return
-	}
-	format := subs.Format(string(text))
-	vtt, err := s.textVTT(r.Context(), text, format, name)
-	if err != nil {
-		writeSubErr(w, r, err)
-		return
-	}
-	if len(subs.ParseVTT(string(vtt))) == 0 {
-		writeErr(w, http.StatusUnprocessableEntity, "there are no lines in this file")
+	text, format, ok := s.readAdded(w, r, name, body, charset)
+	if !ok {
 		return
 	}
 	if !beside {
-		var id int64
-		err := s.Store.DB.QueryRow(`INSERT INTO subtitle_added(root,rel,name,format,charset,body,user_id,at)
-			SELECT ?,?,?,?,?,?,?,?
-			WHERE (SELECT COUNT(*) FROM subtitle_added WHERE root=? AND rel=?) < ?
-			AND (SELECT COALESCE(SUM(length(body)),0) FROM subtitle_added WHERE user_id=?) + ? <= ?
-			RETURNING id`, row.Root, row.Rel, name, format, charset, body, u.ID, time.Now().UnixMilli(),
-			row.Root, row.Rel, maxAddedPerFile, u.ID, len(body), maxAddedBytes).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) { // one of the two limits
-			var n int
-			if err := s.Store.DB.QueryRow(`SELECT COUNT(*) FROM subtitle_added WHERE root=? AND rel=?`, row.Root, row.Rel).Scan(&n); err != nil {
-				internalErr(w, "keeping a subtitle file", err)
-				return
-			}
-			msg := msgAddedQuota
-			if n >= maxAddedPerFile {
-				msg = msgAddedFull
-			}
-			writeErr(w, http.StatusRequestEntityTooLarge, msg)
-			return
-		}
-		if err != nil {
-			internalErr(w, "keeping a subtitle file", err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"id": "a" + strconv.FormatInt(id, 10)})
+		s.keepAdded(w, row, u, name, format, charset, body)
 		return
 	}
 	// Only what the list would then show may be saved.
@@ -357,6 +331,57 @@ func (s *server) addSub(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"saved": saved})
+}
+
+// readAdded is body as text and its format, when it may be added under name;
+// else it has answered.
+func (s *server) readAdded(w http.ResponseWriter, r *http.Request, name string, body []byte, charset string) ([]byte, string, bool) {
+	_, ext := splitExt(name)
+	text := decodeSub(body, charset)
+	if !addExts[ext] || strings.IndexByte(string(text), 0) >= 0 {
+		writeErr(w, http.StatusUnsupportedMediaType, "Add an SRT, VTT, ASS, LRC or text file.")
+		return nil, "", false
+	}
+	format := subs.Format(string(text))
+	vtt, err := s.textVTT(r.Context(), text, format, name)
+	if err != nil {
+		writeSubErr(w, r, err)
+		return nil, "", false
+	}
+	if len(subs.ParseVTT(string(vtt))) == 0 {
+		writeErr(w, http.StatusUnprocessableEntity, "there are no lines in this file")
+		return nil, "", false
+	}
+	return text, format, true
+}
+
+// keepAdded keeps a file in the app for row, within the limits, and answers.
+func (s *server) keepAdded(w http.ResponseWriter, row index.FileRow, u auth.User, name, format, charset string, body []byte) {
+	var id int64
+	err := s.Store.DB.QueryRow(`INSERT INTO subtitle_added(root,rel,name,format,charset,body,user_id,at)
+		SELECT ?,?,?,?,?,?,?,?
+		WHERE (SELECT COUNT(*) FROM subtitle_added WHERE root=? AND rel=? AND heard=0) < ?
+		AND (SELECT COALESCE(SUM(length(body)),0) FROM subtitle_added WHERE user_id=? AND heard=0) + ? <= ?
+		RETURNING id`, row.Root, row.Rel, name, format, charset, body, u.ID, time.Now().UnixMilli(),
+		row.Root, row.Rel, maxAddedPerFile, u.ID, len(body), maxAddedBytes).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) { // one of the two limits
+		var n int
+		if err := s.Store.DB.QueryRow(`SELECT COUNT(*) FROM subtitle_added WHERE root=? AND rel=? AND heard=0`, row.Root, row.Rel).Scan(&n); err != nil {
+			internalErr(w, "keeping a subtitle file", err)
+			return
+		}
+		msg := msgAddedQuota
+		if n >= maxAddedPerFile {
+			msg = msgAddedFull
+		}
+		writeErr(w, http.StatusRequestEntityTooLarge, msg)
+		return
+	}
+	if err != nil {
+		internalErr(w, "keeping a subtitle file", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": "a" + strconv.FormatInt(id, 10)})
 }
 
 // addedVTT is an added file of row as WebVTT.
@@ -411,6 +436,18 @@ func (s *server) deleteSub(w http.ResponseWriter, r *http.Request) {
 			internalErr(w, "removing a subtitle file", err)
 			return
 		}
+	}
+	// The one made from the sound: it is no longer "made" once it is gone.
+	if _, err := s.Store.DB.Exec(`DELETE FROM hear_tasks WHERE root=? AND rel=? AND state='done'
+		AND EXISTS(SELECT 1 FROM subtitle_added WHERE id=? AND heard=1)`, root, rel, id); err != nil {
+		internalErr(w, "removing a subtitle file", err)
+		return
+	}
+	// Its words for searching too. The whole database: a limited account only
+	// sees that table through a view.
+	if _, err := s.whole.DB.Exec(`DELETE FROM sub_texts WHERE root=? AND rel=? AND track=?`, root, rel, key); err != nil {
+		internalErr(w, "removing a subtitle file", err)
+		return
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM subtitle_added WHERE id=?`, id); err != nil {
 		internalErr(w, "removing a subtitle file", err)

@@ -269,11 +269,17 @@ func (s *server) getZip(w http.ResponseWriter, r *http.Request) {
 // openZip serves a link from postZip. Like /api/open it needs no session.
 func (s *server) openZip(w http.ResponseWriter, r *http.Request) {
 	paths, user, ok := s.zips.get(r.PathValue("token"))
+	var of *server
+	if ok {
+		var err error
+		of, err = s.forLink(user)
+		ok = err == nil
+	}
 	if !ok {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	s.sendZip(w, r, paths, user)
+	of.sendZip(w, r, paths, user)
 }
 
 func (s *server) sendZip(w http.ResponseWriter, r *http.Request, paths []string, user int64) {

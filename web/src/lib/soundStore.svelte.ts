@@ -1,6 +1,7 @@
 // The user's sound settings: used at once from this device's copy, kept on the server so they
 // follow the user, and sent again later when the server could not be reached.
 import { call } from './api'
+import type { Silences } from './silence'
 import { clean, mergeHearing, mergeLoops, type SoundSettings } from './soundSettings'
 
 const KEY = 'me.sound'
@@ -9,6 +10,8 @@ type Reply = { user: string; sound: Partial<SoundSettings> }
 type Kept = { user: string; sound: Partial<SoundSettings>; unsent: (keyof SoundSettings)[]; server?: Partial<SoundSettings> }
 
 export const loudness = (path: string) => call<{ path: string; lufs: number | null; measured: number; total: number }>('GET', '/api/loudness?path=' + encodeURIComponent(path))
+
+export const silences = (path: string) => call<Silences>('GET', '/api/silences?path=' + encodeURIComponent(path))
 
 export class SoundStore {
   s = $state.raw<SoundSettings>(clean(null))

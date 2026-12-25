@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path"
+
+	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 // UpPlan says what moving something up one level would do.
@@ -73,6 +75,10 @@ func (s *Service) planUp(p place, contents bool) (UpPlan, []upItem, error) {
 	taken := map[string]bool{}
 	var items []upItem
 	for _, e := range entries {
+		if volumes.IsUpload(e.Name()) {
+			pl.Count-- // called off when the emptied folder goes
+			continue
+		}
 		as := e.Name()
 		// A folder inside with the folder's own name gets it once the outer
 		// one has made way.

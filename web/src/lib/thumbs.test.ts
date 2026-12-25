@@ -62,6 +62,7 @@ describe('thumbs', () => {
     expect(parseAsset('/api/thumb/12?k=ab&v=256')).toEqual({ id: 12, v: '256' })
     expect(parseAsset('/api/art/7?k=ab&v=512')).toEqual({ id: 7, v: 'art512' })
     expect(parseAsset('/api/sprite/9?k=ab')).toEqual({ id: 9, v: 'sprite' })
+    expect(parseAsset('/api/seek/9?k=ab')).toEqual({ id: 9, v: 'seek' })
     expect(parseAsset('/api/file/9')).toBeNull()
   })
 })

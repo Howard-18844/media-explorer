@@ -82,14 +82,15 @@ func (t *tickets) drop(user int64) {
 	}
 }
 
-func (t *tickets) file(tok string) (int64, bool) {
+// file answers which file a link is for, and whose it is.
+func (t *tickets) file(tok string) (file, user int64, ok bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	v, ok := t.m[tok]
 	if !ok || t.clock().After(v.until) {
-		return 0, false
+		return 0, 0, false
 	}
-	return v.file, true
+	return v.file, v.user, true
 }
 
 // postTicket answers with a link that opens one media or subtitle file. The
@@ -119,12 +120,18 @@ func (s *server) postTicket(w http.ResponseWriter, r *http.Request) {
 
 // open serves the file of a link. It is the one media route without a session.
 func (s *server) open(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.links.file(r.PathValue("token"))
+	id, user, ok := s.links.file(r.PathValue("token"))
+	var of *server
+	if ok {
+		var err error
+		of, err = s.forLink(user)
+		ok = err == nil
+	}
 	if !ok {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	s.serveFile(&playing{w, s.Idle}, r, id)
+	of.serveFile(&playing{w, s.Idle}, r, id)
 }
 
 // playing counts a file sent to another player as use of the app for as long

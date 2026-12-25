@@ -139,6 +139,9 @@ func badPieceQuery(q url.Values) string {
 	case q.Get("vcopy") != "" && q.Get("vcopy") != "0" && q.Get("vcopy") != "1":
 		return "invalid vcopy"
 	}
+	if _, ok := audioParam(q); !ok {
+		return "invalid audio"
+	}
 	return ""
 }
 
@@ -148,6 +151,7 @@ func pieceOpts(row index.FileRow, q url.Values) (o transcodeOpts, msg string) {
 		return o, msg
 	}
 	o = transcodeOpts{Pieces: true, AudioOnly: row.Kind == media.KindAudio, VCopy: q.Get("vcopy") == "1"}
+	o.Audio, _ = audioParam(q)
 	if q.Get("mode") == "remux" {
 		o.VCopy, o.ACopy = true, true
 	}
@@ -209,12 +213,22 @@ func (s *server) pieceSpec(w http.ResponseWriter, r *http.Request) (sp pieces.Sp
 		return
 	}
 	vcodec, acodec, _ := s.codecs(row.ID)
+	_, track, found := s.wantedAudio(w, r, row, abs)
+	if !found {
+		return
+	}
+	if track != "" {
+		acodec = track
+	}
 	o.HEVC, o.ADTS = vcodec == "hevc", o.ACopy && adts(row, acodec)
 	sp = pieces.Spec{
 		Key:   fmt.Sprintf("%d|%s|%s|v%t|a%t|%d", row.ID, abs, ver, o.VCopy, o.ACopy, o.Height),
 		Copy:  !full,
 		Slots: s.remuxSem,
 		Same:  func() bool { v, err := version(abs); return err == nil && v == ver },
+	}
+	if o.Audio > 0 {
+		sp.Key += fmt.Sprintf("|a%d", o.Audio)
 	}
 	transfer := ""
 	if full {
@@ -408,7 +422,7 @@ func hlsPlaylist(sp pieces.Spec, row index.FileRow, q url.Values, ver string) (s
 		return "", false
 	}
 	own := url.Values{"k": {ver}}
-	for _, k := range []string{"mode", "vcopy", "q", "v"} {
+	for _, k := range []string{"mode", "vcopy", "q", "v", "audio"} {
 		if q.Has(k) {
 			own.Set(k, q.Get(k))
 		}

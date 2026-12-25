@@ -46,6 +46,7 @@ type User struct {
 	ID       int64
 	Username string
 	IsAdmin  bool
+	Limited  bool // sees only some folders (limits.go)
 }
 
 type Service struct {
@@ -60,6 +61,8 @@ type Service struct {
 
 	thMu     sync.Mutex
 	failures map[string][]time.Time
+	guesses  map[int64][]time.Time // wrong codes of the app, per account (otp.go)
+	used     map[int64][]usedStep  // codes of the app used lately (otp.go)
 }
 
 func (s *Service) now() time.Time {
@@ -186,7 +189,20 @@ func (s *Service) getDummy() []byte {
 	return s.dummyHash
 }
 
+// nameKey is what the tries for one name are counted under.
+func nameKey(username string) string {
+	sum := sha256.Sum256([]byte(username))
+	return "u:" + hex.EncodeToString(sum[:])
+}
+
+// Login is LoginCode without a code.
 func (s *Service) Login(username, password, ip string) (token, csrf string, u User, err error) {
+	return s.LoginCode(username, password, "", ip)
+}
+
+// LoginCode signs in. An account with two-step login also needs a code of its
+// authenticator app or a spare one (otp.go).
+func (s *Service) LoginCode(username, password, code, ip string) (token, csrf string, u User, err error) {
 	ikey := "i:" + ip
 	name, nerr := normUsername(username)
 	if nerr != nil {
@@ -198,8 +214,7 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 		return "", "", User{}, ErrBadCredentials
 	}
 	username = name
-	sum := sha256.Sum256([]byte(username))
-	ukey := "u:" + hex.EncodeToString(sum[:])
+	ukey := nameKey(username)
 	// Reserve the attempt atomically BEFORE the slow bcrypt compare so a
 	// parallel burst cannot exceed the limit. Only credential failures keep
 	// the reservation: a success or a server-side error gives it back.
@@ -216,9 +231,12 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 		id      int64
 		hash    string
 		isAdmin int
+		secret  string
+		otpOn   int
+		last    int64
 	)
-	qerr := s.DB.QueryRow(`SELECT id, pass_hash, is_admin FROM users WHERE username = ?`, username).
-		Scan(&id, &hash, &isAdmin)
+	qerr := s.DB.QueryRow(`SELECT id, pass_hash, is_admin, otp_secret, otp_on, otp_last FROM users WHERE username = ?`, username).
+		Scan(&id, &hash, &isAdmin, &secret, &otpOn, &last)
 	switch {
 	case errors.Is(qerr, sql.ErrNoRows):
 		bcrypt.CompareHashAndPassword(s.getDummy(), []byte(password))
@@ -230,6 +248,22 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		return "", "", User{}, ErrBadCredentials
 	}
+	if otpOn != 0 {
+		// Asking for the code is not a failed try. It clears nothing either:
+		// that would give whoever has the password endless guesses at codes.
+		if code = cleanCode(code); code == "" {
+			giveBack()
+			return "", "", User{}, ErrCodeNeeded
+		}
+		ok, err := s.useCode(id, secret, last, code)
+		if err != nil {
+			giveBack()
+			return "", "", User{}, err
+		}
+		if !ok {
+			return "", "", User{}, ErrWrongCode
+		}
+	}
 
 	token, csrf, err = newPair()
 	if err != nil {
@@ -239,10 +273,18 @@ func (s *Service) Login(username, password, ip string) (token, csrf string, u Us
 	now := s.now()
 	// Opportunistic cleanup of expired sessions.
 	s.DB.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix())
-	if _, err = s.DB.Exec(`INSERT INTO sessions(token_hash, user_id, csrf, expires_at) VALUES(?,?,?,?)`,
-		hashToken(token), id, csrf, now.Add(SessionLifetime).Unix()); err != nil {
+	// Not if the password or two-step login changed since they were read: that
+	// ended the other sessions, and this one must not come after.
+	res, err := s.DB.Exec(`INSERT INTO sessions(token_hash, user_id, csrf, expires_at)
+		SELECT ?, id, ?, ? FROM users WHERE id=? AND pass_hash=? AND otp_on=?`,
+		hashToken(token), csrf, now.Add(SessionLifetime).Unix(), id, hash, otpOn)
+	if err != nil {
 		giveBack()
 		return "", "", User{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		giveBack()
+		return "", "", User{}, errors.Join(err, ErrBadCredentials)
 	}
 	s.clearFailures(ukey)
 	s.release(ikey, at)
@@ -350,9 +392,9 @@ func (s *Service) lookup(token string) (User, string, error) {
 		exp     int64
 		isAdmin int
 	)
-	err := s.DB.QueryRow(`SELECT u.id, u.username, u.is_admin, s.csrf, s.expires_at
+	err := s.DB.QueryRow(`SELECT u.id, u.username, u.is_admin, u.limited, s.csrf, s.expires_at
 		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`, hashToken(token)).
-		Scan(&u.ID, &u.Username, &isAdmin, &csrf, &exp)
+		Scan(&u.ID, &u.Username, &isAdmin, &u.Limited, &csrf, &exp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, "", ErrNoSession
 	}

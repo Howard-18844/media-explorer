@@ -37,7 +37,9 @@ func (s *server) getHelpers(w http.ResponseWriter, r *http.Request) {
 	var out helpersState
 	var err error
 	if out.Settings, err = s.Helpers.Settings(); err == nil {
-		out.UsedBytes, out.Count, err = s.Helpers.Used()
+		if s.limited == 0 { // it is of the whole library
+			out.UsedBytes, out.Count, err = s.Helpers.Used()
+		}
 	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")

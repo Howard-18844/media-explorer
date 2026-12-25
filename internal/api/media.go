@@ -14,9 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/davidho/media-explorer/internal/auth"
+	"github.com/davidho/media-explorer/internal/events"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
 	"github.com/davidho/media-explorer/internal/thumbs"
+	"github.com/davidho/media-explorer/internal/volumes"
 )
 
 const immutableCache = "private, max-age=31536000, immutable"
@@ -58,6 +61,7 @@ func (s *server) registerMedia(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/art/{id}", s.art)
 	mux.HandleFunc("GET /api/sprite/{id}", s.sprite)
 	mux.HandleFunc("GET /api/preview/{id}", s.preview)
+	mux.HandleFunc("GET /api/seek/{id}", s.seekSheet)
 	mux.HandleFunc("GET /api/events", s.events)
 }
 
@@ -251,6 +255,21 @@ func (s *server) sprite(w http.ResponseWriter, r *http.Request) {
 	s.serveVariant(w, r, row, thumbs.Sprite)
 }
 
+// seekSheet serves the small pictures for the seek bar, made only for videos
+// somebody opens.
+func (s *server) seekSheet(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.rowByID(w, r)
+	if !ok {
+		return
+	}
+	// Without a length there is no telling where the frames would be.
+	if row.IsDir || row.Kind != media.KindVideo || row.DurationMs <= 0 {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	s.serveVariant(w, r, row, thumbs.Seek)
+}
+
 func (s *server) preview(w http.ResponseWriter, r *http.Request) {
 	row, ok := s.rowByID(w, r)
 	if !ok {
@@ -277,11 +296,53 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request) {
 	s.serveVariant(w, r, row, thumbs.V2048)
 }
 
+// seesEvent reports whether an event is of a place the user may see. Events
+// without one hold only a number.
+func (s *server) seesEvent(ev events.Event) bool {
+	if s.limited == 0 {
+		return true
+	}
+	switch d := ev.Data.(type) {
+	case string:
+		root, rel, _ := strings.Cut(d, "/")
+		return s.sees(root, rel)
+	case volumes.Volume:
+		return s.sees(d.Root, d.Rel)
+	case int64, thumbs.Ready:
+		return true
+	}
+	return false
+}
+
 // events streams bus events as SSE with a comment heartbeat.
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	limits := s.shared.limits.Load()
+	// Its limits may have changed since this server was chosen for it.
+	if me, ok := auth.UserFrom(r.Context()); ok {
+		if u, err := s.Auth.User(me.ID); err != nil || u.Limited != (s.limited != 0) {
+			writeErr(w, http.StatusServiceUnavailable, "try again")
+			return
+		}
+	}
+	// The session was looked at before the stream; it is again whenever one has
+	// ended and at every heartbeat. A page signed out gets 401 when it connects
+	// again, after which an EventSource gives up.
+	ended := s.whenEnded()
+	cookie, cerr := r.Cookie(auth.CookieName)
+	signedOut := func() bool {
+		if cerr != nil || s.Auth == nil {
+			return false
+		}
+		_, err := s.Auth.CSRF(cookie.Value)
+		return errors.Is(err, auth.ErrNoSession)
+	}
+	if signedOut() {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	ch, unsub := s.Bus.Subscribe()
@@ -302,9 +363,19 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case ev, open := <-ch:
-			if !open {
+		case <-ended:
+			ended = s.whenEnded()
+			if signedOut() {
 				return
+			}
+		case ev, open := <-ch:
+			// What accounts may see has changed: the page connects again, and is
+			// then answered with its new limits.
+			if !open || s.shared.limits.Load() != limits {
+				return
+			}
+			if !s.seesEvent(ev) {
+				continue
 			}
 			data, err := json.Marshal(ev.Data)
 			if err != nil {
@@ -315,6 +386,9 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			}
 			fl.Flush()
 		case <-tick.C:
+			if signedOut() {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return
 			}

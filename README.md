@@ -102,6 +102,33 @@ Keys, limits and the proxy are set by an admin in **Settings**, are kept on the 
 
 **訳** in the toolbar shows Japanese names of folders and files in traditional Chinese (NVIDIA key needed). Nothing is renamed; each name is translated once and kept, so it costs nothing to show again.
 
+## Subtitles from the sound
+
+The server can write down what is said in a song, a voice work or a video, with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). It is free, runs on your own machine and the sound is sent nowhere else. The Docker image has the program in it (outside Docker: put `whisper-cli` in `PATH`, or set `ME_WHISPER` to it).
+
+1. As an admin, open **Settings → Sound and subtitles**, choose a model and press **Download** (150 to 600 MB from huggingface.co, through your proxy if one is set). Kotoba is the one for Japanese; the others know more languages.
+2. While something plays, open the subtitle menu and press **Make subtitles**. For a whole folder, **For the whole work** does the files that have no subtitles, while nobody uses the app.
+
+It is slow on a small CPU: an hour of sound can take hours. It also mishears, above all whispers and sound effects. The work is done in parts of five minutes, so a restart loses little. A file you asked for is done at once; the app waits while a video is being converted.
+
+**A faster second computer** can do the work instead. On it, start whisper.cpp's server with the two model files (the same ones the app downloads, from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) and [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad)):
+
+```sh
+whisper-server -m ggml-large-v3-turbo-q5_0.bin --host 0.0.0.0 --port 8080 \
+  --inference-path /v1/audio/transcriptions \
+  --vad -vm ggml-silero-v6.2.0.bin -vt 0.3 -vp 200
+```
+
+Then enter `http://<its address>:8080` in the same settings and press **Test**. When it can't be reached, this server does the work if a model is downloaded here, else it waits. The server has no password of its own: run it only on your home network.
+
+**Chinese subtitles for ASMR.** A PC with an NVIDIA card (about 5 GB of its memory) can write Traditional Chinese straight from Japanese voices, also whispered ones, with the [ChickenRice](https://github.com/TransWithAI/Faster-Whisper-TransWithAI-ChickenRice) model:
+
+1. On the PC (Windows, Python 3.12), double-click `tools/asmr/start.bat`. The first time it downloads about 5 GB from pypi.org and huggingface.co. Allow it on private networks when Windows asks, and leave its window open.
+2. In the same settings, under **A computer for ASMR**, enter `http://<the PC's address>:8790` and press **Test**.
+3. In the subtitle menu choose **Japanese to Chinese, for ASMR** and press **Make subtitles**.
+
+The PC need not stay on. Files wait on the server, which looks for the PC every two minutes, and finished subtitles stay on the server. The card is freed after ten minutes without work. To start it with Windows, put a shortcut to `start.bat` in the folder that `shell:startup` opens. It has no password and only answers the home network.
+
 ## Android app
 
 The app in `android/` shows the server's page and adds what a browser can't: MX Player Pro, volume and brightness swipes, and playing with the screen off, with controls on the lock screen. It needs Android 8 or later.

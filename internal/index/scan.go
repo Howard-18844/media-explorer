@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/config"
@@ -31,6 +32,7 @@ type Scanner struct {
 	Q          *jobs.Queue
 	Bus        *events.Bus
 	ShowHidden bool
+	onUpload   atomic.Value // a func; not a typed atomic, as the Watcher copies the Scanner
 	// Gate, when set, keeps offline volumes out of scans. nil means every
 	// volume is online and normal roots behave as in Phase 1.
 	Gate Gate
@@ -89,6 +91,10 @@ func (s *Scanner) markOffline(root config.Root, name, reason string) {
 		s.Gate.MarkOffline(root.Name, name, reason)
 	}
 }
+
+// OnUpload has f told of every unfinished upload a scan comes across. It must
+// take no lock a scan may be under.
+func (s *Scanner) OnUpload(f func(path string, fi fs.FileInfo)) { s.onUpload.Store(f) }
 
 // isTrickplay reports whether a folder holds Jellyfin's seek-preview images
 // ("Movie.trickplay"). They are never indexed, whatever ShowHidden says.
@@ -304,7 +310,12 @@ func (s *Scanner) ScanDir(ctx context.Context, root config.Root, rel string, rec
 
 	for _, ent := range entries {
 		name := ent.Name()
-		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) || volumes.InTrash(root, joinRel(rel, name)) {
+		if f, _ := s.onUpload.Load().(func(string, fs.FileInfo)); f != nil && volumes.IsUpload(name) {
+			if fi, err := ent.Info(); err == nil {
+				f(filepath.Join(abs, name), fi)
+			}
+		}
+		if (!s.ShowHidden && strings.HasPrefix(name, ".")) || (ent.IsDir() && isTrickplay(name)) || volumes.IsUpload(name) || volumes.InTrash(root, joinRel(rel, name)) {
 			continue
 		}
 		info, err := s.info(ent) // lstat-based

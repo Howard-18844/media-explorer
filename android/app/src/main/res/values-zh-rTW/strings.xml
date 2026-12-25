@@ -105,4 +105,15 @@
     <string name="hidden_title">隱藏的標題</string>
     <string name="dl_space">空間不足：還需要 %1$d MB。</string>
     <string name="cannot_play">沒有伺服器時，這支手機無法播放這個檔案。</string>
+    <string name="sound_track">音軌</string>
+    <string name="track_n">音軌 %1$d</string>
+    <string name="mono">單聲道</string>
+    <string name="stereo">立體聲</string>
+    <string name="channels_n">%1$d 聲道</string>
+    <string name="bookmark">加書籤</string>
+    <string name="bookmarks">書籤</string>
+    <string name="bookmark_saved">已在 %1$s 加入書籤</string>
+    <string name="bookmark_failed">無法儲存書籤。</string>
+    <string name="no_bookmarks">此影片沒有書籤。</string>
+    <string name="undo">復原</string>
 </resources>

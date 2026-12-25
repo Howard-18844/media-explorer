@@ -101,6 +101,35 @@ func TestSearch_Filters(t *testing.T) {
 	}
 }
 
+// Text subtitles inside a video count as a subtitle file beside it does.
+func TestSearch_SubtitlesInside(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	for _, d := range []string{"In", "In/Deep", "None"} {
+		e.add(d, "dir", 0, 1, false, "")
+	}
+	for rel, n := range map[string]any{"In/Deep/with.mkv": 1, "In/Deep/pictures.mkv": 0, "In/.hidden.mkv": 1, "None/unknown.mkv": nil, "None/plain.mkv": 0} {
+		e.exec(`UPDATE files SET text_subs=? WHERE id=?`, n, e.add(rel, "video", 1, 1, false, ""))
+	}
+	check := func(c *client) {
+		t.Helper()
+		for q, want := range map[string]string{"subs=1&kind=video": "with.mkv", "subs=1&kind=dir": "Deep In"} {
+			got := names(c.search(q).Entries)
+			sort.Strings(got)
+			if strings.Join(got, " ") != want {
+				t.Errorf("%s: %v, want %s", q, got, want)
+			}
+		}
+	}
+	check(c)
+	// An account limited to folders asks views, where no index can be named.
+	var a account
+	if code := c.decode("POST", "/api/users", `{"username":"kid","password":"password123","isAdmin":false,"limited":true,"folders":["media/In"]}`, &a); code != 200 {
+		t.Fatal(code)
+	}
+	check((&limitedLib{env: e}).signIn())
+}
+
 func TestSearch_Sorts(t *testing.T) {
 	_, c := shelf(t)
 	c.putJSON("/api/rating", map[string]any{"path": "media/ASMR/C", "stars": 2})

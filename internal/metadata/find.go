@@ -181,7 +181,12 @@ func (c *Client) Cover(ctx context.Context, p string) ([]byte, string, error) {
 // dlSearch is the results page of one of DLsite's shops ("" for none).
 func (c *Client) dlSearch(ctx context.Context, site, q string) (string, error) {
 	// "+" for a space: "%20" is answered with 403
-	b, err := c.get(ctx, c.DLsite+"/"+site+"/fsr/ajax/=/language/jp/keyword/"+url.QueryEscape(q)+"/per_page/30")
+	return c.dlResults(ctx, site, url.QueryEscape(q)+"/per_page/30")
+}
+
+// dlResults is the list of results for the rest of a search address.
+func (c *Client) dlResults(ctx context.Context, site, search string) (string, error) {
+	b, err := c.get(ctx, c.DLsite+"/"+site+"/fsr/ajax/=/language/jp/keyword/"+search)
 	if errors.Is(err, ErrNotFound) {
 		return "", nil
 	}

@@ -56,6 +56,7 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 67 | MKVs the phone can't decode (10-bit) play with picture, not only sound | Partly | App 1.1.1 switches to a converted picture; works on an emulator, not checked on the ZX707 yet |
 | 68 | Videos start horizontal; only a Rotate button makes them vertical, not turning the phone | Partly | App 1.1.1; works on an emulator, not checked on the ZX707 yet |
 | 69 | Button in the player to switch its words between traditional Chinese and English | Partly | Website and app 1.1.1, one shared choice; works on an emulator, not checked on the ZX707 yet |
+| 74 | Choose the sound track of a video that has several (Japanese, English, commentary); its language is remembered | Partly | Website: More → Sound track, checked in Chrome. Android: in the Subtitles panel, works on an emulator (sound not heard), not checked on a phone; iPhone not checked |
 
 ## Search
 
@@ -104,10 +105,10 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | 39 | Work card: RJ code and age badges on the cover, circle, duration, CV line, tag pills | kikoeta | Done |
 | 40 | Work page: small cover, stars with average, copyable RJ chip, circle/CV chips, track tree, "similar works" | kikoeta | Done |
 | 41 | Player: speed, A-B loop, equaliser, loudness boost, volume cap, sleep timer with fade-out | kikoeta | Done |
-| 42 | Lyrics/subtitles: time offset, floating lyrics, online matching | kikoeta | Partly (Offset, floating lyrics and finding files in your folders; no online matching) |
+| 42 | Lyrics/subtitles: time offset, floating lyrics, online matching | kikoeta | Done (Offset, floating lyrics, files found in your folders, and lyrics of songs from lrclib.net; it has hardly any voice works) |
 | 43 | Offline downloads, ZIP export, text viewer with encoding switch | kikoeta | Done |
 | 44 | Sort by rating, duration, random; SFW mode; tag blocklist | kikoeta | Done |
-| 45 | Filter bar: CV, circle, age, language, rating range, progress, tags any/all | preen | Partly ("Has subtitles" sees separate files only, not those inside videos) |
+| 45 | Filter bar: CV, circle, age, language, rating range, progress, tags any/all | preen | Done ("Has subtitles" also sees text subtitles inside videos; ones made of pictures do not count) |
 | 46 | Language editions linked, showing which ones you own | preen | Partly (Only tried with made-up answers, not the real DLsite) |
 | 47 | Safe file actions: deleted files go to a `Delete` folder | preen | Done (Can be put back; emptied only by you) |
 | 48 | Folder rename templates (`{rj} {title} {circle}`) | preen | Done |
@@ -118,8 +119,26 @@ Status: **Done** (built and pushed) · **Partly** (some of it works; what is mis
 | # | Feature | Status |
 |---|---------|--------|
 | 50 | Offline downloads (phone) | Partly (App 1.3.0; works on an emulator, not checked on the ZX707 yet) |
-| 51 | Text and PDF viewer | Done (In the app a PDF opens in another app) |
+| 51 | Text and PDF viewer | Done (PDFs show in the app too; on a phone whose Android System WebView is old, another app opens them) |
 | 52 | Subtitle import and translation | Partly (As 26) |
 | 53 | Floating subtitles | Partly (On the website and over other apps on Android; not checked on the ZX707 yet) |
-| 54 | Extra accounts | Partly (Accounts and passwords; no limits on which folders an account sees) |
+| 54 | Extra accounts | Done (Accounts, passwords, and which folders each account sees: Settings → Account → Folders) |
 | 55 | Theme and language choice | Done (System, dark, light, black; English and traditional Chinese) |
+
+## Asked on 25 December 2026
+
+| # | Feature | Status |
+|---|---------|--------|
+| 75 | Make subtitles from the audio | Partly (Works in the Docker image with a computer voice, also whispered; not tried on real ASMR or the N95) |
+| 76 | Pictures while dragging the seek bar | Done (Website, checked with the server's own picture tool; the Android player shows the real picture) |
+| 77 | Upload files from the phone or a computer | Partly (Admins; goes on after a lost connection. Not tried on the ZX707 or a real network or USB drive) |
+| 78 | "Surprise me", from everything or from one folder | Done |
+| 79 | Bookmarks with notes | Partly (Website and Android player; works on an emulator, not checked on the ZX707) |
+| 80 | New works from voices and circles you follow | Partly (Only tried with made-up pages, not the real DLsite) |
+| 81 | Search inside subtitles and jump to the line | Done |
+| 82 | Listening statistics | Done (Hours are counted from the day this was installed) |
+| 83 | Smart playlists that fill themselves | Done |
+| 84 | Skip long silences | Done (Songs and voice works; not videos or offline files) |
+| 85 | Home screen widget with Resume and Surprise me | Partly (Works on an emulator; not checked on the ZX707) |
+| 86 | Two-step login with an authenticator app | Partly (Not tried with a real authenticator app) |
+| 87 | Chinese subtitles for ASMR, straight from Japanese voices (ChickenRice), made by the PC; files wait while it is off | Partly (Works on the RTX 3080 with a computer voice, also whispered; not tried on real ASMR) |

@@ -684,12 +684,17 @@ func (d *Deps) want(f index.FileRow, v thumbs.Variant) {
 }
 
 // enqueueVariant queues variant v of f at visible priority, or the probe it
-// depends on (see thumbs.NeedsProbe).
+// depends on (see thumbs.NeedsProbe). The seek sheet is up to 100 seeks, so it
+// is background work: it waits for the app to be idle and lets drives rest.
 func (d *Deps) enqueueVariant(f index.FileRow, v thumbs.Variant) error {
 	if thumbs.NeedsProbe(f, v) {
 		return d.Q.Enqueue("probe", f.ID, "", jobs.PrioVisible)
 	}
-	return d.Q.Enqueue("thumb", f.ID, string(v), jobs.PrioVisible)
+	prio := jobs.PrioVisible
+	if v == thumbs.Seek {
+		prio = jobs.PrioBackground
+	}
+	return d.Q.Enqueue("thumb", f.ID, string(v), prio)
 }
 
 // itemChildren builds the minimal child list TileSource/HoverSource consult.

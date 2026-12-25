@@ -12,7 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/davidho/media-explorer/internal/auth"
@@ -20,18 +20,23 @@ import (
 	"github.com/davidho/media-explorer/internal/covers"
 	"github.com/davidho/media-explorer/internal/dupes"
 	"github.com/davidho/media-explorer/internal/events"
+	"github.com/davidho/media-explorer/internal/execx"
 	"github.com/davidho/media-explorer/internal/fileops"
+	"github.com/davidho/media-explorer/internal/hear"
 	"github.com/davidho/media-explorer/internal/helpers"
 	"github.com/davidho/media-explorer/internal/idle"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/jobs"
 	"github.com/davidho/media-explorer/internal/libraries"
+	"github.com/davidho/media-explorer/internal/lyrics"
 	"github.com/davidho/media-explorer/internal/metadata"
 	"github.com/davidho/media-explorer/internal/pathsafe"
 	"github.com/davidho/media-explorer/internal/pieces"
 	"github.com/davidho/media-explorer/internal/power"
 	"github.com/davidho/media-explorer/internal/services"
+	"github.com/davidho/media-explorer/internal/silence"
 	"github.com/davidho/media-explorer/internal/subs"
+	"github.com/davidho/media-explorer/internal/subsearch"
 	"github.com/davidho/media-explorer/internal/thumbs"
 	"github.com/davidho/media-explorer/internal/volumes"
 )
@@ -76,10 +81,16 @@ type Deps struct {
 	Power *power.Monitor
 	// Services holds the proxy and the keys of outside services; nil: none.
 	Services *services.Store
+	// Lyrics asks LRCLIB when a person searches; nil: newServer makes one.
+	Lyrics *lyrics.Client
 	// Translator translates names; nil: none.
 	Translator Translator
 	// Subs translates subtitles; nil: none.
 	Subs *subs.Translator
+	// Lines reads subtitles for searching in them; nil: nothing is read.
+	Lines *subsearch.Indexer
+	// Hear makes subtitles from the sound; nil: none.
+	Hear *hear.Worker
 	// Checker tries the proxy and the services; nil: none.
 	Checker Checker
 	// Pieces streams converted media in short pieces; nil: only in one go.
@@ -91,22 +102,21 @@ type Deps struct {
 	Dupes *dupes.Service
 	// DataDir is where verdicts on picks are written; "": they are not.
 	DataDir string
+	// Silences finds long silences in sound files; nil: one is made.
+	Silences *silence.Finder
+
+	// limited is the account this server is for when it sees only some
+	// folders, else 0; whole is then the index with everything (scope.go).
+	limited int64
+	whole   index.Store
 }
 
 type server struct {
 	Deps
-	hb    time.Duration // SSE heartbeat interval
-	links tickets       // files opened to outside players
-	zips  zips          // ZIP downloads: links and how many run
-	trMu  sync.Mutex    // one translation sent at a time, so a name is never sent twice
-
-	pointsMem    pointsCache                                         // jump points of files being played
-	pickMu       sync.Mutex                                          // one line written to the picks log at a time
-	transMu      sync.Mutex                                          // one request queues translations at a time
-	home         homeCache                                           // the rows of Home, by user
+	*shared
+	hb           time.Duration                                       // SSE heartbeat interval
 	probeSem     chan struct{}                                       // running keyframe probes
 	remuxSem     chan struct{}                                       // running remuxes and audio conversions
-	transfers    transferCache                                       // HDR transfer function per file version
 	transcodeSem chan struct{}                                       // running video re-encodes; nil when turned off
 	remuxCmd     func(ctx context.Context, args ...string) *exec.Cmd // ffmpeg; tests replace it
 	probeCmd     func(ctx context.Context, args ...string) *exec.Cmd // ffprobe; tests replace it
@@ -116,22 +126,53 @@ const maxBody = 1 << 20
 
 // New builds the API handler. Public: GET/POST /api/setup, POST /api/login,
 // GET /api/health. Everything else under /api/ requires a session.
-func New(d Deps) http.Handler { return newServer(d).handler() }
+func New(d Deps) *API {
+	s := newServer(d)
+	return &API{s.handler(), s}
+}
+
+// API is the handler with what it keeps open.
+type API struct {
+	http.Handler
+	s *server
+}
+
+// Close ends the databases of limited accounts; call it once nothing is
+// answered any more.
+func (a *API) Close() {
+	a.s.Silences.Close()
+	a.s.closeScopes()
+}
 
 func newServer(d Deps) *server {
 	var tsem chan struct{}
 	if d.TranscodeLimit > 0 {
 		tsem = make(chan struct{}, d.TranscodeLimit)
 	}
-	s := &server{transcodeSem: tsem, Deps: d, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
+	d.whole = d.Store
+	if d.Lyrics == nil {
+		d.Lyrics = &lyrics.Client{} // one for every account: one request at a time
+	}
+	if d.Silences == nil { // one for every account: one file at a time
+		d.Silences = &silence.Finder{R: execx.OS{Nice: 15}}
+	}
+	s := &server{transcodeSem: tsem, Deps: d, shared: &shared{}, hb: 25 * time.Second, remuxSem: make(chan struct{}, maxRemux), probeSem: make(chan struct{}, maxProbe), remuxCmd: defaultRemuxCmd, probeCmd: defaultProbeCmd}
 	if d.Subs != nil {
 		d.Subs.Read = s.readTrack
+	}
+	if d.Lines != nil {
+		d.Lines.Plan, d.Lines.Read = s.linePlan, s.lineTracks
+	}
+	if d.Hear != nil {
+		d.Hear.Source = s.hearSource
+		d.Hear.Watching = func() bool { return len(s.transcodeSem) > 0 } // a video is being converted
 	}
 	return s
 }
 
 func (s *server) handler() http.Handler {
 	d := s.Deps
+	in := s.routes()
 	top := http.NewServeMux()
 	top.HandleFunc("GET /api/setup", s.getSetup)
 	top.HandleFunc("POST /api/setup", s.postSetup)
@@ -144,6 +185,13 @@ func (s *server) handler() http.Handler {
 		})
 	}
 
+	top.Handle("/api/", d.Auth.Middleware(used(d.Idle, s.scope(in))))
+	top.Handle("/", uiHandler(d.UI))
+	return top
+}
+
+// routes are the requests that take a session.
+func (s *server) routes() http.Handler {
 	in := http.NewServeMux()
 	in.HandleFunc("POST /api/logout", s.logout)
 	in.HandleFunc("GET /api/me", s.me)
@@ -164,26 +212,29 @@ func (s *server) handler() http.Handler {
 	s.registerLists(in)
 	s.registerWorks(in)
 	s.registerSearch(in)
+	s.registerLines(in)
 	s.registerWorkPage(in)
 	s.registerCovers(in)
 	s.registerServices(in)
 	s.registerSubtitles(in)
 	s.registerFiles(in)
 	s.registerSubs(in)
+	s.registerHear(in)
 	s.registerSound(in)
 	s.registerPieces(in)
 	s.registerHelpers(in)
 	s.registerHome(in)
 	s.registerPick(in)
+	s.registerSurprise(in)
 	s.registerSeries(in)
 	s.registerSchedule(in)
+	s.registerBookmarks(in)
 	s.registerUsers(in)
+	s.registerFollows(in)
 	in.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
-	top.Handle("/api/", d.Auth.Middleware(used(d.Idle, in)))
-	top.Handle("/", uiHandler(d.UI))
-	return top
+	return in
 }
 
 // asks are requests that only read; they are sent as POST for the length of
@@ -269,8 +320,12 @@ func (s *server) authFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, auth.ErrBadCredentials):
 		writeErr(w, http.StatusUnauthorized, "invalid username or password")
+	case errors.Is(err, auth.ErrManyCodes):
+		writeErr(w, http.StatusTooManyRequests, strings.TrimPrefix(err.Error(), "auth: "))
 	case errors.Is(err, auth.ErrThrottled):
 		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
+	case errors.Is(err, auth.ErrCodeNeeded), errors.Is(err, auth.ErrWrongCode): // needsCode: the page asks for one
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": strings.TrimPrefix(err.Error(), "auth: "), "needsCode": true})
 	case errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrBadUsername):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, auth.ErrSetupDone):
@@ -296,11 +351,14 @@ func (s *server) postSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) postLogin(w http.ResponseWriter, r *http.Request) {
-	var c credentials
+	var c struct {
+		credentials
+		Code string `json:"code"` // two-step login
+	}
 	if !decodeBody(w, r, &c, false) {
 		return
 	}
-	tok, csrf, _, err := s.Auth.Login(c.Username, c.Password, clientIP(r))
+	tok, csrf, _, err := s.Auth.LoginCode(c.Username, c.Password, c.Code, clientIP(r))
 	if err != nil {
 		s.authFail(w, err)
 		return
@@ -315,6 +373,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
+		s.sessionsEnded()
 	}
 	auth.ClearCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -332,5 +391,10 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"username": u.Username, "isAdmin": u.IsAdmin, "csrf": csrf})
+	otp, spare, err := s.Auth.OTPState(u.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"username": u.Username, "isAdmin": u.IsAdmin, "csrf": csrf, "otp": otp, "otpCodes": spare})
 }

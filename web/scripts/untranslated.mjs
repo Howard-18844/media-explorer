@@ -12,7 +12,7 @@ const WEB = join(dirname(fileURLToPath(import.meta.url)), '..')
 const ALLOWED = new Set(('RJ PV SFW ZIP PDF TXT CSV dB Hz kHz ms s h m px x KB MB GB TB LUFS EQ HDR FPS fps kbps Mbps K p EN MX Player Pro ' +
   'DLsite NVIDIA Gemini Google Cloud Vision Media Explorer media-explorer Android VAAPI ASMR JAV URL API http https socks ME_TRANSCODE_LIMIT dev r ' +
   'Escape Enter ArrowUp ArrowDown ArrowLeft ArrowRight PageUp PageDown Backspace Shift Control Ctrl Meta Alt Tab F2 F11 Space ' +
-  'P N M F Esc ' +
+  'P N M F B Esc ' +
   'AbortError NotAllowedError NotSupportedError QuotaExceededError Range Content-Type').split(' '))
 // Whole texts that are not for people, or name a language in that language.
 const ALLOWED_TEXT = new Set(['Show the site in English', 'English', 'Inter UI', 'Kana'])

@@ -5,12 +5,16 @@
   import { player } from '../lib/player.svelte'
   import { say } from '../lib/playerText.svelte'
   import { fmtTime } from '../lib/time'
+  import { timeAt } from '../lib/seekSheet'
+  import SeekPicture from './SeekPicture.svelte'
   import ThumbImg from './ThumbImg.svelte'
   import KindIcon from './KindIcon.svelte'
   import BarMenu from './BarMenu.svelte'
   import PlayerMore from './PlayerMore.svelte'
   import SoundPanel from './SoundPanel.svelte'
   import SubsPanel from './SubsPanel.svelte'
+  import BookmarkMarks from './BookmarkMarks.svelte'
+  import BookmarkPanel from './BookmarkPanel.svelte'
   import { fill } from '../lib/soundWords'
   import { badge, offeredQualities, qualityLabel, shownQuality, isQuality } from '../lib/stream'
 
@@ -29,6 +33,31 @@
   let dragT = $state<number | null>(null)
   const shownT = $derived(dragT ?? player.time)
   const pct = $derived(player.duration > 0 ? Math.min(100, (shownT / player.duration) * 100) : 0)
+  // The picture over the bar: under a resting mouse, under a finger or button held, and for a
+  // moment after a key.
+  let hoverT = $state<number | null>(null)
+  let pressed = $state(false)
+  let keyed = $state(false)
+  let keyTimer: ReturnType<typeof setTimeout> | undefined
+  const peekT = $derived(dragT ?? (pressed || keyed ? player.time : hoverT))
+  const videoId = $derived(cur?.kind === 'video' && cur.id > 0 && canPlay && player.duration > 0 ? cur.id : 0)
+  const videoKey = $derived(new RegExp(`/api/thumb/${videoId}\\?(?:.*&)?k=([^&]+)`).exec(cur?.thumb ?? '')?.[1] ?? '')
+  function peek(e: PointerEvent & { currentTarget: HTMLInputElement }) {
+    if (e.pointerType !== 'mouse') return
+    const r = e.currentTarget.getBoundingClientRect()
+    hoverT = timeAt(e.clientX - r.left, r.width, player.duration)
+  }
+  // After the slider's own "change", which needs the value it was left at.
+  function letGo() {
+    setTimeout(() => { pressed = false; dragT = null })
+  }
+  function key(e: KeyboardEvent) {
+    if (!/^(Arrow|Page|Home|End)/.test(e.key)) return
+    keyed = true
+    clearTimeout(keyTimer)
+    keyTimer = setTimeout(() => (keyed = false), 1200)
+  }
+
   const quals = $derived(offeredQualities(player.info))
   const mode = $derived(badge(player.info))
   // "Transcoding 720p": only the words are turned.
@@ -43,6 +72,7 @@
 <footer class="bar" class:idle aria-label={say('Playback controls')}
   onpointerdown={() => (player.hoverHold = true)}
   onpointerup={release} onpointerleave={release} onpointercancel={release}>
+  <div class="skipped" role="status">{#if player.skippedSec}<span>{fill(say('Skipped {n} s'), { n: player.skippedSec })}</span>{/if}</div>
   <!-- The cover lights the bar, like a lamp behind it. -->
   {#if thumb}<div class="amb" aria-hidden="true"><ThumbImg url={thumb} quiet fade /></div>{/if}
   <div class="now">
@@ -88,8 +118,17 @@
       <input type="range" min="0" max={player.duration || 0} step="0.1" value={shownT} disabled={!canPlay || !player.duration}
         aria-label={say('Seek')} aria-valuetext="{fmtTime(shownT * 1000)} / {fmtTime(player.duration * 1000)}" style="--pct:{pct}%"
         oninput={(e) => (dragT = Number(e.currentTarget.value))}
-        onchange={(e) => { player.seek(Number(e.currentTarget.value)); dragT = null }} />
+        onchange={(e) => { player.seek(Number(e.currentTarget.value)); dragT = null }}
+        onpointerdown={() => (pressed = true)} onpointerup={letGo} onpointercancel={letGo}
+        onpointerenter={peek} onpointermove={peek} onpointerleave={() => (hoverT = null)} onkeydown={key} />
       {#each loopMarks as t, i (i)}<i class="mark" class:off={player.loop?.on === false} style="left:{spot(t)}">{i ? tx('B') : tx('A')}</i>{/each}
+      <BookmarkMarks />
+      {#if videoId}
+        {#key videoId}
+          <SeekPicture id={videoId} k={videoKey} durationMs={player.info?.durationMs || Math.round(player.duration * 1000)}
+            time={peekT ?? player.time} show={peekT !== null} playing={!player.paused} />
+        {/key}
+      {/if}
       </span>
       <span class="t">{fmtTime(player.duration * 1000)}</span>
     </div>
@@ -103,6 +142,7 @@
         onpick={(v) => { if (isQuality(v)) player.setQuality(v) }} />
     {/if}
     <SubsPanel />
+    <BookmarkPanel />
     <BarMenu class="speed" label={say('Playback speed')} disabled={idle}
       value={player.rate} options={RATES.map((r) => ({ value: r, label: r + '×' }))} onpick={(v) => player.setRate(v)} />
     <button class="iconbtn mute" aria-label={say(player.muted || player.volume === 0 ? 'Unmute' : 'Mute')} title="{say('Mute')} (M)" onclick={() => player.toggleMute()}>
@@ -139,6 +179,8 @@
     padding-left: max(16px, var(--safe-left)); padding-right: max(16px, var(--safe-right));
     padding-bottom: var(--safe-bottom); box-sizing: content-box;
   }
+  .skipped { position: absolute; left: 0; right: 0; bottom: 100%; display: flex; justify-content: center; pointer-events: none; }
+  .skipped span { margin-bottom: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-3); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .amb {
     position: absolute; inset: 0; z-index: -1; overflow: hidden; opacity: 0.38; pointer-events: none;
     -webkit-mask-image: linear-gradient(90deg, #000, rgba(0, 0, 0, 0.35) 45%, transparent 85%); mask-image: linear-gradient(90deg, #000, rgba(0, 0, 0, 0.35) 45%, transparent 85%);
@@ -169,7 +211,7 @@
   .t { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 44px; }
   .seek .t:first-child { text-align: right; }
   .line { position: relative; flex: 1; display: flex; }
-  .line input { flex: 1; min-width: 0; }
+  .line input { flex: 1; min-width: 0; touch-action: none; }
   /* A and B stand on the line like little flags. */
   .mark { position: absolute; top: -5px; width: 0; font: 600 10px/1 var(--font); color: var(--accent); pointer-events: none; display: flex; justify-content: center; }
   .mark::after { content: ''; position: absolute; top: 10px; width: 2px; height: 8px; border-radius: 1px; background: currentColor; }

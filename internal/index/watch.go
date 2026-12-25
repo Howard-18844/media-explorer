@@ -328,7 +328,7 @@ func (w *Watcher) fullScan(ctx context.Context, s *Scanner) error {
 }
 
 func (w *Watcher) hiddenSkipped(name string) bool {
-	return isTrickplay(name) || (!w.S.ShowHidden && strings.HasPrefix(name, "."))
+	return isTrickplay(name) || volumes.IsUpload(name) || (!w.S.ShowHidden && strings.HasPrefix(name, "."))
 }
 
 // addTree watches dir and every non-hidden, non-symlinked subdirectory; the

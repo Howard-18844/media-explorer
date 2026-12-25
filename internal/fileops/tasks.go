@@ -131,6 +131,7 @@ func (s *Service) Stop() {
 	}
 	s.mu.Unlock()
 	s.bg.Wait()
+	s.up.sweeper.Wait()
 }
 
 func (s *Service) isStopping() bool {

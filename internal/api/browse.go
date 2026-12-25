@@ -269,6 +269,7 @@ type UserSettings struct {
 	HoverVolume  float64 `json:"hoverVolume"`
 	TileSize     int     `json:"tileSize"`
 	View         string  `json:"view"`
+	AudioLang    string  `json:"audioLang,omitempty"` // of the sound track chosen last
 }
 
 func defaultSettings() UserSettings {
@@ -299,6 +300,8 @@ func (s *server) loadSettings(uid int64) (UserSettings, error) {
 			_ = json.Unmarshal([]byte(v), &st.TileSize)
 		case "view":
 			_ = json.Unmarshal([]byte(v), &st.View)
+		case audioLangKey:
+			_ = json.Unmarshal([]byte(v), &st.AudioLang)
 		}
 	}
 	return st, rows.Err()
@@ -330,6 +333,7 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 		HoverVolume  *float64 `json:"hoverVolume"`
 		TileSize     *int     `json:"tileSize"`
 		View         *string  `json:"view"`
+		AudioLang    *string  `json:"audioLang"`
 	}
 	if !decodeBody(w, r, &in, true) {
 		return
@@ -365,6 +369,14 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		set["view"] = *v
+	}
+	if v := in.AudioLang; v != nil {
+		l := normLang(*v)
+		if l != "" && !langCode.MatchString(l) {
+			writeErr(w, http.StatusBadRequest, "audioLang must be a language code")
+			return
+		}
+		set[audioLangKey] = l
 	}
 	tx, err := s.Store.DB.Begin()
 	if err != nil {

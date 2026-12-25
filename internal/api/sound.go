@@ -21,13 +21,14 @@ func (s *server) registerSound(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sound", s.getSound)
 	mux.HandleFunc("PUT /api/sound", s.putSound)
 	mux.HandleFunc("GET /api/loudness", s.getLoudness)
+	mux.HandleFunc("GET /api/silences", s.getSilences) // silence.go
 }
 
 // soundParts are the parts of the sound settings and the JSON each one is
 // written as. web/src/lib/soundSettings.ts describes what is inside; the
 // player checks every number again when it reads them.
 var soundParts = map[string]byte{
-	"skip": '{', "volumeCap": '0', "balanceDb": '0', "eq": '{', "subs": '{', "match": '{', "hearing": '{', "loops": '{',
+	"skip": '{', "volumeCap": '0', "balanceDb": '0', "eq": '{', "subs": '{', "match": '{', "hearing": '{', "loops": '{', "silence": '{',
 }
 
 const (

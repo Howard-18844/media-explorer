@@ -2,12 +2,15 @@
   import { t } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
+  import SmartForm from './SmartForm.svelte'
+  import { smart } from '../lib/smart.svelte'
   import { applied, opened, savedSearches, type Filters, type SavedSearch } from '../lib/search'
 
   // Searches kept under a name: open one again, or keep the one on screen.
-  let { q, filters, on, onSearch }: {
+  let { q, filters, here, on, onSearch }: {
     q: string
     filters: Filters
+    here: string
     on: boolean
     onSearch: (q: string, f: Filters) => void
   } = $props()
@@ -42,7 +45,8 @@
   }
 </script>
 
-{#if on}
+<SmartForm {q} {filters} {here} {on} />
+{#if on && !smart.edit}
   <form onsubmit={save}>
     <input class="field" aria-label={t('Name for this search')} placeholder={t('Name this search')} maxlength="100" autocomplete="off" bind:value={name} />
     <button class="btn" disabled={!name.trim()}>{same ? t('Replace') : t('Save')}</button>
@@ -58,7 +62,7 @@
       </li>
     {/each}
   </ul>
-{:else if list && !on}<p class="none">{t('Nothing saved yet. Search for something, then give it a name here.')}</p>{/if}
+{:else if list && !on && !smart.edit}<p class="none">{t('Nothing saved yet. Search for something, then give it a name here.')}</p>{/if}
 
 <style>
   form { flex: none; display: flex; gap: 8px; }

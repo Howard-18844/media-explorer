@@ -16,6 +16,7 @@ final class SubsSheet {
     private final Runnable floating;
     private final boolean picture, pictureOn;
     private final Chose chose;
+    private final Sounds sounds;
     final Sheet view;
 
     /** A track, null for off, or the pictures inside the video. */
@@ -23,13 +24,21 @@ final class SubsSheet {
         void chose(JSONObject track, boolean pictures);
     }
 
-    SubsSheet(Context ui, Subtitles subs, SoundStore store, boolean hasPictures, boolean pictureOn, Chose chose, Runnable floating, Runnable closed) {
+    /** The video's sound tracks; a section is shown when there are two or more. */
+    interface Sounds {
+        String[] names();
+        int playing();
+        void pick(int index);
+    }
+
+    SubsSheet(Context ui, Subtitles subs, SoundStore store, boolean hasPictures, boolean pictureOn, Chose chose, Sounds sounds, Runnable floating, Runnable closed) {
         this.ui = ui;
         this.subs = subs;
         this.store = store;
         this.picture = hasPictures;
         this.pictureOn = pictureOn;
         this.chose = chose;
+        this.sounds = sounds;
         this.floating = floating;
         view = new Sheet(ui, R.string.subtitles, closed);
         fill();
@@ -37,6 +46,14 @@ final class SubsSheet {
 
     void fill() {
         view.clear();
+        String[] tracks = sounds.names();
+        if (tracks.length > 1) {
+            view.chips(ui.getString(R.string.sound_track), tracks, sounds.playing(), i -> {
+                sounds.pick(i);
+                view.close();
+            });
+            view.note(ui.getString(R.string.subtitles));
+        }
         int n = subs.tracks.length();
         if (n == 0 && !picture) view.note(ui.getString(R.string.no_subs));
         else {

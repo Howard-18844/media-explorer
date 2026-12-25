@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const csp = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+const csp = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'"
 
 const notBuiltHTML = `<!doctype html><meta charset="utf-8"><title>media-explorer</title>
 <body style="font-family:system-ui,sans-serif;margin:3rem"><p>UI not built — run <code>npm --prefix web ci &amp;&amp; npm --prefix web run build</code></p></body>`

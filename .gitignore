@@ -17,3 +17,8 @@ testdata/demo/
 
 # Server settings, may hold a proxy password
 .env
+
+# The PC program for ASMR subtitles: its packages and models
+tools/asmr/.venv/
+tools/asmr/models/
+__pycache__/

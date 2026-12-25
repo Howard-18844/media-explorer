@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
@@ -149,6 +150,9 @@ func (s *server) putProgress(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+	}
+	if err := s.countListened(uid, root.Name, row.Rel, in.PositionMs, when); err != nil {
+		slog.Warn("counting what was played", "err", err) // the place matters more
 	}
 	if progressCleared(in.PositionMs, dur) {
 		_, err = s.Store.DB.Exec(`DELETE FROM watch_progress WHERE user_id=? AND root=? AND rel=?`, uid, root.Name, row.Rel)

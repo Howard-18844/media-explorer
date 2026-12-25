@@ -63,7 +63,7 @@
 
 <div class="sec" class:list={!!pick && section !== 'more'}>
   {#if section === 'saved'}
-    <SavedSearches {q} {filters} {on} {onSearch} />
+    <SavedSearches {q} {filters} {here} {on} {onSearch} />
   {:else if section === 'rating'}
     {@render range('stars', tx('My stars'), nums(1, 5, 1))}
     {@render range('rating', 'DLsite', nums(1, 5, 0.5))}

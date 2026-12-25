@@ -308,12 +308,21 @@ func (s *server) withProgress(hits []hit, m *progressMarks, want []string) ([]hi
 
 // ---- subtitles ----
 
-// withSubs keeps the files that have a subtitle or lyrics file, and the
-// folders with one somewhere below.
+// withSubs keeps the files that have a subtitle or lyrics file, the videos
+// with text subtitles inside, and the folders with either somewhere below.
 func (s *server) withSubs(ctx context.Context, hits []hit) ([]hit, error) {
 	files := map[string][]string{} // pathKey of a folder -> its subtitle files, and those of its Subs folder
 	below := map[string]bool{}     // pathKey of every folder with one below
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT f.root, f.parent_rel, f.name FROM files f INDEXED BY files_subs WHERE f.kind='subtitle' AND f.name NOT LIKE '.%'`)
+	mark := func(root, k string) { // the folder k and all above it
+		for i := len(k); i > len(root) && !below[k[:i]]; i = strings.LastIndexByte(k[:i], '/') {
+			below[k[:i]] = true
+		}
+	}
+	inside, err := s.textSubVideos(ctx, mark)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT f.root, f.parent_rel, f.name FROM files f`+s.indexedBy("files_subs")+` WHERE f.kind='subtitle' AND f.name NOT LIKE '.%'`)
 	if err != nil {
 		return nil, err
 	}
@@ -324,9 +333,7 @@ func (s *server) withSubs(ctx context.Context, hits []hit) ([]hit, error) {
 			return nil, err
 		}
 		k := pathKey(root, parent)
-		for i := len(k); i > len(root) && !below[k[:i]]; i = strings.LastIndexByte(k[:i], '/') {
-			below[k[:i]] = true
-		}
+		mark(root, k)
 		files[k] = append(files[k], name)
 		if subDirNames[strings.ToLower(baseName(parent))] {
 			up := pathKey(root, strings.TrimSuffix(strings.TrimSuffix(parent, baseName(parent)), "/"))
@@ -344,6 +351,9 @@ func (s *server) withSubs(ctx context.Context, hits []hit) ([]hit, error) {
 		if h.dir() {
 			return !below[pathKey(h.root, h.rel)]
 		}
+		if inside[h.id] {
+			return false
+		}
 		parent := pathKey(h.root, strings.TrimSuffix(strings.TrimSuffix(h.rel, h.name), "/"))
 		base, _ := splitExt(h.name)
 		for _, sub := range files[parent] {
@@ -357,6 +367,27 @@ func (s *server) withSubs(ctx context.Context, hits []hit) ([]hit, error) {
 		}
 		return true
 	}), nil
+}
+
+// textSubVideos are the videos with text subtitles inside, by id; mark is
+// told the folder of each.
+func (s *server) textSubVideos(ctx context.Context, mark func(root, k string)) (map[int64]bool, error) {
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT f.id, f.root, f.parent_rel FROM files f`+s.indexedBy("files_text_subs")+` WHERE f.kind='video' AND f.text_subs>0 AND f.name NOT LIKE '.%'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		var root, parent string
+		if err := rows.Scan(&id, &root, &parent); err != nil {
+			return nil, err
+		}
+		out[id] = true
+		mark(root, pathKey(root, parent))
+	}
+	return out, rows.Err()
 }
 
 // aloneIn tells the folders that hold one file of a kind (pathKey, NUL, kind):

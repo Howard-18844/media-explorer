@@ -123,7 +123,22 @@ func moveMarks(tx *sql.Tx, root, from, to string) error {
 			return fmt.Errorf("move %s: %w", c.table, err)
 		}
 	}
+	if err := moveRules(tx, root+"/"+from, root+"/"+to); err != nil {
+		return err
+	}
 	return moveLoops(tx, root+"/"+from, root+"/"+to)
+}
+
+// moveRules: a playlist that fills itself from one folder keeps its path in the
+// JSON of its rule.
+func moveRules(tx *sql.Tx, from, to string) error {
+	const in = `json_extract(rule,'$.search.in[0]')`
+	_, err := tx.Exec(`UPDATE playlists SET rule=json_set(rule, '$.search.in[0]', ?2||substr(`+in+`, length(?1)+1))
+		WHERE CASE WHEN json_valid(rule) THEN `+in+`=?1 OR substr(`+in+`,1,length(?1)+1)=?1||'/' END`, from, to)
+	if err != nil {
+		return fmt.Errorf("move playlist rules: %w", err)
+	}
+	return nil
 }
 
 // moveLoops: the A-B loops of each user are one JSON object by path, inside
@@ -160,7 +175,7 @@ const inTree = `root=? AND (rel=? OR (rel>=? AND rel<?))`
 func treeArgs(root, rel string) []any { return []any{root, rel, rel + "/", rel + "0"} }
 
 // kept are the columns of files that trash_files keeps as they are.
-const kept = `is_dir, kind, size, mtime, width, height, duration_ms, codecs, has_embedded_art, broken, probed_mtime, added_at`
+const kept = `is_dir, kind, size, mtime, width, height, duration_ms, codecs, has_embedded_art, broken, probed_mtime, added_at, text_subs`
 
 // exec runs statements in turn until one fails.
 type stmt struct {
@@ -275,7 +290,7 @@ func moveFiles(tx *sql.Tx, o op) error {
 	// Another extension may make it another kind of file; the scan after this
 	// has it looked at again.
 	return exec(tx, stmt{`UPDATE files SET kind=?, probed_mtime=NULL, broken=NULL, width=NULL, height=NULL, duration_ms=NULL, codecs=NULL,
-		has_embedded_art=0 WHERE root=? AND rel=?`, []any{string(media.KindOf(name)), o.root, o.to}})
+		has_embedded_art=0, text_subs=NULL WHERE root=? AND rel=?`, []any{string(media.KindOf(name)), o.root, o.to}})
 }
 
 // stash takes what went to Delete out of the index.

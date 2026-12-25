@@ -17,7 +17,8 @@
   onMount(() => {
     setOverlay(true)
     dlg.showModal()
-    api.playlists().then((l) => (lists = l), () => { lists = []; error = t('Could not load your playlists.') })
+    // One that fills itself takes nothing by hand.
+    api.playlists().then((l) => (lists = l.filter((x) => !x.smart)), () => { lists = []; error = t('Could not load your playlists.') })
     return () => { setOverlay(false); if (dlg.open) dlg.close() }
   })
   async function add(to: PlaylistInfo | null) {

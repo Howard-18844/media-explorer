@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -25,6 +26,7 @@ func (s *server) registerLists(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/rating", s.putRating)
 	mux.HandleFunc("GET /api/history", s.history)
 	mux.HandleFunc("DELETE /api/history", s.clearHistory)
+	mux.HandleFunc("GET /api/stats", s.stats)
 }
 
 // maxPlaylist is how many files one playlist holds.
@@ -34,6 +36,9 @@ type playlist struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Count int    `json:"count"`
+	// One with a rule fills itself; its count is known when it is opened.
+	Smart bool            `json:"smart,omitempty"`
+	Rule  json.RawMessage `json:"rule,omitempty"`
 }
 
 // playlistName trims a name; "" is not a valid one.
@@ -46,7 +51,7 @@ func playlistName(s string) string {
 }
 
 func (s *server) listPlaylists(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.Store.DB.Query(`SELECT p.id, p.name, (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id=p.id)
+	rows, err := s.Store.DB.Query(`SELECT p.id, p.name, iif(p.rule='', (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id=p.id`+s.onlySeen("i")+`), 0), p.rule<>''
 		FROM playlists p WHERE p.user_id=? ORDER BY p.updated_at DESC, p.id DESC`, userID(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -56,7 +61,7 @@ func (s *server) listPlaylists(w http.ResponseWriter, r *http.Request) {
 	out := []playlist{}
 	for rows.Next() {
 		var p playlist
-		if err := rows.Scan(&p.ID, &p.Name, &p.Count); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Count, &p.Smart); err != nil {
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
@@ -71,7 +76,8 @@ func (s *server) listPlaylists(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) addPlaylist(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name string `json:"name"`
+		Name string          `json:"name"`
+		Rule json.RawMessage `json:"rule"`
 	}
 	if !decodeBody(w, r, &in, true) {
 		return
@@ -81,13 +87,21 @@ func (s *server) addPlaylist(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "give the playlist a name of up to 100 characters")
 		return
 	}
-	res, err := s.Store.DB.Exec(`INSERT INTO playlists(user_id, name, updated_at) VALUES(?,?,?)`, userID(r), name, time.Now().UnixMilli())
+	var rule string
+	if in.Rule != nil {
+		var err error
+		if rule, err = s.checkRule(in.Rule, userID(r)); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	res, err := s.Store.DB.Exec(`INSERT INTO playlists(user_id, name, updated_at, rule) VALUES(?,?,?,?)`, userID(r), name, time.Now().UnixMilli(), rule)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	id, _ := res.LastInsertId()
-	writeJSON(w, http.StatusOK, playlist{ID: id, Name: name})
+	writeJSON(w, http.StatusOK, playlist{ID: id, Name: name, Smart: rule != "", Rule: json.RawMessage(rule)})
 }
 
 // ownPlaylist finds the playlist of the request among the user's own.
@@ -95,7 +109,9 @@ func (s *server) ownPlaylist(w http.ResponseWriter, r *http.Request) (playlist, 
 	var p playlist
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err == nil {
-		err = s.Store.DB.QueryRow(`SELECT id, name FROM playlists WHERE id=? AND user_id=?`, id, userID(r)).Scan(&p.ID, &p.Name)
+		var rule string
+		err = s.Store.DB.QueryRow(`SELECT id, name, rule FROM playlists WHERE id=? AND user_id=?`, id, userID(r)).Scan(&p.ID, &p.Name, &rule)
+		p.Smart, p.Rule = rule != "", json.RawMessage(rule)
 	}
 	switch {
 	case err == nil:
@@ -154,6 +170,16 @@ func (s *server) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if p.Smart {
+		entries, err := s.smartEntries(r.Context(), userID(r), p.ID, string(p.Rule))
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		p.Count = len(entries)
+		writeJSON(w, http.StatusOK, map[string]any{"id": p.ID, "name": p.Name, "count": p.Count, "smart": true, "rule": p.Rule, "entries": entries})
+		return
+	}
 	keys, err := s.keysOf(`SELECT root, rel FROM playlist_items WHERE playlist_id=? ORDER BY pos, rel`, p.ID)
 	var rows []index.FileRow
 	if err == nil {
@@ -174,7 +200,8 @@ func (s *server) getPlaylist(w http.ResponseWriter, r *http.Request) {
 }
 
 // putPlaylist renames a playlist ({name}), takes files out ({remove}) or puts
-// one behind another ({move, after}; after "" is the front). Only the change is
+// one behind another ({move, after}; after "" is the front). One that fills
+// itself takes a new rule ({rule}) instead of the last two. Only the change is
 // named, so files added meanwhile from elsewhere stay.
 func (s *server) putPlaylist(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.ownPlaylist(w, r)
@@ -182,10 +209,11 @@ func (s *server) putPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name   *string  `json:"name"`
-		Remove []string `json:"remove"`
-		Move   string   `json:"move"`
-		After  string   `json:"after"`
+		Name   *string         `json:"name"`
+		Remove []string        `json:"remove"`
+		Move   string          `json:"move"`
+		After  string          `json:"after"`
+		Rule   json.RawMessage `json:"rule"`
 	}
 	if !decodeBody(w, r, &in, true) {
 		return
@@ -196,8 +224,24 @@ func (s *server) putPlaylist(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.Smart && (len(in.Remove) > 0 || in.Move != "") {
+		writeErr(w, http.StatusConflict, fillsItself)
+		return
+	}
+	rule := string(p.Rule)
+	if in.Rule != nil {
+		if !p.Smart {
+			writeErr(w, http.StatusConflict, "this playlist was filled by hand and takes no rule")
+			return
+		}
+		var err error
+		if rule, err = s.checkRule(in.Rule, userID(r)); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	s.inTx(w, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`UPDATE playlists SET name=?, updated_at=? WHERE id=?`, p.Name, time.Now().UnixMilli(), p.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE playlists SET name=?, rule=?, updated_at=? WHERE id=?`, p.Name, rule, time.Now().UnixMilli(), p.ID); err != nil {
 			return err
 		}
 		for _, path := range in.Remove {
@@ -265,6 +309,10 @@ func (s *server) addPlaylistItems(w http.ResponseWriter, r *http.Request) {
 		Paths []string `json:"paths"`
 	}
 	if !decodeBody(w, r, &in, true) {
+		return
+	}
+	if p.Smart {
+		writeErr(w, http.StatusConflict, fillsItself)
 		return
 	}
 	if len(in.Paths) == 0 {
@@ -360,7 +408,10 @@ func (s *server) history(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) clearHistory(w http.ResponseWriter, r *http.Request) {
 	s.inTx(w, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`DELETE FROM play_history WHERE user_id=?`, userID(r))
+		if _, err := tx.Exec(`DELETE FROM play_history WHERE user_id=?`, userID(r)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM listened WHERE user_id=?`, userID(r))
 		return err
 	})
 }

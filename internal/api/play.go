@@ -262,6 +262,10 @@ type playResponse struct {
 	Pieces string `json:"pieces,omitempty"`
 	// Qualities are the choices for the player's quality menu (videos only).
 	Qualities []string `json:"qualities,omitempty"`
+	// AudioTracks are the choices for the sound, given when there are two or
+	// more; Audio is the one this answer plays.
+	AudioTracks []audioTrack `json:"audioTracks,omitempty"`
+	Audio       int          `json:"audio,omitempty"`
 }
 
 var (
@@ -362,10 +366,59 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	ext := strings.TrimPrefix(path.Ext(row.Name), ".")
-	mode, vcopy := playMode(row.Kind, ext, v, a, q.Get("hevc") == "1")
 	out := playResponse{DurationMs: row.DurationMs}
-	height := 0
 	canTranscode := s.transcodeSem != nil
+	pick, ok := audioParam(q)
+	var tracks []audioTrack
+	var unread error
+	// Reading them takes a moment, so only videos and requests that name one.
+	if ok && (row.Kind == media.KindVideo || q.Has("audio")) {
+		if abs, err := s.absPath(row); err == nil {
+			tracks, unread = s.tracksIn(r.Context(), row, abs)
+		}
+	}
+	// The first track can be had without reading them, so a failed look does not refuse it.
+	if ok && pick > 0 && unread != nil {
+		writeUnread(w, unread)
+		return
+	}
+	if !ok || (q.Has("audio") && pick >= len(tracks) && unread == nil) {
+		writeErr(w, http.StatusBadRequest, "invalid audio")
+		return
+	}
+	// wanted is the track asked for, -1: none, so the file plays as it is.
+	wanted, byDefault := -1, defaultTrack(tracks)
+	if q.Has("audio") && len(tracks) > 0 {
+		wanted = pick
+	} else if len(tracks) > 1 {
+		wanted = trackIn(tracks, s.audioLang(userID(r)))
+	}
+	// A wished language is no reason to leave a file unplayable (VP8 can't be copied into MP4).
+	if v == "vp8" && !canTranscode && !q.Has("audio") {
+		wanted = -1
+	}
+	if pick = max(wanted, 0); wanted >= 0 {
+		a = tracks[pick].Codec
+	}
+	mode, vcopy := playMode(row.Kind, ext, v, a, q.Get("hevc") == "1")
+	switch {
+	case mode == "direct" && wanted < 0:
+		pick = byDefault
+	// Played directly, a file gives the track it marks as default, else the first.
+	case mode == "direct" && wanted != byDefault, mode == "remux" && v == "vp8" && pick > 0:
+		switch {
+		case v == "vp8":
+			mode = "transcode"
+		case a != "" && !mp4Audio[a]:
+			mode, vcopy = "transcode", true
+		default:
+			mode = "remux"
+		}
+	}
+	if len(tracks) > 1 {
+		out.AudioTracks, out.Audio = tracks, pick
+	}
+	height := 0
 	// A video file with only sound in it has no picture to convert or scale.
 	picture := row.Kind == media.KindVideo && (v != "" || a == "")
 	// With transcoding off there is no quality to choose, and a requested
@@ -394,6 +447,9 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		out.URL = "/api/file/" + id
 	case "remux":
 		out.URL = "/api/remux/" + id
+		if pick > 0 {
+			out.URL += "?audio=" + strconv.Itoa(pick)
+		}
 	case "transcode":
 		if !vcopy && s.transcodeSem == nil {
 			mode = "unsupported"
@@ -407,17 +463,23 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		if height > 0 {
 			u += "&q=" + strconv.Itoa(height)
 		}
+		if pick > 0 {
+			u += "&audio=" + strconv.Itoa(pick)
+		}
 		out.URL = u
 		out.VideoCopy = &vcopy
 	}
 	// Asked for the file as it is: a copy that plays directly is better than converting.
 	// force: it was tried and did not show, so the original is converted.
-	if u := s.helperURL(r, row, v, q.Get("hevc") == "1"); u != "" && height == 0 && q.Get("force") != "1" {
+	if u := s.helperURL(r, row, v, q.Get("hevc") == "1"); u != "" && height == 0 && pick == 0 && q.Get("force") != "1" {
 		mode, out.URL, out.VideoCopy = "direct", u, nil
 	}
 	out.Mode = mode
 	if (mode == "remux" || mode == "transcode") && s.Pieces != nil && row.DurationMs > 0 {
 		out.Pieces = "/api/pieces/" + id + "?mode=remux"
+		if pick > 0 {
+			out.Pieces += "&audio=" + strconv.Itoa(pick)
+		}
 		if mode == "transcode" {
 			out.Pieces = strings.Replace(out.URL, "/api/transcode/", "/api/pieces/", 1)
 		}
@@ -467,7 +529,7 @@ func (s *server) probeNow(ctx context.Context, row index.FileRow) index.FileRow 
 	if res.Canceled || res.Broken != "" {
 		return row
 	}
-	if err := s.Store.SetProbe(row.ID, res, row.MTime); err != nil {
+	if err := s.whole.SetProbe(row.ID, res, row.MTime); err != nil {
 		slog.Warn("play: store probe result", "err", err)
 		return row
 	}
@@ -480,15 +542,20 @@ func (s *server) probeNow(ctx context.Context, row index.FileRow) index.FileRow 
 // remuxArgs are ffmpeg's arguments to repackage abs (from second t) as
 // fragmented MP4 on stdout without re-encoding.
 func remuxArgs(abs string, t float64, audioOnly, adts bool) []string {
+	return remuxTrackArgs(abs, t, audioOnly, adts, 0)
+}
+
+// remuxTrackArgs is remuxArgs with the n-th audio track instead of the first.
+func remuxTrackArgs(abs string, t float64, audioOnly, adts bool, n int) []string {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
 	if t > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 3, 64))
 	}
 	args = append(args, "-i", abs)
 	if audioOnly {
-		args = append(args, "-map", "0:a:0", "-vn")
+		args = append(args, "-map", "0:a:"+strconv.Itoa(n), "-vn")
 	} else {
-		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?")
+		args = append(args, "-map", "0:v:0?", "-map", "0:a:"+strconv.Itoa(n)+"?")
 	}
 	args = append(args, "-c", "copy", "-sn", "-dn")
 	if adts {
@@ -555,13 +622,20 @@ func (s *server) remux(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
+	n, track, ok := s.wantedAudio(w, r, row, abs)
+	if !ok {
+		return
+	}
 	if !acquire(r.Context(), s.remuxSem) {
 		writeErr(w, http.StatusTooManyRequests, "too many videos are being prepared, try again shortly")
 		return
 	}
 	defer func() { <-s.remuxSem }()
 	_, acodec, _ := s.codecs(row.ID)
-	s.streamFFmpeg(w, r, row, [][]string{remuxArgs(abs, t, row.Kind == media.KindAudio, adts(row, acodec))},
+	if track != "" {
+		acodec = track
+	}
+	s.streamFFmpeg(w, r, row, [][]string{remuxTrackArgs(abs, t, row.Kind == media.KindAudio, adts(row, acodec), n)},
 		"this file could not be repackaged for the browser")
 }
 

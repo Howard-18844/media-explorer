@@ -42,6 +42,9 @@ func untilText(now, next time.Time) string {
 // waiting is how much background work there is, and how many jobs are held
 // until their drive wakes.
 func (s *server) waiting() (left, held int, err error) {
+	if s.limited != 0 {
+		return 0, 0, nil // it is of the whole library
+	}
 	const count = `SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND priority<=?`
 	var n int
 	if err := s.Store.DB.QueryRow(count, jobs.PrioBackground).Scan(&n); err != nil {

@@ -26,17 +26,37 @@ import (
 type Variant string
 
 const (
-	V256    Variant = "256"
-	V512    Variant = "512"
-	V2048   Variant = "2048"
-	Sprite  Variant = "sprite"
-	Art256  Variant = "art256"
-	Art512  Variant = "art512"
-	jobKind         = "thumb"
-	quality         = "[Q=80]"
-	tmpExt          = ".tmp.webp"
-	spriteN         = 10
+	V256   Variant = "256"
+	V512   Variant = "512"
+	V2048  Variant = "2048"
+	Sprite Variant = "sprite"
+	Art256 Variant = "art256"
+	Art512 Variant = "art512"
+
+	// Seek is the sheet of small pictures shown while dragging the seek bar.
+	Seek Variant = "seek"
+
+	jobKind = "thumb"
+	quality = "[Q=80]"
+	tmpExt  = ".tmp.webp"
+	spriteN = 10
+
+	// The seek sheet: one frame for about every seekEveryMs, seekAcross in a
+	// row. seekRev is its layout, part of the cache name. The page works out
+	// the same numbers (web/src/lib/seekSheet.ts).
+	seekEveryMs = 10_000
+	seekMin     = 10
+	seekMax     = 100
+	seekAcross  = 10
+	seekWidth   = 160
+	seekRev     = "1"
 )
+
+// SeekFrames is how many frames the seek sheet of a video this long holds.
+// Frame i is taken at (i+0.5)/n of the length.
+func SeekFrames(durationMs int64) int {
+	return int(min(seekMax, max(seekMin, durationMs/seekEveryMs)))
+}
 
 // Ready is the payload of the "thumb" event.
 type Ready struct {
@@ -103,6 +123,9 @@ func (g *Gen) base(f index.FileRow, v Variant, ext string) string {
 // Path is where variant v of f lives: <cache>/<key[:2]>/<key>_<v>.webp.
 // A video's thumbnails also carry the frame revision (see frameRev).
 func (g *Gen) Path(f index.FileRow, v Variant) string {
+	if v == Seek {
+		return g.base(f, v, ".v"+seekRev+".webp")
+	}
 	if r := FrameRev(f); r != "" && (v == V256 || v == V512) {
 		return g.base(f, v, "r"+r+".webp")
 	}
@@ -177,7 +200,7 @@ func validate(f index.FileRow, v Variant) error {
 		if f.Kind != media.KindImage || !(e == "heic" || e == "heif" || isRaw(e)) {
 			return bad()
 		}
-	case Sprite:
+	case Sprite, Seek:
 		if f.Kind != media.KindVideo {
 			return bad()
 		}
@@ -264,6 +287,8 @@ func (g *Gen) produce(ctx context.Context, f index.FileRow, v Variant, abs, dir,
 	switch {
 	case v == Sprite:
 		err = g.sprite(ctx, f, abs, dir, tmp)
+	case v == Seek:
+		err = g.seekSheet(ctx, f, abs, dir, tmp)
 	case v == Art256 || v == Art512:
 		_, err = g.R.Run(ctx, "ffmpeg", "-v", "error", "-i", abs, "-map", "0:v:0", "-frames:v", "1",
 			"-vf", scaleExpr(size(v)), "-c:v", "libwebp", "-quality", "80", "-y", tmp)
@@ -368,6 +393,58 @@ func (g *Gen) sprite(ctx context.Context, f index.FileRow, abs, dir, tmp string)
 	return nil
 }
 
+// seekSheet grabs SeekFrames keyframes evenly over the video, one at a time,
+// and joins them into one WebP, seekAcross to a row. Only keyframes are
+// decoded and no seek is made exact, so a long video on a slow disk stays
+// cheap.
+func (g *Gen) seekSheet(ctx context.Context, f index.FileRow, abs, dir, tmp string) error {
+	if f.DurationMs <= 0 {
+		return fmt.Errorf("seek sheet: %w: unknown duration", errNoInput)
+	}
+	work, err := os.MkdirTemp(dir, "seek.tmp.")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	// The height follows the picture's shape, also with non-square pixels.
+	scale := fmt.Sprintf("scale=%d:trunc(%d/dar/2)*2,setsar=1", seekWidth, seekWidth)
+	n := SeekFrames(f.DurationMs)
+	frames := make([]string, n)
+	first := ""
+	for i := range frames {
+		out := filepath.Join(work, fmt.Sprintf("f%03d.tmp.png", i))
+		// passthrough: the keyframe lies before the spot asked for, and ffmpeg
+		// drops such a frame when no keyframe follows it.
+		ss := fmt.Sprintf("%.3f", float64(f.DurationMs)/1000*(float64(i)+0.5)/float64(n))
+		if _, err := g.R.Run(ctx, "ffmpeg", "-v", "error", "-threads", "1", "-noaccurate_seek", "-ss", ss,
+			"-skip_frame", "nokey", "-i", abs, "-map", "0:V:0", "-frames:v", "1", "-fps_mode", "passthrough", "-vf", scale, "-y", out); err != nil {
+			return fmt.Errorf("ffmpeg: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// A damaged spot can give no frame: the one before stands in.
+		if _, err := os.Stat(out); err == nil {
+			frames[i] = out
+			if first == "" {
+				first = out
+			}
+		} else if i > 0 {
+			frames[i] = frames[i-1]
+		}
+	}
+	if first == "" {
+		return fmt.Errorf("seek sheet: %w: no frames", errNoInput)
+	}
+	for i := 0; frames[i] == ""; i++ {
+		frames[i] = first
+	}
+	if _, err := g.R.Run(ctx, "vips", "arrayjoin", strings.Join(frames, " "), tmp+quality, "--across", strconv.Itoa(seekAcross)); err != nil {
+		return fmt.Errorf("vips arrayjoin: %w", err)
+	}
+	return nil
+}
+
 // NeedsProbe reports whether variant v of f must wait for the probe: video
 // frames are picked from the duration, so a video thumbnail or sprite made
 // before the probe would be taken at the wrong time (or fail) and stick in the
@@ -377,7 +454,7 @@ func NeedsProbe(f index.FileRow, v Variant) bool {
 		return false
 	}
 	switch v {
-	case V256, V512, Sprite:
+	case V256, V512, Sprite, Seek:
 		return true
 	}
 	return false

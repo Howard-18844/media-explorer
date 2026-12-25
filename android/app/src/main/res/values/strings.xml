@@ -111,4 +111,15 @@
     <string name="hidden_title">Hidden title</string>
     <string name="dl_space">Not enough space: %1$d MB more are needed.</string>
     <string name="cannot_play">This phone cannot play this file without the server.</string>
+    <string name="sound_track">Sound track</string>
+    <string name="track_n">Track %1$d</string>
+    <string name="mono">Mono</string>
+    <string name="stereo">Stereo</string>
+    <string name="channels_n">%1$d channels</string>
+    <string name="bookmark">Bookmark</string>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmark_saved">Bookmark saved at %1$s</string>
+    <string name="bookmark_failed">The bookmark could not be saved.</string>
+    <string name="no_bookmarks">This video has no bookmarks.</string>
+    <string name="undo">Undo</string>
 </resources>

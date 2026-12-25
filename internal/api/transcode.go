@@ -36,6 +36,7 @@ type transcodeOpts struct {
 	ACopy  bool // copy the sound too (pieces of a remux)
 	HEVC   bool // the copied picture is HEVC
 	ADTS   bool // the sound is AAC as in broadcasts, which MP4 holds differently
+	Audio  int  // the audio track: the n-th of the file
 }
 
 // bitrates cap the video at the lower qualities (bits per second).
@@ -76,12 +77,13 @@ func transcodeArgs(abs string, t float64, o transcodeOpts) []string {
 		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 3, 64))
 	}
 	args = append(args, "-i", abs)
+	track := "0:a:" + strconv.Itoa(o.Audio)
 	if o.AudioOnly {
-		args = append(args, "-map", "0:a:0", "-vn")
+		args = append(args, "-map", track, "-vn")
 	} else if o.ACopy {
-		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?")
+		args = append(args, "-map", "0:v:0?", "-map", track+"?")
 	} else {
-		args = append(args, "-map", "0:v:0", "-map", "0:a:0?")
+		args = append(args, "-map", "0:v:0", "-map", track+"?")
 	}
 	switch {
 	case o.AudioOnly:
@@ -276,6 +278,9 @@ func (s *server) transcode(w http.ResponseWriter, r *http.Request) {
 	abs, err := s.absPath(row)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	if o.Audio, _, ok = s.wantedAudio(w, r, row, abs); !ok {
 		return
 	}
 	sem := s.remuxSem

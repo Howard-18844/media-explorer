@@ -329,7 +329,7 @@ func (s *Service) look(m Member, works bool) (seen, error) {
 				if d.IsDir() && volumes.IsTrash(p) {
 					return filepath.SkipDir
 				}
-				if d.IsDir() || !d.Type().IsRegular() {
+				if d.IsDir() || !d.Type().IsRegular() || volumes.IsUpload(d.Name()) {
 					return nil
 				}
 				fi, err := d.Info()

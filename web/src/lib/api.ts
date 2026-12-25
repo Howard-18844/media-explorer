@@ -1,3 +1,4 @@
+import type { Rule } from './search'
 import { t as tx } from './i18n.svelte'
 import type { SubTrack } from './subtitles'
 import type { Pv } from './covers'
@@ -83,6 +84,7 @@ export type UserSettings = {
   hoverVolume: number
   tileSize: number
   view: 'grid' | 'details'
+  audioLang?: string // of the sound track chosen last
 }
 export type Health = { ok: boolean; version: string; vaapi: boolean; watch: '' | 'limited' }
 export type TreeNode = { name: string; path: string; hasChildren: boolean; drive?: boolean; online?: boolean }
@@ -105,7 +107,8 @@ export type SearchParams = {
   in?: string
   limit?: number
 }
-export type PlaylistInfo = { id: number; name: string; count: number }
+// smart: it fills itself from its rule; the overview does not count it.
+export type PlaylistInfo = { id: number; name: string; count: number; smart?: boolean; rule?: Rule }
 export type SearchResult = { entries: Entry[]; truncated: boolean }
 export type TagCount = { name: string; count: number }
 export type ContinueItem = {
@@ -117,6 +120,8 @@ export type ContinueItem = {
   folderName: string
 }
 export type FolderData = { entry: Entry; title: string; backdrop?: string; backdropVideo?: string; coverVideo?: string; poster?: string; tracks: Entry[]; folders?: Entry[]; work?: Work; tree?: Entry[]; docs?: Entry[]; editions?: WorkEdition[]; pv?: Pv; series?: 'on' | 'off' }
+import type { AudioTrack } from './audioTracks'
+
 export type PlayInfo = {
   mode: 'direct' | 'remux' | 'transcode' | 'unsupported'
   url: string
@@ -126,6 +131,8 @@ export type PlayInfo = {
   pieces?: string // where the same stream comes in short pieces (see pieces.ts)
   videoCopy?: boolean // transcode: true when only the audio is converted
   qualities?: string[] // videos: 'original' plus lower heights the server can convert to
+  audioTracks?: AudioTrack[] // given when there are two or more
+  audio?: number // the one this answer plays, 0 (the first) left out
 }
 
 export class ApiError extends Error {
@@ -133,8 +140,11 @@ export class ApiError extends Error {
   field?: string
   msg?: string
   volume?: string // the drive label of a 409 "offline"
+  raw: string // what the server said, not translated
+  needsCode?: boolean // signing in: two-step login asks for a code
   constructor(message: string, status: number, field?: string, msg?: string, volume?: string) {
     super(tx(message)) // the common server messages are in the dictionary; codes such as 'offline' are not
+    this.raw = message
     this.status = status
     this.field = field
     this.msg = msg && tx(msg)
@@ -169,7 +179,9 @@ export async function call<T>(method: string, url: string, body?: unknown, signa
   }
   if (!res.ok) {
     if (res.status === 401) unauthorizedSubs.forEach((f) => f())
-    throw new ApiError(data?.error ?? res.statusText ?? tx('request failed'), res.status, data?.field, data?.msg, data?.volume)
+    const err = new ApiError(data?.error ?? res.statusText ?? tx('request failed'), res.status, data?.field, data?.msg, data?.volume)
+    err.needsCode = data?.needsCode === true
+    throw err
   }
   return data as T
 }
@@ -251,9 +263,9 @@ export const api = {
   clearHistory: () => call<void>('DELETE', '/api/history'),
   playlists: () => call<PlaylistInfo[]>('GET', '/api/playlists'),
   playlist: (id: number) => call<PlaylistInfo & { entries: Entry[] }>('GET', `/api/playlists/${id}`),
-  createPlaylist: (name: string) => call<PlaylistInfo>('POST', '/api/playlists', { name }),
+  createPlaylist: (name: string, rule?: Rule) => call<PlaylistInfo>('POST', '/api/playlists', { name, rule }),
   // move puts a file right behind `after` ('' is the front).
-  setPlaylist: (id: number, p: { name?: string; remove?: string[]; move?: string; after?: string }) => call<void>('PUT', `/api/playlists/${id}`, p),
+  setPlaylist: (id: number, p: { name?: string; rule?: Rule; remove?: string[]; move?: string; after?: string }) => call<void>('PUT', `/api/playlists/${id}`, p),
   deletePlaylist: (id: number) => call<void>('DELETE', `/api/playlists/${id}`),
   addToPlaylist: (id: number, paths: string[]) => call<void>('POST', `/api/playlists/${id}/items`, { paths }),
   continueWatching: (limit = 20) => call<ContinueItem[]>('GET', `/api/continue?limit=${limit}`),
@@ -264,8 +276,8 @@ export const api = {
   warm: (id: number, ms: number) => call<void>('POST', `/api/warm/${id}?ms=${Math.round(ms)}`),
   // play: how to stream a file. q: the preferred quality ('1080', '720'; ignored when not offered);
   // force: the browser failed on the direct/remux stream, convert instead.
-  play: (id: number, hevc: boolean, opts: { q?: string; force?: boolean } = {}) =>
-    call<PlayInfo>('GET', `/api/play/${id}?hevc=${hevc ? 1 : 0}` + (opts.q && opts.q !== 'original' ? `&q=${opts.q}` : '') + (opts.force ? '&force=1' : '')),
+  play: (id: number, hevc: boolean, opts: { q?: string; force?: boolean; audio?: number } = {}) =>
+    call<PlayInfo>('GET', `/api/play/${id}?hevc=${hevc ? 1 : 0}` + (opts.q && opts.q !== 'original' ? `&q=${opts.q}` : '') + (opts.force ? '&force=1' : '') + (opts.audio === undefined ? '' : `&audio=${opts.audio}`)),
   // subtitles: a video's subtitle tracks (files next to it, streams inside it) or a song's lyrics.
   subtitles: (id: number) => call<SubTrack[]>('GET', `/api/subtitles/${id}`),
   // subtitleText: one track as WebVTT text.
@@ -286,8 +298,9 @@ export const api = {
   async setup(u: string, p: string) {
     csrf = (await call<{ csrf: string }>('POST', '/api/setup', { username: u, password: p })).csrf
   },
-  async login(u: string, p: string) {
-    csrf = (await call<{ csrf: string }>('POST', '/api/login', { username: u, password: p })).csrf
+  // code: two-step login, once the server has asked for it.
+  async login(u: string, p: string, code?: string) {
+    csrf = (await call<{ csrf: string }>('POST', '/api/login', { username: u, password: p, code })).csrf
   },
   async logout() {
     await call('POST', '/api/logout', {})

@@ -619,7 +619,15 @@ func (s *server) sampleVideo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, metaOff)
 		return
 	}
-	m, _, err := s.Covers.Known(r.URL.Query().Get("code"))
+	code := r.URL.Query().Get("code")
+	if s.limited != 0 { // not even that a hidden work is here
+		var here bool
+		if err := s.Store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM works WHERE code=?)`, code).Scan(&here); err != nil || !here {
+			writeErr(w, http.StatusNotFound, "no sample video")
+			return
+		}
+	}
+	m, _, err := s.Covers.Known(code)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && len(m.Videos) == 0) {
 		writeErr(w, http.StatusNotFound, "no sample video")
 		return

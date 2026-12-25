@@ -4,19 +4,22 @@
   import { player } from '../lib/player.svelte'
   import { say, sayTrack } from '../lib/playerText.svelte'
   import { sfw } from '../lib/sfw.svelte'
-  import { subsApi, workOf, type Lang, type Match, type Show, type Translation } from '../lib/subsApi'
+  import { subsApi, workOf, type Lang, type Match, type Online, type Show, type Translation } from '../lib/subsApi'
   import { subsNow } from '../lib/subsNow.svelte'
   import type { SubTrack } from '../lib/subtitles'
+  import { fmtTime } from '../lib/time'
   import BarPanel from './BarPanel.svelte'
   import SubsLook from './SubsLook.svelte'
   import Icon from './Icon.svelte'
+  import HearSettings from './HearSettings.svelte'
+  import { ASMR, hear, HEAR_LANGS, type HearLang } from '../lib/hear.svelte'
 
   // Everything about the words of what plays: which track, its timing, translating, adding and
   // finding files, how they look.
-  const TITLES = { find: msg('Find in my folders'), look: msg('Subtitle look') }
+  const TITLES = { find: msg('Find in my folders'), online: msg('Find lyrics online'), look: msg('Subtitle look'), hear: msg('Subtitles from the sound') }
 
   let open = $state(false)
-  let view = $state<'main' | 'find' | 'look'>('main')
+  let view = $state<'main' | 'find' | 'online' | 'look' | 'hear'>('main')
   $effect(() => { if (!open) view = 'main' })
 
   const path = $derived(player.current?.path ?? '')
@@ -104,6 +107,33 @@
   })
   const SHOWS: { v: Show; label: string }[] = [{ v: 'original', label: msg('Original') }, { v: 'translation', label: msg('Translation') }, { v: 'both', label: 'Both|sub' }]
 
+  // ---- making them from the sound ----
+  let hearLang = $state<HearLang>(HEAR_LANGS.find((l) => l.v === stored())?.v ?? 'ja')
+  function stored() {
+    try { return localStorage.getItem('me.hearLang') } catch { return null }
+  }
+  const made = $derived(path ? hear.states[path] : undefined)
+  const madeWork = $derived(work ? hear.states[work] : undefined)
+  const hearable = $derived(!!made && (hearLang === ASMR ? made.asmr : made.ready))
+  $effect(() => {
+    // Looked at again on the way back from setting it up.
+    if (!open || view !== 'main' || !path) return
+    const p = path, folder = work
+    untrack(() => {
+      void hear.look(p)
+      if (folder) void hear.look(folder)
+    })
+  })
+  const make = (target: string) => run(async () => {
+    try { localStorage.setItem('me.hearLang', hearLang) } catch { /* only not remembered */ }
+    await hear.make(target, hearLang, path)
+  })
+  const percent = $derived(made?.totalMs ? Math.min(100, Math.floor((made.doneMs / made.totalMs) * 100)) : 0)
+  function left(ms: number) {
+    const min = Math.max(1, Math.round(ms / 60_000))
+    return min < 90 ? tx('About {n} min left', { n: min }) : tx('About {n} hours left', { n: Math.round(min / 60) })
+  }
+
   // ---- adding and finding ----
   let isAdmin = $state(false)
   let beside = $state(false)
@@ -141,6 +171,56 @@
     view = 'main'
   })
 
+  // ---- lyrics from lrclib.net ----
+  let words = $state('')
+  let results = $state<Online[] | null>(null)
+  let searching = $state(false)
+  let asking: AbortController | undefined
+  // What was typed and found belongs to one song.
+  $effect(() => { void path; untrack(() => { asking?.abort(); if (view === 'online') { view = 'main'; problem = '' } }) })
+  async function online() {
+    view = 'online'
+    words = ''
+    results = null
+    searching = false
+    problem = ''
+    const p = path
+    // A name that SFW mode hides is not put in the field either.
+    await sfw.know([], [p])
+    if (p !== path || sfw.hides(p)) return
+    try {
+      const r = await subsApi.suggestOnline(p)
+      if (p === path && !words) words = r.query
+    } catch {
+      // The field stays empty, to be typed in.
+    }
+  }
+  const search = () => run(async () => {
+    const p = path
+    results = null
+    searching = true
+    asking = new AbortController()
+    try {
+      const found = await subsApi.searchOnline(p, words.trim(), asking.signal)
+      if (p === path) results = found
+    } catch (err) {
+      if (p === path) throw err
+    } finally {
+      searching = false
+    }
+  })
+  const keep = (o: Online) => run(async () => {
+    const p = path
+    try {
+      const r = await subsApi.keepOnline(p, o.id)
+      if (p !== path) return
+      await player.reloadSubs(r.id, true)
+      view = 'main'
+    } catch (err) {
+      if (p === path) throw err
+    }
+  })
+
   const ENCODINGS = ['utf-8', 'big5', 'gbk', 'shift_jis', 'euc-kr', 'cp1252']
 </script>
 
@@ -154,6 +234,35 @@
 
   {#if view === 'look'}
     <SubsLook />
+  {:else if view === 'hear'}
+    <HearSettings />
+  {:else if view === 'online'}
+    <form class="seek" onsubmit={(e) => { e.preventDefault(); if (!busy && words.trim()) void search() }}>
+      <input class="field" type="search" maxlength="200" aria-label={say('Words to search for')} bind:value={words} />
+      <button class="btn primary" disabled={busy || !words.trim()}>{say('Search')}</button>
+    </form>
+    <p class="muted">{say('Searches lrclib.net. Only the text above is sent.')}</p>
+    {#if problem}<p class="problem" role="alert">{say(problem)}</p>{/if}
+    <div class="found" aria-live="polite">
+      {#if searching}
+        <p class="muted">{say('Looking…')}</p>
+      {:else if results && !results.length}
+        <p class="muted">{say('Nothing was found. lrclib.net knows songs, but hardly any voice works.')}</p>
+      {/if}
+      {#each results ?? [] as o (o.id)}
+        <div class="match">
+          <span class="name">{o.title}</span>
+          <span class="muted">{[o.artist, o.album, o.duration > 0 ? fmtTime(o.duration * 1000) : ''].filter(Boolean).join(' · ')}</span>
+          {#if o.fits || o.synced}
+            <span class="acts">
+              {#if o.fits}<span class="chip">{say('Same length')}</span>{/if}
+              {#if o.synced}<span class="chip">{say('With times')}</span>{/if}
+            </span>
+          {/if}
+          <span class="acts"><button class="btn" disabled={busy} onclick={() => keep(o)}>{say('Use')}</button></span>
+        </div>
+      {/each}
+    </div>
   {:else if view === 'find'}
     {#if problem}<p class="problem">{say(problem)}</p>{/if}
     <div class="found">
@@ -234,10 +343,47 @@
       {#if whole && whole.state !== 'none'}<p class="muted">{say('Files done')}: {whole.done} / {whole.total}{whole.problem ? ' · ' + say(whole.problem) : ''}</p>{/if}
     {/if}
 
+    <h3>{say('Make from the sound')}</h3>
+    {#if made && !made.ready && !made.asmr && made.state !== 'waiting'}
+      <p class="muted">{made.why === 'program' ? say('This server has no speech program.') : say('An admin has to set this up in Settings.')}</p>
+    {:else}
+      <select class="field" aria-label={say('Language that is spoken')} bind:value={hearLang}>
+        {#each HEAR_LANGS as l (l.v)}<option value={l.v}>{l.v === 'en' ? l.label : say(l.label)}</option>{/each}
+      </select>
+      <p class="muted">{!made || hearable ? (hearLang === ASMR ? say('Made by the ASMR computer. While that is off, the file waits for it.') : say('It takes a long time, and it may mishear, above all whispers.'))
+        : say('An admin has to set this up in Settings.')}</p>
+      <div class="progress" aria-live="polite">
+        {#if made?.state === 'waiting'}
+          <progress max="100" value={percent}></progress>
+          <span class="muted">{percent}% · {made.etaMs > 0 ? left(made.etaMs) : say('Listening…')}{made.problem ? ' · ' + say(made.problem) : ''}</span>
+        {:else if made?.state === 'failed'}
+          <span class="problem">{say(made.problem ?? '')}</span>
+        {:else if made?.state === 'done'}
+          <span class="muted">{say('Made from the sound.')}</span>
+        {/if}
+      </div>
+      <div class="acts">
+        {#if made?.state === 'waiting'}
+          {#if made.cancel}<button class="btn" disabled={busy} onclick={() => run(() => hear.cancel(path))}>{say('Cancel')}</button>{/if}
+        {:else if !made?.locked}
+          <button class="btn primary" disabled={busy || !hearable} onclick={() => make(path)}>{say('Make subtitles')}</button>
+        {/if}
+        {#if work}<button class="btn" disabled={busy || !hearable} onclick={() => make(work)}>{say('For the whole work')}</button>{/if}
+      </div>
+      {#if madeWork && madeWork.state !== 'none'}
+        <div class="row">
+          <p class="muted grow">{say('Files done')}: {madeWork.filesDone ?? 0} / {madeWork.files ?? 0}{madeWork.problem ? ' · ' + say(madeWork.problem) : ''}</p>
+          {#if madeWork.state === 'waiting' && madeWork.cancel}<button class="btn" disabled={busy} onclick={() => run(() => hear.cancel(work, path))}>{say('Cancel all')}</button>{/if}
+        </div>
+      {/if}
+    {/if}
+    {#if isAdmin}<button class="link" onclick={() => (view = 'hear')}><span>{say('Set up speech to text')}</span><Icon name="chevron" size={14} /></button>{/if}
+
     <h3>{say('Files')}</h3>
     <input bind:this={picker} type="file" accept=".srt,.vtt,.ass,.lrc,.txt" hidden onchange={(e) => add(e.currentTarget.files?.[0])} />
     <div class="acts">
       <button class="btn" disabled={busy} onclick={() => picker?.click()}>{say('Add a file')}</button>
+      <button class="btn" disabled={busy} onclick={online}>{say('Find lyrics online')}</button>
       {#if isAdmin}<button class="btn" disabled={busy} onclick={find}>{say('Find in my folders')}</button>{/if}
     </div>
     {#if isAdmin}<label class="check"><input type="checkbox" bind:checked={beside} />{say('Save added files next to the song or video')}</label>{/if}
@@ -277,10 +423,14 @@
   .progress { min-height: 34px; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
   progress { width: 100%; height: 4px; accent-color: var(--accent); }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .acts .btn { min-height: 40px; }
+  .acts .btn, .row .btn { min-height: 40px; }
+  .grow { flex: 1; min-width: 0; }
   .check { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-top: 8px; font-size: 13px; }
   .check select.field { width: auto; margin-left: auto; }
   .found { min-height: 160px; }
+  .seek { display: flex; gap: 8px; }
+  .seek .field { flex: 1; min-width: 0; height: auto; min-height: 40px; }
+  .seek .btn { min-height: 40px; }
   .match { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
   .match .acts { margin-top: 6px; }
   .plain { max-height: 220px; margin-top: 10px; overflow-y: auto; white-space: pre-line; }

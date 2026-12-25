@@ -150,9 +150,10 @@ func (s Store) SetProbe(id int64, p probe.Result, mtime int64) error {
 		return err
 	}
 	_, err = s.DB.Exec(`UPDATE files SET width=?, height=?, duration_ms=?, codecs=?,
-		has_embedded_art=?, broken=?, probed_mtime=? WHERE id=?`,
+		has_embedded_art=?, broken=?, text_subs=?, probed_mtime=? WHERE id=?`,
 		p.Width, p.Height, p.DurationMs, string(codecs), p.HasEmbeddedArt,
-		sql.NullString{String: p.Broken, Valid: p.Broken != ""}, mtime, id)
+		sql.NullString{String: p.Broken, Valid: p.Broken != ""},
+		sql.NullInt64{Int64: int64(p.TextSubs), Valid: p.Broken == ""}, mtime, id)
 	return err
 }
 

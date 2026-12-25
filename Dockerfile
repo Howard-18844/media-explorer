@@ -1,3 +1,18 @@
+# whisper.cpp (MIT) makes subtitles from the sound. It comes first and takes
+# nothing from this folder, so it is built once and then comes from the cache.
+# Its models are not in the image: they are downloaded from the settings.
+# This stage is thrown away, so nothing in it is tidied.
+FROM debian:trixie-slim AS whisper
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates
+RUN git clone --depth 1 -b v1.9.6 https://github.com/ggml-org/whisper.cpp /whisper
+# Not for the CPU that builds: for any with AVX2, as the N95 has.
+RUN cd /whisper \
+ && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_SSE42=ON \
+      -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_OPENMP=OFF \
+ && cmake --build build -j "$(nproc)" --config Release --target whisper-cli \
+ && cp build/bin/whisper-cli LICENSE /usr/local/share/
+
 FROM node:22-bookworm-slim AS web
 WORKDIR /web
 # The packages first: they are installed again only when the list of them changes.
@@ -37,6 +52,8 @@ RUN sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' /
  && rm -rf /var/lib/apt/lists/*
 RUN groupadd -g 1000 me && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin me \
  && mkdir -p /data /media && chown me:me /data
+COPY --from=whisper /usr/local/share/whisper-cli /usr/local/bin/whisper-cli
+COPY --from=whisper /usr/local/share/LICENSE /usr/local/share/doc/whisper.cpp/LICENSE
 COPY --from=build /out/media-explorer /usr/local/bin/media-explorer
 ENV ME_DATA_DIR=/data ME_MEDIA_ROOTS=/media
 USER me

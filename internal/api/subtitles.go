@@ -12,14 +12,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/davidho/media-explorer/internal/auth"
 	"github.com/davidho/media-explorer/internal/index"
 	"github.com/davidho/media-explorer/internal/media"
+	"github.com/davidho/media-explorer/internal/probe"
 	"github.com/davidho/media-explorer/internal/subs"
 )
 
@@ -40,23 +43,27 @@ type subTrack struct {
 	Forced  bool   `json:"forced,omitempty"`
 	// From is where it is: "beside", "inside" the video, "added" or "found" elsewhere.
 	From      string `json:"from,omitempty"`
-	Path      string `json:"path,omitempty"` // where a found file is
+	Path      string `json:"path,omitempty"`   // where a found file is
 	Offset    int64  `json:"offset,omitempty"` // ms later than written; the player applies it
 	Untimed   bool   `json:"untimed,omitempty"`
 	Removable bool   `json:"removable,omitempty"`
+	Heard     bool   `json:"heard,omitempty"` // made from the sound by the app
 }
 
 // Text formats ffmpeg can turn into WebVTT. Bitmap subtitles (.idx/.sub VobSub, .sup PGS) can't
 // become text, and ffmpeg has no TTML reader.
 var subFileExts = map[string]bool{"srt": true, "vtt": true, "ass": true, "ssa": true, "sub": true, "smi": true, "sami": true, "lrc": true}
 
-// Embedded subtitle codecs that are text.
-var textSubCodecs = map[string]bool{"subrip": true, "srt": true, "ass": true, "ssa": true, "webvtt": true, "mov_text": true, "text": true, "microdvd": true, "subviewer": true, "subviewer1": true, "sami": true, "realtext": true, "jacosub": true, "mpl2": true, "pjs": true, "vplayer": true, "stl": true}
-
 // Folders next to a video that hold its subtitles.
 var subDirNames = map[string]bool{"subs": true, "sub": true, "subtitles": true, "subtitle": true}
 
 const maxSubFile = 10 << 20
+
+// How long a stream may take to get out of a video; a variable for tests.
+var subExtractTime = 5 * time.Minute
+
+// Not the track's fault, perhaps: a slow or busy drive.
+var errSubSlow = &subError{http.StatusGatewayTimeout, "this subtitle track could not be read"}
 
 // Demuxer per file extension, so ffmpeg never guesses a format from the content.
 var subDemuxer = map[string]string{"srt": "srt", "ass": "ass", "ssa": "ass", "sub": "microdvd", "smi": "sami", "sami": "sami", "lrc": "lrc", "vtt": "webvtt"}
@@ -85,76 +92,122 @@ func splitExt(name string) (base, ext string) {
 // video's name ("Movie.srt", "Movie.en.forced.srt"); when m is the only video (or song) there,
 // every subtitle file does.
 func sidecarSubs(m index.FileRow, siblings, nested []index.FileRow) []subTrack {
-	mBase, _ := splitExt(m.Name)
-	alone := true
+	return sidecars(siblings, nested)(m)
+}
+
+// sidecars is sidecarSubs for every file of a folder: the folder is gone
+// through once, so one with thousands of songs takes no longer for each.
+func sidecars(siblings, nested []index.FileRow) func(m index.FileRow) []subTrack {
+	all := append(append([]index.FileRow{}, siblings...), nested...)
 	idx := map[string]bool{} // VobSub pairs: a .sub with an .idx is a bitmap
-	for _, f := range append(append([]index.FileRow{}, siblings...), nested...) {
+	for _, f := range all {
 		b, e := splitExt(f.Name)
 		if e == "idx" {
 			idx[f.ParentRel+"/"+strings.ToLower(b)] = true
 		}
 	}
-	// Other media files with a longer name than m's that also start with it ("Song MV.mp4" next
-	// to "Song.flac"): a subtitle named after one of them is theirs, not m's.
-	var longer []string
+	var files []index.FileRow       // the subtitle files
+	named := map[string][]int{}     // of files, by each name they may belong to
+	ofKind := map[media.Kind]int{}  // how many of each kind are beside
+	longer := map[string][]string{} // media names that begin with the key and more
+	here := map[int64]bool{}
+	for _, f := range all {
+		if b, e := splitExt(f.Name); !f.IsDir && f.Kind == media.KindSubtitle && subFileExts[e] && !(e == "sub" && idx[f.ParentRel+"/"+strings.ToLower(b)]) {
+			for _, n := range namesIn(b) {
+				named[foldKey(n)] = append(named[foldKey(n)], len(files))
+			}
+			files = append(files, f)
+		}
+	}
 	for _, f := range siblings {
-		if f.ID == m.ID || f.IsDir {
+		if f.IsDir {
 			continue
 		}
-		if f.Kind == m.Kind {
-			alone = false
-		}
+		ofKind[f.Kind]++
+		here[f.ID] = true
 		if f.Kind == media.KindAudio || f.Kind == media.KindVideo {
-			if ob, _ := splitExt(f.Name); len(ob) > len(mBase) && nameTagged(ob, mBase) {
-				longer = append(longer, ob)
+			b, _ := splitExt(f.Name)
+			for _, n := range namesIn(b)[1:] {
+				longer[foldKey(n)] = append(longer[foldKey(n)], foldKey(b))
 			}
 		}
 	}
-	theirs := func(b string) bool {
-		for _, ob := range longer {
-			if strings.EqualFold(b, ob) || nameTagged(b, ob) {
-				return true
+	return func(m index.FileRow) []subTrack {
+		mBase, _ := splitExt(m.Name)
+		others := ofKind[m.Kind]
+		if here[m.ID] {
+			others--
+		}
+		alone := others == 0
+		// Other media files with a longer name than m's that also start with it ("Song MV.mp4" next
+		// to "Song.flac"): a subtitle named after one of them is theirs, not m's.
+		theirs := map[string]bool{}
+		for _, k := range longer[foldKey(mBase)] {
+			theirs[k] = true
+		}
+		pick := named[foldKey(mBase)]
+		if alone {
+			pick = make([]int, len(files))
+			for i := range pick {
+				pick[i] = i
 			}
 		}
-		return false
+		var out []subTrack
+		for _, i := range pick {
+			f := files[i]
+			b, e := splitExt(f.Name)
+			// Lyrics go with songs; a song can also have ordinary subtitles (a talk, an audiobook).
+			if e == "lrc" && m.Kind != media.KindAudio ||
+				len(theirs) > 0 && slices.ContainsFunc(namesIn(b), func(n string) bool { return theirs[foldKey(n)] }) {
+				continue
+			}
+			// Compared without lowercasing: that can change byte lengths, and the tag is cut by bytes.
+			var tag string
+			switch {
+			case strings.EqualFold(b, mBase):
+			case nameTagged(b, mBase):
+				tag = b[len(mBase)+1:]
+			case alone:
+				tag = b
+			default:
+				continue
+			}
+			t := subTrack{ID: "f" + strconv.FormatInt(f.ID, 10), Format: e, URL: "/api/subtitle/" + strconv.FormatInt(f.ID, 10)}
+			t.Label, t.Lang, t.Forced = describeTag(tag)
+			if t.Label == "" && e == "lrc" {
+				t.Label = "Lyrics"
+			} else if t.Label == "" {
+				t.Label = strings.ToUpper(e)
+			} else {
+				t.Label += " (" + strings.ToUpper(e) + ")"
+			}
+			out = append(out, t)
+		}
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+		return out
 	}
-	var out []subTrack
-	for _, f := range append(append([]index.FileRow{}, siblings...), nested...) {
-		if f.IsDir || f.Kind != media.KindSubtitle {
-			continue
+}
+
+// namesIn is name itself and every start of it that nameTagged would accept.
+func namesIn(name string) []string {
+	out := []string{name}
+	for i := 1; i < len(name); i++ {
+		if strings.IndexByte("._- ", name[i]) >= 0 {
+			out = append(out, name[:i])
 		}
-		b, e := splitExt(f.Name)
-		if !subFileExts[e] || (e == "sub" && idx[f.ParentRel+"/"+strings.ToLower(b)]) || theirs(b) {
-			continue
-		}
-		// Lyrics go with songs; a song can also have ordinary subtitles (a talk, an audiobook).
-		if e == "lrc" && m.Kind != media.KindAudio {
-			continue
-		}
-		// Compared without lowercasing: that can change byte lengths, and the tag is cut by bytes.
-		var tag string
-		switch {
-		case strings.EqualFold(b, mBase):
-		case nameTagged(b, mBase):
-			tag = b[len(mBase)+1:]
-		case alone:
-			tag = b
-		default:
-			continue
-		}
-		t := subTrack{ID: "f" + strconv.FormatInt(f.ID, 10), Format: e, URL: "/api/subtitle/" + strconv.FormatInt(f.ID, 10)}
-		t.Label, t.Lang, t.Forced = describeTag(tag)
-		if t.Label == "" && e == "lrc" {
-			t.Label = "Lyrics"
-		} else if t.Label == "" {
-			t.Label = strings.ToUpper(e)
-		} else {
-			t.Label += " (" + strings.ToUpper(e) + ")"
-		}
-		out = append(out, t)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Label < out[j].Label })
 	return out
+}
+
+// foldKey is the same for two names exactly when strings.EqualFold says so.
+func foldKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		low := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			low = min(low, f)
+		}
+		return low
+	}, s)
 }
 
 // nameTagged reports whether name is base followed by a separator and more ("Movie.en").
@@ -224,6 +277,7 @@ func describeTag(tag string) (label, lang string, forced bool) {
 
 type ffSubStreams struct {
 	Streams []struct {
+		CodecType   string            `json:"codec_type"`
 		CodecName   string            `json:"codec_name"`
 		Tags        map[string]string `json:"tags"`
 		Disposition struct {
@@ -241,8 +295,13 @@ func embeddedSubs(id int64, probeJSON []byte) []subTrack {
 		return nil
 	}
 	var out []subTrack
-	for n, st := range p.Streams {
-		if !textSubCodecs[strings.ToLower(st.CodecName)] {
+	n := -1
+	for _, st := range p.Streams {
+		if st.CodecType != "" && st.CodecType != "subtitle" {
+			continue
+		}
+		n++
+		if !probe.IsTextSub(st.CodecName) {
 			continue
 		}
 		lang := normLang(st.Tags["language"])
@@ -315,13 +374,8 @@ func (s *server) filesBeside(ctx context.Context, row index.FileRow) ([]subTrack
 	}
 	out := sidecarSubs(row, siblings, nested)
 	if row.Kind == media.KindVideo {
-		if abs, err := s.absPath(row); err == nil && acquire(ctx, s.probeSem) {
-			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			b, err := s.probeCmd(pctx, "-v", "error", "-select_streams", "s",
-				"-show_entries", "stream=codec_name:stream_tags=language,title:stream_disposition=default,forced",
-				"-of", "json", abs).Output()
-			cancel()
-			<-s.probeSem
+		if abs, err := s.absPath(row); err == nil {
+			b, err := s.streamsOf(ctx, abs)
 			if err == nil {
 				out = append(out, embeddedSubs(row.ID, b)...)
 			} else if ctx.Err() == nil {
@@ -516,13 +570,16 @@ func (s *server) embeddedVTT(ctx context.Context, row index.FileRow, n int) ([]b
 		return nil, &subError{http.StatusTooManyRequests, "another subtitle track is being read, try again shortly"}
 	}
 	defer func() { <-subExtractSem }()
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	cctx, cancel := context.WithTimeout(ctx, subExtractTime)
 	defer cancel()
 	out, err := s.ffmpegOutput(cctx, nil, []string{"-hide_banner", "-loglevel", "error",
 		"-protocol_whitelist", "file", "-i", abs, "-map", "0:s:" + strconv.Itoa(n), "-vn", "-an", "-dn", "-f", "webvtt", "pipe:1"})
 	if err != nil || len(out) == 0 {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
+			return nil, errSubSlow
 		}
 		slog.Warn("subtitle: extract", "file", row.Rel, "stream", n, "err", err)
 		return nil, &subError{http.StatusUnprocessableEntity, "this subtitle track could not be read"}

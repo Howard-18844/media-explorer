@@ -48,6 +48,7 @@ func (s *server) registerFiles(mux *http.ServeMux) {
 	admin("POST /api/dupes/stop", s.dupesStop)
 	admin("GET /api/dupes/groups", s.dupesGroups)
 	admin("POST /api/dupes/delete", s.dupesDelete)
+	s.registerUpload(admin)
 }
 
 // maxBelow is how many files one list holds; a variable so tests can shrink it.

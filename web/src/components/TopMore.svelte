@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte'
   import Sheet from './Sheet.svelte'
   import Switch from './Switch.svelte'
+  import { uploads } from '../lib/uploads.svelte'
 
   // What the top bar of a phone has no room for.
   let { view, listing, onView, onPreview }: {
@@ -21,6 +22,9 @@
   <Sheet title={t('View')} onClose={() => (open = false)}>
     <label class="item"><span>{t('Hide adult titles and covers')}<small>{t('SFW mode')}</small></span><Switch on={sfw.on} label={t('SFW mode')} onchange={(v) => sfw.set(v)} /></label>
     <label class="item"><span>{t('Japanese names in Chinese')}<small>{translations.on && translations.problem ? translations.problem : t('Nothing is renamed')}</small></span><Switch on={translations.on} label={t('Show Japanese names in Chinese')} onchange={() => translations.toggle()} /></label>
+    {#if uploads.target}
+      <button class="item" onclick={() => { uploads.pick(); open = false }}><span>{t('Upload files')}</span><Icon name="upload" /></button>
+    {/if}
     {#if listing}
       <label class="item"><span>{t('Show as a list')}</span><Switch on={view === 'details'} label={t('Show as a list')} onchange={(v) => onView(v ? 'details' : 'grid')} /></label>
       <button class="item" onclick={() => { open = false; onPreview() }}><span>{t('Details of the selected file')}</span><Icon name="chevron" /></button>

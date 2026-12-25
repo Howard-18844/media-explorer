@@ -38,14 +38,18 @@ import android.widget.Toast;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.Util;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
@@ -105,6 +109,12 @@ public class PlayerActivity extends Activity implements Gestures.Host {
     private Runnable subsChanged; // draws the open Subtitles panel again
     private boolean pictureSubs; // the player's own drawing of subtitles that are pictures
     private String subPref = "";
+    private Api api; // null for files kept on the phone
+    private Bookmarks marks; // null for files kept on the phone
+    private Sheet marksSheet; // the Bookmarks panel, while it is open
+    private TextView saved; // "Bookmark saved", pressed to undo
+    private final Runnable hideSaved = () -> fade(saved, false);
+    private int audioPick = -1; // the sound track picked for this file, -1: none; the page is told
     private final Runnable subsTick = new Runnable() {
         @Override public void run() {
             if (closed) return;
@@ -178,7 +188,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         // What was read stays on the phone for a while, so going back costs nothing.
         CacheDataSource.Factory data = new CacheDataSource.Factory().setCache(cache(this)).setUpstreamDataSourceFactory(http)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        Api api = offline ? null : new Api(server, cookie);
+        api = offline ? null : new Api(server, cookie);
         sound = new PlayerSound(this, api);
         player = new ExoPlayer.Builder(this, sound.renderers())
             .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, data))) // files on the phone, not cached
@@ -194,7 +204,12 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         if ("one".equals(r.optString("repeat"))) player.setRepeatMode(Player.REPEAT_MODE_ONE);
         else if ("all".equals(r.optString("repeat"))) player.setRepeatMode(Player.REPEAT_MODE_ALL);
         String lang = r.optString("subLang");
+        // The sound track's language chosen last, here or on the site.
+        String sounds = r.optString("audioLang");
+        if (sounds.isEmpty()) sounds = getSharedPreferences("app", MODE_PRIVATE).getString("audioLang", "");
+        else getSharedPreferences("app", MODE_PRIVATE).edit().putString("audioLang", sounds).apply(); // for kept files
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .setPreferredAudioLanguage(sounds.isEmpty() ? null : sounds)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, "off".equals(lang))
             .setPreferredTextLanguage(lang.isEmpty() || "off".equals(lang) ? null : lang).build());
         List<MediaItem> queue = new ArrayList<>();
@@ -218,6 +233,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         subs = new Subtitles(this, api, sound.store, this::subsListed);
         subs.draw(subsView);
         subs.file(items.get(index), lang);
+        if (api != null) {
+            marks = new Bookmarks(api, this::marksChanged);
+            marks.file(items.get(index).optString("path"));
+        }
         handler.post(subsTick);
         boost(r.optInt("boost", 100));
         long left = r.optLong("sleepMs");
@@ -279,6 +298,8 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             if (from.mediaItemIndex == to.mediaItemIndex) return;
             boolean ended = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION;
             report(from.mediaItemIndex, from.positionMs, ended, false, "");
+            audioPick = -1;
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build());
             gestures.resetZoom();
             named();
             sound.track(items.get(to.mediaItemIndex).optString("path"));
@@ -286,6 +307,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             pictureSubs = false;
             nativeSubs(true); // until the server's list is there
             subs.file(items.get(to.mediaItemIndex), subPref);
+            if (marks != null) marks.file(items.get(to.mediaItemIndex).optString("path"));
             // The next one goes on where it was left, like in the page.
             long at = ended ? items.get(to.mediaItemIndex).optLong("positionMs") : 0;
             startAt = at;
@@ -309,10 +331,12 @@ public class PlayerActivity extends Activity implements Gestures.Host {
 
         @Override public void onTracksChanged(Tracks t) {
             if (t.isEmpty()) return;
+            if (sheet != null && subsChanged != null) subsChanged.run(); // marks the track that plays now
             // Strictly: what only exceeds the decoder, like 10-bit video, plays with sound and a black
             // or wrong picture, and no error. A format the file reader skips leaves no video track at all.
             if (!t.isTypeSupported(C.TRACK_TYPE_VIDEO, false)) end(false, "video");
             else if (t.containsType(C.TRACK_TYPE_AUDIO) && !t.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) fallBack(); // e.g. DTS sound
+            else wishedSound();
         }
 
         @Override public void onRenderedFirstFrame() {
@@ -370,7 +394,9 @@ public class PlayerActivity extends Activity implements Gestures.Host {
                 Offline.keepPlace(this, o.optString("path"), pos, dur, finished);
                 return;
             }
-            Events.post(this, new JSONObject().put("type", "video").put("path", o.optString("path")).put("positionMs", Math.max(0, pos))
+            JSONObject told = new JSONObject();
+            if (audioPick >= 0 && index == player.getCurrentMediaItemIndex()) told.put("audioTrack", audioPick);
+            Events.post(this, told.put("type", "video").put("path", o.optString("path")).put("positionMs", Math.max(0, pos))
                 .put("durationMs", dur).put("finished", finished).put("closed", last)
                 .put("fallback", "page".equals(then) || "video".equals(then)).put("noPicture", "video".equals(then)).put("vertical", vertical).put("lang", chinese ? "zh" : "en").put("mx", "mx".equals(then))
                 .put("sleepMs", sound.sleepAt > 0 ? Math.max(1, sound.sleepAt - System.currentTimeMillis()) : 0)
@@ -524,6 +550,7 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         scroll.addView(pills);
         addPill(button(R.string.sound, this::soundSheet));
         addPill(button(R.string.subtitles, this::subsSheet));
+        if (!offline) addPill(button(R.string.bookmark, this::bookmark));
         addPill(button(R.string.fit, this::nextFit));
         addPill(button(R.string.rotate, () -> turn(!vertical)));
         addPill(button(R.string.lock, () -> lock(true)));
@@ -543,6 +570,19 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         hud.setPadding(dp(20), dp(12), dp(20), dp(12));
         hud.setVisibility(View.GONE);
         root.addView(hud, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        saved = label("", 14);
+        saved.setBackgroundResource(R.drawable.hud);
+        saved.setMinHeight(dp(48));
+        saved.setPadding(dp(20), 0, dp(20), 0);
+        saved.setVisibility(View.GONE);
+        FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        low.bottomMargin = dp(104); // above the seek bar
+        root.addView(saved, low);
+        if (line != null) {
+            line.setAdMarkerColor(Color.WHITE);
+            line.setPlayedAdMarkerColor(Color.WHITE);
+        }
+        marksChanged();
         unlock = button(R.string.unlock, () -> lock(false));
         unlock.setBackgroundResource(R.drawable.hud);
         unlock.setMinHeight(dp(48));
@@ -697,6 +737,10 @@ public class PlayerActivity extends Activity implements Gestures.Host {
             names.add(ui.getString(R.string.open_mx));
             does.add(() -> end(false, "mx"));
         }
+        if (marks != null) {
+            names.add(ui.getString(R.string.bookmarks) + (marks.list.length > 0 ? " · " + marks.list.length : ""));
+            does.add(this::bookmarksSheet);
+        }
         if (!offline) {
             names.add(ui.getString(R.string.page_player));
             does.add(this::fallBack);
@@ -733,6 +777,61 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         view.setPlayer(sound.buttons(player));
     }
 
+    // ---- bookmarks ----
+
+    private void bookmark() {
+        if (marks == null) return;
+        long at = player.getCurrentPosition();
+        marks.add(at, id -> {
+            if (closed) return;
+            saved.setText(id < 0 ? ui.getString(R.string.bookmark_failed)
+                : ui.getString(R.string.bookmark_saved, Gestures.time(at)) + "  ·  " + ui.getString(R.string.undo));
+            saved.setOnClickListener(id < 0 ? null : v -> {
+                saved.setVisibility(View.GONE);
+                marks.delete(id);
+            });
+            fade(saved, true);
+            handler.removeCallbacks(hideSaved);
+            handler.postDelayed(hideSaved, 5000);
+        });
+    }
+
+    private void bookmarksSheet() {
+        Sheet s = new Sheet(ui, R.string.bookmarks, () -> {
+            marksSheet = null;
+            sheet = null;
+            hideBars();
+        });
+        open(s);
+        marksSheet = s;
+        fillBookmarks();
+        marks.file(items.get(player.getCurrentMediaItemIndex()).optString("path")); // the page may have added some
+    }
+
+    private void fillBookmarks() {
+        marksSheet.clear();
+        if (marks.list.length == 0) marksSheet.note(ui.getString(R.string.no_bookmarks));
+        for (Bookmarks.Mark m : marks.list) {
+            String name = Gestures.time(m.atMs) + (m.note.isEmpty() || quiet ? "" : " · " + (m.note.length() > 40 ? m.note.substring(0, 40) + "…" : m.note));
+            marksSheet.chips(null, new String[]{name, ui.getString(R.string.delete)}, -1, i -> {
+                if (i == 1) marks.delete(m.id);
+                else {
+                    player.seekTo(m.atMs);
+                    marksSheet.close();
+                }
+            });
+        }
+    }
+
+    /** The list, and the marks on the seek line: the ad markers, which only draw. */
+    private void marksChanged() {
+        if (closed || view == null || marks == null) return;
+        long[] at = new long[marks.list.length];
+        for (int i = 0; i < at.length; i++) at[i] = marks.list[i].atMs;
+        view.setExtraAdGroupMarkers(at, new boolean[at.length]);
+        if (marksSheet != null) fillBookmarks();
+    }
+
     // ---- subtitles ----
 
     /** The player's own subtitles, or the app's drawing of the server's tracks. */
@@ -765,8 +864,89 @@ public class PlayerActivity extends Activity implements Gestures.Host {
         nativeSubs(pictures || (track != null && !subs.listed()));
     }
 
+    // ---- the sound track ----
+
+    /** The file's audio tracks, in the order the server counts them. */
+    private List<Tracks.Group> soundTracks() {
+        List<Tracks.Group> out = new ArrayList<>();
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) if (g.getType() == C.TRACK_TYPE_AUDIO) out.add(g);
+        return out;
+    }
+
+    /** Such as "Japanese · 5.1 · Commentary". */
+    private String[] soundNames(List<Tracks.Group> list) {
+        Locale in = chinese ? Locale.TRADITIONAL_CHINESE : Locale.ENGLISH;
+        String[] names = new String[list.size()];
+        for (int i = 0; i < names.length; i++) {
+            Format f = list.get(i).getTrackFormat(0);
+            String s = f.language == null || "und".equals(f.language) ? "" : Locale.forLanguageTag(f.language).getDisplayName(in);
+            if (s.isEmpty()) s = ui.getString(R.string.track_n, i + 1);
+            int n = f.channelCount;
+            if (n > 0) s += " · " + (n == 1 ? ui.getString(R.string.mono) : n == 2 ? ui.getString(R.string.stereo)
+                : n == 6 ? "5.1" : n == 8 ? "7.1" : ui.getString(R.string.channels_n, n));
+            if (!quiet && f.label != null && !f.label.isEmpty()) s += " · " + f.label;
+            names[i] = s;
+        }
+        return names;
+    }
+
+    /** The wished language is there but this phone can't decode it: the page plays that track. */
+    private void wishedSound() {
+        List<String> wish = player.getTrackSelectionParameters().preferredAudioLanguages;
+        if (closed || offline || audioPick >= 0 || wish.isEmpty()) return;
+        List<Tracks.Group> list = soundTracks();
+        String want = Util.normalizeLanguageCode(wish.get(0));
+        int found = -1;
+        for (int i = 0; i < list.size(); i++) {
+            Format f = list.get(i).getTrackFormat(0);
+            if (f.language == null || !want.equals(Util.normalizeLanguageCode(f.language))) continue;
+            if (list.get(i).isTrackSupported(0)) return;
+            if (found < 0 || f.label == null || !f.label.toLowerCase(Locale.ROOT).contains("comment")) found = i;
+        }
+        if (found < 0) return;
+        audioPick = found;
+        fallBack();
+    }
+
+    private void chooseSound(int i) {
+        List<Tracks.Group> list = soundTracks();
+        if (i < 0 || i >= list.size()) return;
+        Tracks.Group g = list.get(i);
+        // A kept file has nobody to convert it.
+        if (offline && !g.isTrackSupported(0)) {
+            Toast.makeText(this, ui.getString(R.string.cannot_play), Toast.LENGTH_LONG).show();
+            return;
+        }
+        String lang = g.getTrackFormat(0).language;
+        audioPick = i;
+        TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
+            .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0));
+        if (lang != null && !"und".equals(lang)) {
+            b.setPreferredAudioLanguage(lang); // the next file of a series starts with it too
+            getSharedPreferences("app", MODE_PRIVATE).edit().putString("audioLang", lang).apply();
+            if (api != null) api.later("PUT", "/api/settings", "{\"audioLang\":" + JSONObject.quote(lang) + "}", null);
+        }
+        // A format this phone can't decode (DTS): the page plays the file, converted by the server.
+        if (!g.isTrackSupported(0)) fallBack();
+        else player.setTrackSelectionParameters(b.build());
+    }
+
     private void subsSheet() {
-        SubsSheet s = new SubsSheet(ui, subs, sound.store, hasPictureSubs(), pictureSubs, this::chooseSubs, floatingToggle(), () -> {
+        SubsSheet s = new SubsSheet(ui, subs, sound.store, hasPictureSubs(), pictureSubs, this::chooseSubs, new SubsSheet.Sounds() {
+            @Override public String[] names() {
+                return soundNames(soundTracks());
+            }
+
+            @Override public int playing() {
+                List<Tracks.Group> list = soundTracks();
+                for (int i = 0; i < list.size(); i++) if (list.get(i).isSelected()) return i;
+                return -1;
+            }
+
+            @Override public void pick(int index) {
+                chooseSound(index);
+            }
+        }, floatingToggle(), () -> {
             sheet = null;
             subsChanged = null;
             hideBars();

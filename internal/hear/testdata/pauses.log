@@ -1,0 +1,10 @@
+whisper_vad: vad_segment_info: orig_start: 4.98, orig_end: 6.15, vad_start: 0.00, vad_end: 1.17
+whisper_vad: vad_segment_info: orig_start: 6.68, orig_end: 8.90, vad_start: 1.37, vad_end: 3.59
+whisper_vad: vad_segment_info: orig_start: 14.90, orig_end: 17.06, vad_start: 3.79, vad_end: 5.95
+whisper_vad: vad_segment_info: orig_start: 17.08, orig_end: 19.18, vad_start: 6.15, vad_end: 8.25
+whisper_vad: vad_segment_info: orig_start: 24.95, orig_end: 26.98, vad_start: 8.45, vad_end: 10.48
+whisper_vad: vad_segment_info: orig_start: 27.03, orig_end: 28.65, vad_start: 10.68, vad_end: 12.30
+whisper_vad: vad_segment_info: orig_start: 34.97, orig_end: 37.19, vad_start: 12.50, vad_end: 14.72
+whisper_vad: vad_segment_info: orig_start: 37.24, orig_end: 39.05, vad_start: 14.92, vad_end: 16.73
+whisper_vad: vad_segment_info: orig_start: 49.91, orig_end: 51.34, vad_start: 16.93, vad_end: 18.36
+whisper_vad: vad_segment_info: orig_start: 51.86, orig_end: 53.13, vad_start: 18.56, vad_end: 19.83

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { NO_FILTERS, addTerm, applied, cycleTerm, dropTerm, onlyTerm, opened, searchActive, searchQuery, suggestions, termState, type AllTerms, type Filters } from './search'
+import { NO_FILTERS, addTerm, applied, cycleTerm, dropTerm, onlyTerm, opened, searchActive, searchQuery, suggestions, fromRule, ruleOf, ruleWords, termState, type AllTerms, type Filters } from './search'
 import { settle } from './sheet'
 
 const F = (f: Partial<Filters>): Filters => ({ ...NO_FILTERS, ...f })
@@ -94,5 +94,26 @@ describe('letting go of the filter sheet', () => {
     expect(settle(140, 200, 0)).toBe(false)
     expect(settle(40, 200, 0.8)).toBe(false)
     expect(settle(190, 200, -0.8)).toBe(true)
+  })
+})
+
+describe('the rule of a smart playlist', () => {
+  const how = { sort: 'added' as const, desc: true, limit: 50, shuffle: false }
+  const f = F({ kinds: ['audio'], tags: ['a', 'b'], any: ['tag'], terms: [{ kind: 'actor', name: 'V' }], progress: ['new'], minutes: { from: 0, to: 30 }, here: true })
+
+  it('is the parameters of the search', () => {
+    expect(ruleOf('x', f, 'media/a', how)).toEqual({
+      search: { q: 'x', kind: 'audio', tag: ['a', 'b'], actor: 'V', any: 'tag', progress: 'new', minutesTo: '30', in: 'media/a' },
+      sort: 'added', desc: true, limit: 50,
+    })
+  })
+  it('reads back into the same filters', () => {
+    expect(fromRule(ruleOf('x', f, 'media/a', how))).toEqual({ q: 'x', filters: f, folder: 'media/a' })
+  })
+  it('says itself in words', () => {
+    const words = ruleWords(ruleOf('', f, 'media/a', { ...how, shuffle: true }), (p) => 'the folder ' + p)
+    expect(words).toContain('V')
+    expect(words).toContain('In the folder media/a')
+    expect(words.slice(-2)).toEqual(['Shuffled, a new order each day', 'at most 50'])
   })
 })

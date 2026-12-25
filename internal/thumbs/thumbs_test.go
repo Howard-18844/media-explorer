@@ -741,3 +741,40 @@ func TestHandler_OfflineVolumeFailureIsRetried(t *testing.T) {
 		t.Fatal("marker written")
 	}
 }
+
+// The same numbers as web/src/lib/seekSheet.test.ts.
+func TestSeekFrames(t *testing.T) {
+	for ms, want := range map[int64]int{1: 10, 60_000: 10, 109_999: 10, 110_000: 11, 180_000: 18, 999_999: 99, 1_000_000: 100, 7_200_000: 100} {
+		if got := SeekFrames(ms); got != want {
+			t.Errorf("SeekFrames(%d) = %d, want %d", ms, got, want)
+		}
+	}
+}
+
+func TestGenerate_Seek(t *testing.T) {
+	e := setup(t, nil)
+	f := row("v.mp4", media.KindVideo)
+	f.DurationMs = 180000
+	if err := e.g.Generate(context.Background(), f, Seek); err != nil {
+		t.Fatal(err)
+	}
+	c := e.fake.CallsSnapshot()
+	if len(c) != 19 {
+		t.Fatalf("calls %d", len(c))
+	}
+	if !hasSeq(c[0], "-ss", "5.000") || !hasSeq(c[17], "-ss", "175.000") || !hasSeq(c[0], "-skip_frame", "nokey") ||
+		!hasSeq(c[0], "-fps_mode", "passthrough") { // without it the last seconds have no picture
+		t.Fatalf("frames %v ... %v", c[0], c[17])
+	}
+	join := c[18]
+	if join[1] != "arrayjoin" || len(strings.Fields(join[2])) != 18 || !hasSeq(join, "--across", "10") {
+		t.Fatalf("join %v", join)
+	}
+	if !strings.HasSuffix(e.g.Path(f, Seek), "_seek.v1.webp") || !e.g.Exists(f, Seek) {
+		t.Fatal("no sheet")
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(e.g.Path(f, Seek)), "*"))
+	if len(left) != 1 {
+		t.Fatalf("leftovers %v", left)
+	}
+}

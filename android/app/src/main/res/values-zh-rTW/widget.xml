@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">繼續播放</string>
+    <string name="widget_about">上次播放的內容，以及「給我驚喜」。</string>
+    <string name="widget_left">剩下 %1$s</string>
+    <string name="widget_surprise">給我驚喜</string>
+    <string name="widget_refresh">重新整理</string>
+    <string name="widget_nothing">沒有進行中的項目</string>
+    <string name="widget_signed_out">尚未登入</string>
+    <string name="widget_open">點一下開啟 App</string>
+    <string name="widget_away">無法連線到伺服器</string>
+    <string name="widget_unread">開啟一次 App 即可顯示標題</string>
+    <string name="widget_offline">硬碟離線</string>
+</resources>

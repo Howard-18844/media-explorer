@@ -6,7 +6,9 @@
 <script lang="ts">
   import { t as tx } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
+  import { smart } from '../lib/smart.svelte'
   import FilterSection from './FilterSection.svelte'
+  import FollowNames from './FollowNames.svelte'
   import { onMount } from 'svelte'
   import { fold, loadForms } from '../lib/fold'
   import { blockedTags } from '../lib/blocked.svelte'
@@ -42,6 +44,11 @@
   })
 
   const chosen = $derived(applied(filters))
+  // With exactly one voice or circle chosen, it can be followed from here.
+  const followable = $derived.by(() => {
+    const l = filters.terms.flatMap((f) => (f.kind === 'actor' || f.kind === 'maker' ? [{ kind: f.kind, name: f.name }] : []))
+    return l.length === 1 ? l[0] : null
+  })
   const used = (s: Section) => chosen.filter((a) => a.section === s).length
   const on = $derived(searchActive(q, filters))
   const hints = $derived.by((): Suggestion[] => { void forms; return terms && q.trim() ? suggestions(q, terms, fold) : [] })
@@ -55,6 +62,7 @@
   let section = $state<Section | null>(null)
   $effect(() => { out = open })
   onMount(() => {
+    if (smart.edit) { section = 'saved'; open = true } // a smart playlist is being made or changed
     const mq = matchMedia('(max-width: 767px), (max-height: 520px)') // as in the styles below
     const set = () => { phone = mq.matches; if (phone) section ??= 'tag' }
     set()
@@ -144,7 +152,7 @@
     {:else if loading && !total}{tx('Searching…')}
     {:else}{tx(total === 1 ? '{n} result' : '{n} results', { n: total.toLocaleString() })}{#if total > count}<span class="cut">{tx(', the first {n} shown', { n: count })}</span>{/if}{/if}
   </span>
-  {#if !phone}<button class="tab saved" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>{tx('Saved')}</button>{/if}
+  {#if !phone}<button class="tab saved" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>{smart.edit ? tx('Smart playlist') : tx('Saved')}</button>{/if}
   <button class="iconbtn close" aria-label={tx('Close search')} title={tx('Close search')} onclick={onClose}><Icon name="close" size={17} /></button>
   {#if q.trim()}
     <div class="hints" role="group" aria-label={tx('Suggestions')}>
@@ -173,6 +181,7 @@
             </button>
           {:else}<span class="none">{tx('No filters in use')}</span>{/each}
         </div>
+        {#if followable}{#key followable.kind + followable.name}<FollowNames kind={followable.kind} names={[followable.name]} />{/key}{/if}
         {#if chosen.length > 1}<button class="clear" onclick={clear}>{tx('Clear')}</button>{/if}
         {#if phone}
           <button class="iconbtn turn" class:open aria-label={open ? tx('Hide the filters') : tx('Show the filters')} aria-expanded={open} aria-controls="filters" onclick={() => go(!open)}><Icon name="chevron" size={17} /></button>
@@ -184,7 +193,7 @@
         {@const n = used(s.v)}
         <button class="tab" aria-expanded={section === s.v} aria-controls="filters" onclick={() => pick(s.v)}>{tx(s.label)}{#if n}<b>{n}</b>{/if}</button>
       {/each}
-      {#if phone}<button class="tab" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>{tx('Saved')}</button>{/if}
+      {#if phone}<button class="tab" aria-expanded={section === 'saved'} aria-controls="filters" onclick={() => pick('saved')}>{smart.edit ? tx('Smart playlist') : tx('Saved')}</button>{/if}
     </div>
   </div>
   <div class="body" id="filters" class:shut={!section} inert={phone && !open}>

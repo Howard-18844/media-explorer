@@ -14,6 +14,8 @@
 //   subs       {size, color, back, pos}   size 0.6..2 (1 = normal); color "#rrggbb"; back 0..1 (how
 //                                         dark the box is); pos 0..88 (% up from the bottom edge).
 //   match      {on, adjustDb}             works are turned down to one loudness; adjustDb -12..12.
+//   silence    {on, s}                    long silences of songs are skipped, those over s (2, 4, 8)
+//                                         seconds. Default off, 4.
 //   hearing    {on, active, profiles}     active: the id of the profile in use, or null. A profile:
 //     {id, name, at,                      at: when it was made (ms)
 //      left, right,                       quietest tone heard per frequency, {"1000": -62.5} in dB
@@ -26,6 +28,8 @@
 //
 // The extra boost (louder than 100 %) is not part of this on purpose: nothing starts too loud.
 // What the numbers do to the sound is worked out in soundMath.ts (chainFor).
+
+import { SILENCE_LENGTHS } from './silence'
 
 export const EQ_HZ = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 export const HEARING_HZ = [500, 1000, 2000, 4000, 8000]
@@ -70,6 +74,7 @@ export type SoundSettings = {
   eq: { on: boolean; preset: EqPreset; custom: number[] }
   subs: { size: number; color: string; back: number; pos: number }
   match: { on: boolean; adjustDb: number }
+  silence: { on: boolean; s: number }
   hearing: { on: boolean; active: string | null; profiles: Profile[] }
   loops: Record<string, Loop>
 }
@@ -81,6 +86,7 @@ export const defaults = (): SoundSettings => ({
   eq: { on: true, preset: 'flat', custom: [...EQ_PRESETS.flat] },
   subs: { size: 1, color: '#ffffff', back: 0.62, pos: 7 },
   match: { on: false, adjustDb: 0 },
+  silence: { on: false, s: 4 },
   hearing: { on: true, active: null, profiles: [] },
   loops: {},
 })
@@ -119,7 +125,7 @@ function profile(v: unknown): Profile | null {
 // be outside its range, whatever another device or version wrote.
 export function clean(raw: unknown): SoundSettings {
   const r = obj(raw), d = defaults()
-  const skip = obj(r.skip), eq = obj(r.eq), subs = obj(r.subs), match = obj(r.match), hearing = obj(r.hearing)
+  const skip = obj(r.skip), eq = obj(r.eq), subs = obj(r.subs), match = obj(r.match), hearing = obj(r.hearing), silence = obj(r.silence)
   const custom = Array.isArray(eq.custom) ? eq.custom : []
   const seen = new Set<string>()
   const profiles = (Array.isArray(hearing.profiles) ? hearing.profiles : []).map(profile)
@@ -142,6 +148,7 @@ export function clean(raw: unknown): SoundSettings {
       back: num(subs.back, 0, 1, d.subs.back), pos: num(subs.pos, 0, 88, d.subs.pos),
     },
     match: { on: bool(match.on, false), adjustDb: num(match.adjustDb, -12, 12, 0) },
+    silence: { on: bool(silence.on, false), s: SILENCE_LENGTHS.find((n) => n === silence.s) ?? 4 },
     hearing: { on: bool(hearing.on, true), active: profiles.some((p) => p.id === hearing.active) ? (hearing.active as string) : null, profiles },
     loops: Object.fromEntries(loops.slice(-LOOPS_MAX)),
   }

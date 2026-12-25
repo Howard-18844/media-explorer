@@ -7,8 +7,12 @@
   import { onMount } from 'svelte'
   import { api, type ContinueItem, type Entry, type Library } from '../lib/api'
   import HomeRows from './HomeRows.svelte'
+  import FollowRow from './FollowRow.svelte'
+  import FollowingSheet from './FollowingSheet.svelte'
+  import { follows } from '../lib/follows.svelte'
   import PickSheet from './PickSheet.svelte'
-  import { ASK } from '../lib/nav'
+  import SurpriseSheet from './SurpriseSheet.svelte'
+  import { ASK, surpriseLoc } from '../lib/nav'
   import { fraction } from '../lib/progress'
   import { player } from '../lib/player.svelte'
   import { fmtPair, fmtTime } from '../lib/time'
@@ -18,12 +22,14 @@
   import { keptLists } from '../lib/kept'
   import { splitCode } from '../lib/code'
 
-  let { libs, asking = false, onAsked, onOpen, onWork, onPlay, onGo, onOffline }: {
+  let { libs, asking = false, surprise = null, onPlaySurprise, onAsked, onOpen, onWork, onPlay, onGo, onOffline }: {
     libs: Library[]
     onOpen: (c: ContinueItem) => void
     onWork: (e: Entry) => void
     onPlay: (e: Entry) => void
     asking?: boolean // "What should I play?" is open
+    surprise?: string | null // "Surprise me" is open: the folder it draws from, '' for everywhere
+    onPlaySurprise: (e: Entry) => void
     onAsked: () => void
     onGo: (loc: string) => void
     onOffline: (location: string) => void
@@ -32,6 +38,9 @@
   let items = $state.raw<ContinueItem[] | null>(null)
   let failed = $state(false)
   let choosing = $state(false)
+  let managing = $state(false)
+  let followNote = $state('')
+  let followRow = $state(false) // it has its own way to the list
   // A save made this session (e.g. the pause on the way here) may land after the fetch.
   const withLocal = (r: ContinueItem[]) =>
     r.map((c) => {
@@ -58,7 +67,9 @@
     {#if items !== null && !first}
       <p>{failed ? t('Your history did not load. Reload to try again.') : t('Nothing in progress')}</p>
     {/if}
+    <button class="btn surprise" onclick={() => onGo(surpriseLoc(''))}><Icon name="wand" />{t('Surprise me')}</button>
     <button class="btn" onclick={() => onGo(ASK)}>{t('What should I play?')}</button>
+    {#if follows.list.length && !followRow}<button class="btn following" aria-label={t('Following')} onclick={() => (managing = true)}><Icon name="list" /><span>{t('Following')}</span></button>{/if}
     <button class="btn folders" aria-label={t('Folders')} onclick={() => (choosing = true)}><Icon name="folder" /><span>{t('Folders')}</span></button>
   </div>
   {#if items === null}
@@ -114,7 +125,10 @@
   {/if}
 
   {#if asking}<PickSheet onOpen={onWork} {onPlay} onClose={onAsked} />{/if}
+  {#if surprise !== null}{#key surprise}<SurpriseSheet from={surprise} onOpen={onWork} onPlay={onPlaySurprise} onClose={onAsked} />{/key}{/if}
   <HomeRows {libs} bind:choosing onOpen={onWork} {onGo} />
+  <FollowRow onOpen={onWork} onManage={() => (managing = true)} bind:note={followNote} bind:visible={followRow} />
+  {#if managing}<FollowingSheet note={followNote} onClose={() => (managing = false)} />{/if}
 
   {#if libs.length}
     <section aria-labelledby="lib-title">
@@ -196,10 +210,17 @@
     .lead { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-bottom: 30px; }
     h1 { font-size: 25px; }
     .line { margin: 18px 0 16px; max-width: none; }
-    .top.idle p { font-size: 13px; }
+    .top { flex-wrap: wrap; gap: 6px; }
+    .top .btn { padding: 0 10px; }
+    .top.idle p { flex: 1 1 100%; font-size: 13px; }
     .top .folders { width: 40px; padding: 0; justify-content: center; }
-    .folders span { display: none; }
+    .folders span, .following span { display: none; }
+    .top .following { width: 40px; padding: 0; justify-content: center; }
     .row { grid-template-columns: 1fr 1fr; gap: 24px 14px; }
     section { margin-bottom: 40px; }
+  }
+  /* The narrowest phones keep the three buttons on one line. */
+  @media (max-width: 374px) {
+    .surprise :global(.ic) { display: none; }
   }
 </style>

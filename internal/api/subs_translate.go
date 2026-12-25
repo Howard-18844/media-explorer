@@ -51,6 +51,9 @@ func bestTrack(tracks []subTrack, lang string) (subTrack, bool) {
 		default:
 			n += 20
 		}
+		if t.Heard { // a machine's hearing comes after anybody's writing
+			n += 50
+		}
 		if t.Untimed {
 			n += 100
 		}
@@ -158,7 +161,7 @@ func (s *server) getTranslation(w http.ResponseWriter, r *http.Request) {
 		lo, hi := row.Rel+"/", row.Rel+"0" // what is under the folder
 		err = s.Store.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(state='waiting'),0), COALESCE(SUM(state='failed'),0),
 			COALESCE(MAX(CASE WHEN state='waiting' THEN problem END),'')
-			FROM subtitle_tasks WHERE root=? AND rel>? AND rel<? AND lang=?`, row.Root, lo, hi, lang).Scan(&out.Total, &waiting, &failed, &out.Problem)
+			FROM subtitle_tasks k WHERE root=? AND rel>? AND rel<? AND lang=?`+s.onlySeen("k"), row.Root, lo, hi, lang).Scan(&out.Total, &waiting, &failed, &out.Problem)
 		out.Done = out.Total - waiting
 		switch {
 		case out.Total == 0:

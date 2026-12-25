@@ -19,7 +19,7 @@
   import { player } from '../lib/player.svelte'
   import { createHover } from '../lib/hover'
   import { clear, click, remap, selectAll, type Sel } from '../lib/selection'
-  import { isBelow, isLibrary } from '../lib/nav'
+  import { isBelow, isLibrary, surpriseLoc } from '../lib/nav'
   import { actions, canQueue } from '../lib/actions.svelte'
   import { seriesApi } from '../lib/series'
   import { SORT_LABELS, firstOrder, keepSort, newSeed, readSeed, readSort, sortEntries, type SortBy } from '../lib/sort'
@@ -44,7 +44,7 @@
   let {
     path, entries: given, left = 0, onSort = null, view, tileSize, settings, initialSort = null, select = null, flat = false, emptyText = tx('This folder is empty'),
     onNavigate, onOpenFolder, onPlay, onOpenImage, onPreview, onSelectionChange, onOffline, onOpenLocation, onTags, capped = false,
-    onMark, toggles = [], onTracks = null,
+    onMark, toggles = [], onTracks = null, onSurprise = null,
   }: {
     path: string
     entries: Entry[]
@@ -75,6 +75,7 @@
     onMark: OnMark
     toggles?: { label: string; pill?: boolean; on: boolean; title: string; onToggle: () => void }[] // filters; a pill stands beside the panel with the others
     onTracks?: (() => void) | null // set when this folder also has a tracks page
+    onSurprise?: (() => void) | null // set in a real folder: something from here at random
   } = $props()
 
   const inLibrary = $derived(isLibrary(path) || flat)
@@ -298,6 +299,10 @@
             disabled: !!menu.entry.offline, action: () => open(menu!.entry, false),
           },
           { label: tx('Open folder'), hidden: menu.entry.kind !== 'dir', action: () => open(menu!.entry, true) },
+          {
+            slot: 'open', label: tx('Surprise me from here'), hidden: menu.entry.kind !== 'dir' || !!menu.entry.item || !!menu.entry.offline,
+            action: () => onNavigate(surpriseLoc(menu!.entry.path)),
+          },
           keepItem(menu.entry.path, !!menu.entry.offline || !['dir', 'video', 'audio'].includes(menu.entry.kind)),
           {
             label: tx('Open in new tab'), hidden: menu.entry.kind === 'dir', disabled: !!menu.entry.offline,
@@ -346,7 +351,7 @@
     {#if path !== 'search'}<KindFilter {hidden} counts={kindCounts} toggles={toggles.filter((t) => !isPill(t))} onChange={setHidden} />{/if}
     <BlockedNote count={leftOut} />
     <span class="count"></span>
-    <div class="sorts"><label class="sortby">
+    <div class="sorts">{#if onSurprise}<button class="iconbtn surprise" aria-label={tx('Surprise me from here')} title={tx('Surprise me from here')} onclick={onSurprise}><Icon name="wand" size={17} /></button>{/if}<label class="sortby">
       <span>{tx('Sort by')}</span>
       <select class="field" aria-label={tx('Sort by')} value={sortBy} onchange={(e) => { const by = e.currentTarget.value as SortBy; setSort(by, firstOrder(by)) }}>
         {#each SORT_LABELS as o (o.by)}<option value={o.by}>{tx(o.label)}</option>{/each}
@@ -395,6 +400,7 @@
   .status { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sortbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 12px 14px 16px; }
   .sortbar { container-type: inline-size; }
+  @media (pointer: coarse) { .surprise { width: 40px; height: 40px; } }
   .toggle { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .toggle:hover { background: var(--hover); }
   .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }

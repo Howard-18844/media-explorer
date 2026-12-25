@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One row: cover, title and time left with the line, Resume, Surprise me. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg">
+
+    <LinearLayout
+        android:id="@+id/widget_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp">
+
+        <FrameLayout
+            android:id="@+id/widget_cover"
+            android:layout_width="48dp"
+            android:layout_height="48dp">
+            <ImageView
+                android:id="@+id/widget_no_art"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_well"
+                android:importantForAccessibility="no"
+                android:padding="13dp"
+                android:src="@drawable/ic_note"
+                android:tint="@color/widget_muted" />
+            <ImageView
+                android:id="@+id/widget_art"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/app_name"
+                android:textColor="@color/widget_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/widget_line"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_muted"
+                android:textSize="12sp" />
+            <ProgressBar
+                android:id="@+id/widget_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:layout_marginTop="4dp"
+                android:max="100"
+                android:progressDrawable="@drawable/widget_progress" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_resume"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/widget_button_accent"
+            android:padding="11dp"
+            android:src="@drawable/ic_play"
+            android:tint="@color/widget_accent_fg" />
+
+        <ImageView
+            android:id="@+id/widget_surprise"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_button"
+            android:padding="9dp"
+            android:src="@drawable/ic_widget_surprise"
+            android:tint="@color/widget_accent" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_dim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_scrim"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <!-- Small, in the corner, above the dimming. -->
+    <ImageView
+        android:id="@+id/widget_refresh"
+        android:layout_width="28dp"
+        android:layout_height="24dp"
+        android:layout_gravity="top|end"
+        android:padding="6dp"
+        android:src="@drawable/ic_widget_refresh"
+        android:tint="@color/widget_muted" />
+</FrameLayout>

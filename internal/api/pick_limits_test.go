@@ -32,7 +32,7 @@ func TestPicksLogRotatesAndExportsBoth(t *testing.T) {
 	deps.DataDir = t.TempDir()
 	e.srv.Config.Handler = New(deps)
 	c := e.login()
-	s := &server{Deps: deps}
+	s := &server{shared: &shared{}, Deps: deps}
 	for _, v := range []string{"first-line", "second-line", "third-line"} {
 		if err := s.logPick(v); err != nil {
 			t.Fatal(err)

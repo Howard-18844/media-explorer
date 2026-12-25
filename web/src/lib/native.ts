@@ -42,7 +42,7 @@ export const native: Bridge | null = typeof window !== 'undefined' && window.MEA
 // What the app sends back: where MX Player stopped, or a button on the notification.
 export type NativeEvent =
   | { type: 'mx'; path: string; positionMs: number; durationMs: number; finished: boolean; error?: string }
-  | { type: 'video'; path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean }
+  | { type: 'video'; path: string; positionMs: number; durationMs: number; finished: boolean; closed?: boolean; fallback?: boolean; noPicture?: boolean; vertical?: boolean; lang?: string; mx?: boolean; sleepMs?: number; sleepTrack?: boolean; audioTrack?: number }
   | { type: 'media'; action: 'play' | 'pause' | 'next' | 'prev' | 'stop' | 'seek'; positionMs?: number }
 // The app keeps events until they are taken, so a result still arrives when Android threw this page
 // away while MX Player was open.

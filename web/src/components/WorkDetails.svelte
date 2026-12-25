@@ -6,6 +6,7 @@
   import WorkFacts from './WorkFacts.svelte'
   import CodeChip from './CodeChip.svelte'
   import TermChip from './TermChip.svelte'
+  import FollowNames from './FollowNames.svelte'
   import Editions from './Editions.svelte'
   import Icon from './Icon.svelte'
   import { cards } from '../lib/cards.svelte'
@@ -61,7 +62,7 @@
   {#each list as r (r.kind)}
     <div class="row">
       <span class="lab">{tx(kindLabel(r.kind, work))}</span>
-      <span class="terms">{#each r.list as t (t.name)}<TermChip kind={t.kind} name={t.name} alt={t.alt} {onTerm} />{/each}{#if r.kind === 'tag'}<span class="never"><BlockTags tags={r.list.map((t) => t.name)} /></span>{/if}</span>
+      <span class="terms">{#each r.list as t (t.name)}<TermChip kind={t.kind} name={t.name} alt={t.alt} {onTerm} />{/each}{#if r.kind === 'tag'}<span class="never"><BlockTags tags={r.list.map((t) => t.name)} /></span>{/if}{#if (r.kind === 'maker' || r.kind === 'actor') && work?.source === 'dlsite'}<FollowNames kind={r.kind} names={r.list.map((t) => t.name)} />{/if}</span>
     </div>
   {/each}
 {/snippet}

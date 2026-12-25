@@ -11,7 +11,7 @@
 </script>
 
 <div class="seg" role="group" aria-label={label}>
-  {#each options as o (o.v)}<button aria-pressed={value === o.v} data-go={links ? o.v : undefined} onclick={() => { if (value !== o.v) onPick(o.v) }}>{t(o.label)}</button>{/each}
+  {#each options as o (o.v)}<button type="button" aria-pressed={value === o.v} data-go={links ? o.v : undefined} onclick={() => { if (value !== o.v) onPick(o.v) }}>{t(o.label)}</button>{/each}
 </div>
 
 <style>
@@ -21,6 +21,6 @@
   button[aria-pressed='true'] { background: var(--bg); color: var(--text); box-shadow: var(--shadow-sm); }
   @media (max-width: 767px) {
     .seg { align-self: stretch; }
-    button { flex: 1; height: 38px; padding: 0; font-size: 14px; }
+    button { flex: 1 1 auto; height: 38px; padding: 0 6px; font-size: 14px; }
   }
 </style>

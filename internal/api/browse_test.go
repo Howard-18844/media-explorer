@@ -75,7 +75,9 @@ func newEnvWith(t testing.TB, drives bool, vols VolumeSource) *env {
 		Health: func() map[string]any {
 			return map[string]any{"ok": true, "version": "test", "vaapi": false, "watch": ""}
 		}}
-	srv := httptest.NewServer(New(deps))
+	h := New(deps)
+	t.Cleanup(h.Close)
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return &env{t: t, db: d, srv: srv, gen: gen, q: q, auth: a, media: media, drives: drivesDir, bus: bus, roots: roots, deps: deps}
 }

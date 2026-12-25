@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -878,3 +879,23 @@ func TestMove_NeverReplaces(t *testing.T) {
 		t.Fatal(string(got))
 	}
 }
+
+func TestRename_PlaylistRulesFollow(t *testing.T) {
+	e := library(t)
+	rules := []string{`{"search":{"in":["M/作品"]},"limit":5}`, `{"search":{"in":["M/作品/音声"],"q":["a"]},"limit":5}`,
+		`{"search":{"in":["M/作品2"]},"limit":5}`, `{"search":{"q":["M/作品"]},"limit":5}`, ``}
+	for _, v := range rules {
+		if _, err := e.db.Exec(`INSERT INTO playlists(user_id, name, updated_at, rule) VALUES(1,'ruled',1,?)`, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := `SELECT rule FROM playlists WHERE name='ruled' ORDER BY rule`
+	r := e.ok(e.s.Rename(ctx, []NewName{{"M/作品", "neu"}}, false))
+	e.same("rules", sorted([]string{`{"search":{"in":["M/neu"]},"limit":5}`, `{"search":{"in":["M/neu/音声"],"q":["a"]},"limit":5}`,
+		rules[2], rules[3], ``}), e.strs(all))
+	e.ok(e.s.Undo(ctx, r.Batch))
+	e.same("undone", sorted(rules), e.strs(all))
+}
+
+// sorted is v in the order strs gives.
+func sorted(v []string) []string { return slices.Sorted(slices.Values(v)) }

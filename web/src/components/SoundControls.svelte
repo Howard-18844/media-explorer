@@ -10,6 +10,7 @@
   import { say } from '../lib/playerText.svelte'
   import { soundStore } from '../lib/soundStore.svelte'
   import { activeProfile, BALANCE_MAX } from '../lib/soundSettings'
+  import { SILENCE_LENGTHS } from '../lib/silence'
   import { fmtTime } from '../lib/time'
   import EqEditor from './EqEditor.svelte'
   import HearingDialog from './HearingDialog.svelte'
@@ -57,6 +58,15 @@
     <p class="hint">{matchHint}</p>
     {#if s.match.on}
       <SoundSlider label={say('Aim')} value={s.match.adjustDb} text={s.match.adjustDb === 0 ? say('Normal') : fill(say(s.match.adjustDb > 0 ? '{n} dB louder' : '{n} dB quieter'), { n: Math.abs(s.match.adjustDb) })} min={-12} max={12} zero={0} hold={0.5} start={say('Quieter')} end={say('Louder')} oninput={(v) => soundStore.set('match', { ...s.match, adjustDb: v })} />
+    {/if}
+  </div>
+  <div class="group">
+    <div class="line"><span>{say('Skip long silences')}</span><Switch on={s.silence.on} label={say('Skip long silences')} onchange={(on) => soundStore.set('silence', { ...s.silence, on })} /></div>
+    <p class="hint">{say('In songs and voice works. Not in videos, or in files played without the server.')}</p>
+    {#if s.silence.on}
+      <div class="pills silences">
+        {#each SILENCE_LENGTHS as n (n)}<button type="button" aria-pressed={s.silence.s === n} onclick={() => soundStore.set('silence', { ...s.silence, s: n })}>{fill(say('Over {n} s'), { n })}</button>{/each}
+      </div>
     {/if}
   </div>
   <div class="group last">
@@ -134,6 +144,7 @@
   .own span { flex: 1; }
   .field { width: 64px; height: 36px; text-align: right; font-variant-numeric: tabular-nums; }
   fieldset + .hint { margin-top: 12px; }
+  .silences { padding-bottom: 4px; }
   .sep { height: 1px; margin: 12px 0 6px; background: var(--border); }
   @media (pointer: coarse) { .pills button, .field { min-height: 40px; } }
 </style>

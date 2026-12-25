@@ -14,6 +14,7 @@
   import KindIcon from './KindIcon.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import { files } from '../lib/files.svelte'
+  import { uploads } from '../lib/uploads.svelte'
   import Icon from './Icon.svelte'
   import { itemLoc } from '../lib/nav'
   import { titleOf } from '../lib/works'
@@ -28,14 +29,16 @@
   import CodeChip from './CodeChip.svelte'
   import TrackList from './TrackList.svelte'
   import DocList from './DocList.svelte'
+  import FolderBookmarks from './FolderBookmarks.svelte'
   import { downloadOf } from '../lib/zip.svelte'
   import SimilarWorks from './SimilarWorks.svelte'
   import PosterTools from './PosterTools.svelte'
   import SampleVideo from './SampleVideo.svelte'
   import { firstTrack, positionOf } from '../lib/covers'
 
-  let { data, highlight = null, hideWatched = false, onPlay, onBrowse, onOpenFolder, onMark, onHideWatched, onTerm, onWork, onOpenWork }: {
+  let { data, onSurprise, highlight = null, hideWatched = false, onPlay, onBrowse, onOpenFolder, onMark, onHideWatched, onTerm, onWork, onOpenWork }: {
     data: FolderData
+    onSurprise: () => void
     highlight?: string | null // a track path to point out (from Continue watching)
     onPlay: (track: Entry, startMs?: number) => void
     onBrowse: () => void // open the folder as a normal grid
@@ -184,13 +187,14 @@
     {:else if !data.folders?.length}
       <p class="none">{tx('No audio or video files in this folder. “All files” shows what else is here.')}</p>
     {/if}
+    <FolderBookmarks path={data.entry.path} {tracks} {onPlay} />
     <DocList list={blockedTags.seen(data.docs ?? [])} />
     {#if work}<SimilarWorks path={data.entry.path} code={work.code} onOpen={onOpenWork} />{/if}
   </div>
 </div>
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onClose={() => { menu = null; if (!actions.cover) moreBtn?.focus() }}
-    items={[{ label: tx('Cover and PV…'), hidden: !files.allowed, action: () => covers() }, { label: tx('Move the cover…'), hidden: !files.allowed || !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry]), ...files.items([data.entry], false)]} />
+    items={[{ label: tx('Surprise me from here'), action: onSurprise }, { label: tx('Upload files'), hidden: uploads.target !== data.entry.path, action: () => uploads.pick() }, { label: tx('Cover and PV…'), hidden: !files.allowed, action: () => covers() }, { label: tx('Move the cover…'), hidden: !files.allowed || !data.poster, action: () => covers('position') }, keepItem(data.entry.path), downloadOf([data.entry]), ...files.items([data.entry], false)]} />
 {/if}
 {#if sample}<SampleVideo src={sample} name={name.title} onClose={() => (sample = '')} />{/if}
 

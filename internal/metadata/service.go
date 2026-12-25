@@ -51,6 +51,10 @@ type Service struct {
 
 	mu       sync.Mutex
 	wake     chan struct{}
+	followed chan struct{} // a name was followed: ask for it soon
+	// releasesNotBefore rests the asking for new works after a refusal; only
+	// that goroutine uses it.
+	releasesNotBefore time.Time
 	pictures map[string]chan struct{} // pictures being searched with now
 	waiting  int
 	lastErr  string

@@ -60,15 +60,15 @@ func TestTickets_ExpireAndAreLimited(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, ok := ts.file(first); ok || len(ts.m) != ticketMax {
+	if _, _, ok := ts.file(first); ok || len(ts.m) != ticketMax {
 		t.Fatalf("oldest kept, %d live", len(ts.m))
 	}
 	last, _ := ts.issue(3, 1)
-	if id, ok := ts.file(last); !ok || id != 3 {
+	if id, _, ok := ts.file(last); !ok || id != 3 {
 		t.Fatal("new link does not open")
 	}
 	now = now.Add(ticketLife + time.Second)
-	if _, ok := ts.file(last); ok {
+	if _, _, ok := ts.file(last); ok {
 		t.Fatal("expired link opens")
 	}
 }

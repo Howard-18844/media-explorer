@@ -11,6 +11,7 @@ export type PhoneRequest = {
   index: number
   positionMs: number
   subLang: string // '' no wish, 'off', or a language
+  audioLang?: string // of the sound track chosen last
   from: string // what is played from, for the notification
   rate: number
   repeat: Repeat

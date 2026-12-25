@@ -39,12 +39,12 @@ export function createThumbTracker() {
 }
 export type ThumbTracker = ReturnType<typeof createThumbTracker>
 
-// Derive (id, SSE variant) from an asset URL: /api/thumb/{id}?v=256, /api/art/{id}?v=512, /api/sprite/{id}.
+// Derive (id, SSE variant) from an asset URL: /api/thumb/{id}?v=256, /api/art/{id}?v=512, /api/sprite/{id}, /api/seek/{id}.
 export function parseAsset(url: string): { id: number; v: string } | null {
-  const m = /\/api\/(thumb|art|sprite)\/(\d+)(?:\?(.*))?/.exec(url)
+  const m = /\/api\/(thumb|art|sprite|seek)\/(\d+)(?:\?(.*))?/.exec(url)
   if (!m) return null
   const id = Number(m[2])
-  if (m[1] === 'sprite') return { id, v: 'sprite' }
+  if (m[1] === 'sprite' || m[1] === 'seek') return { id, v: m[1] }
   const v = new URLSearchParams(m[3] ?? '').get('v') ?? '256'
   return { id, v: m[1] === 'art' ? 'art' + v : v }
 }

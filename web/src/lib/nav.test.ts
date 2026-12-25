@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { HOME, createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf, childToward, belowLoc, folderOf } from './nav'
+import { HOME, createNav, toHash, fromHash, affectsListing, isLibrary, libraryId, parentOf, childToward, belowLoc, folderOf, STATS, FAVORITES, BOOKMARKS, isListPage } from './nav'
 
 describe('all files below a folder', () => {
   it('has an address of its own and goes up to the folder', () => {
@@ -157,4 +157,18 @@ describe('childToward', () => {
     expect(childToward('Demo/Mov', 'Demo/Movies/Film')).toBeNull()
     expect(childToward('', 'Demo')).toBeNull()
   })
+})
+
+describe('statistics page', () => {
+  it('has a hash of its own and goes up to My list', () => {
+    expect(toHash(STATS)).toBe('#/stats')
+    expect(fromHash('#/stats')).toBe(STATS)
+    expect(parentOf(STATS)).toBe(FAVORITES)
+  })
+})
+
+it('keeps the list of bookmarks in the address', () => {
+  expect(toHash(BOOKMARKS)).toBe('#/bookmarks')
+  expect(fromHash('#/bookmarks')).toBe(BOOKMARKS)
+  expect(isListPage(BOOKMARKS)).toBe(true)
 })

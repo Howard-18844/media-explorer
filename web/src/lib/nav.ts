@@ -77,9 +77,10 @@ export const isFavorites = (loc: string) => loc === FAVORITES
 // Lists in their own order: every playlist, the play history, or ':pl/<id>', one playlist.
 export const PLAYLISTS = ':pls'
 export const HISTORY = ':hist'
+export const BOOKMARKS = ':marks' // the latest bookmarks
 export const playlistLoc = (id: number) => ':pl/' + id
 export const playlistId = (loc: string): number | null => (/^:pl\/\d+$/.test(loc) ? Number(loc.slice(4)) : null)
-export const isListPage = (loc: string) => loc === PLAYLISTS || loc === HISTORY || playlistId(loc) !== null
+export const isListPage = (loc: string) => loc === PLAYLISTS || loc === HISTORY || loc === BOOKMARKS || playlistId(loc) !== null
 // 'all:<folder path>': every file below a folder in one list.
 export const isBelow = (loc: string) => loc.startsWith('all:')
 export const belowLoc = (path: string) => 'all:' + path
@@ -87,11 +88,16 @@ export const belowLoc = (path: string) => 'all:' + path
 export const DRIVES = ':drives'
 export const TRENDING = ':trend'
 export const ASK = ':ask'
+// What was listened to.
+export const STATS = ':stats'
+// "Surprise me": from everywhere, or from one folder (':surprise/<folder path>').
+export const surpriseLoc = (path: string) => (path ? ':surprise/' + path : ':surprise')
+export const surpriseIn = (loc: string): string | null => (loc === ':surprise' ? '' : loc.startsWith(':surprise/') ? loc.slice(10) : null)
 // A series made by hand. A folder that is one keeps its own path.
 export const seriesLoc = (id: number) => ':series/' + id
 export const seriesId = (loc: string): number | null => (/^:series\/\d+$/.test(loc) ? Number(loc.slice(8)) : null)
 // loadsItself: a page that asks the server for what it shows, so there is no listing to load for it.
-export const loadsItself = (loc: string) => isHome(loc) || isListPage(loc) || loc === DRIVES || loc === TRENDING || loc === ASK || seriesId(loc) !== null
+export const loadsItself = (loc: string) => isHome(loc) || isListPage(loc) || loc === DRIVES || loc === TRENDING || loc === ASK || loc === STATS || surpriseIn(loc) !== null || seriesId(loc) !== null
 export const isItemPage = (loc: string) => loc.startsWith('item:')
 export const itemLoc = (path: string) => 'item:' + path
 // folderOf: the folder path a location shows ('' for home and libraries).
@@ -113,7 +119,9 @@ export function libraryId(loc: string): number | null {
 export function parentOf(path: string): string | null {
   if (playlistId(path) !== null) return PLAYLISTS
   if (path === TRENDING || path === ASK) return HOME
-  if (seriesId(path) !== null) return FAVORITES
+  const from = surpriseIn(path)
+  if (from !== null) return from || HOME
+  if (path === STATS || seriesId(path) !== null) return FAVORITES
   if (isLibrary(path) || loadsItself(path) || isFavorites(path)) return null
   if (isItemPage(path)) path = path.slice(5)
   if (isBelow(path)) return path.slice(4)
@@ -131,7 +139,7 @@ export function affectsListing(eventPath: unknown, current: string): boolean {
   return eventPath === current || parentOf(eventPath) === current
 }
 
-const PAGES = [[DRIVES, '#/drives'], [TRENDING, '#/trending'], [ASK, '#/ask']] as const
+const PAGES = [[DRIVES, '#/drives'], [TRENDING, '#/trending'], [ASK, '#/ask'], [STATS, '#/stats']] as const
 export function toHash(path: string): string {
   const id = libraryId(path)
   if (id !== null) return '#/l/' + id
@@ -139,11 +147,14 @@ export function toHash(path: string): string {
   if (isFavorites(path)) return '#/favorites'
   if (path === PLAYLISTS) return '#/playlists'
   if (path === HISTORY) return '#/history'
+  if (path === BOOKMARKS) return '#/bookmarks'
   for (const [loc, h] of PAGES) if (path === loc) return h
   if (playlistId(path) !== null) return '#/playlist/' + playlistId(path)
   if (seriesId(path) !== null) return '#/series/' + seriesId(path)
   if (isItemPage(path)) return '#/i/' + enc(path.slice(5))
   if (isBelow(path)) return '#/a/' + enc(path.slice(4))
+  const from = surpriseIn(path)
+  if (from !== null) return from ? '#/surprise/' + enc(from) : '#/surprise'
   return '#/b/' + enc(path)
 }
 const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/')
@@ -155,18 +166,21 @@ export function fromHash(hash: string): string {
   if (hash === '#/favorites') return FAVORITES
   if (hash === '#/playlists') return PLAYLISTS
   if (hash === '#/history') return HISTORY
+  if (hash === '#/bookmarks') return BOOKMARKS
   for (const [loc, h] of PAGES) if (hash === h) return loc
   const pl = /^#\/playlist\/(\d+)$/.exec(hash)
   if (pl) return playlistLoc(Number(pl[1]))
   const series = /^#\/series\/(\d+)$/.exec(hash)
   if (series) return seriesLoc(Number(series[1]))
+  if (hash === '#/surprise') return surpriseLoc('')
   const item = hash.startsWith('#/i/')
   const all = hash.startsWith('#/a/')
-  const pre = item ? '#/i/' : all ? '#/a/' : '#/b/'
+  const surprise = hash.startsWith('#/surprise/')
+  const pre = item ? '#/i/' : all ? '#/a/' : surprise ? '#/surprise/' : '#/b/'
   if (!hash.startsWith(pre)) return ''
   try {
     const p = hash.slice(pre.length).split('/').map(decodeURIComponent).join('/')
-    return item || all ? (p ? (item ? 'item:' : 'all:') + p : '') : p
+    return item || all || surprise ? (p ? (item ? 'item:' : all ? 'all:' : ':surprise/') + p : '') : p
   } catch {
     return ''
   }

@@ -14,19 +14,22 @@
   import BlockedList from './BlockedList.svelte'
   import { sfw } from '../lib/sfw.svelte'
   import SoundSettings from './SoundSettings.svelte'
+  import HearSettings from './HearSettings.svelte'
   import HelperCopies from './HelperCopies.svelte'
   import BackgroundWork from './BackgroundWork.svelte'
   import Accounts from './Accounts.svelte'
   import ChangePassword from './ChangePassword.svelte'
+  import TwoStep from './TwoStep.svelte'
   import { fadeEdges } from '../lib/fadeEdges'
 
-  let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout }: {
+  let { settings, hideOffline, onChange, onHideOffline, onClose, onLogout, onStats }: {
     settings: UserSettings
     hideOffline: boolean
     onChange: (p: Partial<UserSettings>) => void
     onHideOffline: (v: boolean) => void
     onClose: () => void
     onLogout: () => void
+    onStats: () => void
   } = $props()
 
   type Tab = 'browse' | 'sound' | 'phone' | 'details' | 'services' | 'account' | 'about'
@@ -171,6 +174,7 @@
       {:else if current.v === 'sound'}
         <SoundSettings />
         <HelperCopies admin={!!services} />
+        {#if services}<HearSettings />{/if}
 
       {:else if current.v === 'phone'}
         <div class="group">
@@ -200,10 +204,13 @@
 
       {:else if current.v === 'account'}
         <ChangePassword />
+        <h4 class="sec">{tx('Two-step login')}</h4>
+        <TwoStep />
+        <button type="button" class="btn out" onclick={() => { dlg.close(); onStats() }}>{tx('Statistics')}</button>
         <button class="btn danger out" onclick={() => { dlg.close(); onLogout() }}>{tx('Sign out')}</button>
         {#if services}
           <h4 class="sec">{tx('Accounts')}</h4>
-          <p class="hint">{tx('Who can sign in. Every account sees all libraries.')}</p>
+          <p class="hint">{tx('Who can sign in. Choose for each account which folders it sees.')}</p>
           <Accounts />
         {/if}
 

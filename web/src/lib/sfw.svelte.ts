@@ -15,7 +15,7 @@ const KEY = 'me.sfw'
 const BATCH = 1000
 export const HIDDEN = msg('Hidden title')
 
-const idOf = (url: string) => Number(/\/api\/(?:thumb|art|sprite|file)\/(\d+)/.exec(url)?.[1] ?? 0)
+const idOf = (url: string) => Number(/\/api\/(?:thumb|art|sprite|seek|file)\/(\d+)/.exec(url)?.[1] ?? 0)
 
 class Sfw {
   on = $state(false)

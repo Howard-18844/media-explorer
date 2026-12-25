@@ -4,6 +4,7 @@ import { call, send } from './api'
 export type Lang = 'zh-hant' | 'zh-hans' | 'en'
 export type Show = 'original' | 'translation' | 'both'
 export type Match = { path: string; name: string; score: number; why: string[] | null }
+export type Online = { id: number; title: string; artist: string; album: string; duration: number; synced: boolean; fits: boolean }
 export type Translation = { state: 'none' | 'waiting' | 'done' | 'failed'; done: number; total: number; problem?: string }
 
 const q = encodeURIComponent
@@ -16,6 +17,10 @@ export const subsApi = {
   },
   remove: (id: string) => call<null>('DELETE', `/api/subs/added/${q(id.slice(1))}`),
   matches: (path: string) => call<Match[]>('GET', `/api/subs/matches?path=${q(path)}`),
+  // Nothing leaves the server without q; with it only q is sent to lrclib.net.
+  suggestOnline: (path: string) => call<{ query: string }>('GET', `/api/subs/online?path=${q(path)}`),
+  searchOnline: (path: string, words: string, signal: AbortSignal) => call<{ results: Online[] }>('GET', `/api/subs/online?path=${q(path)}&q=${q(words)}`, undefined, signal).then((r) => r.results),
+  keepOnline: (path: string, id: number) => call<{ id: string }>('POST', '/api/subs/online', { path, id }),
   link: (path: string, from: string, use: boolean) => call<null>('PUT', '/api/subs/link', { path, from, use }),
   offset: (path: string, track: string, ms: number) => call<null>('PUT', '/api/subs/offset', { path, track, ms }),
   translation: (path: string, track: string, lang: Lang) =>

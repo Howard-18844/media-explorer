@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { t as tx } from '../lib/i18n.svelte'
+  import { msg, t as tx } from '../lib/i18n.svelte'
   import { onMount, tick, untrack } from 'svelte'
   import { Kept, keptLists } from '../lib/kept'
   import { coverOf, fly, look, turnPage } from '../lib/motion'
   import { api, ApiError, type ContinueItem, type Entry, type FolderData, type Library, type LibraryView, type TermKind, type UserSettings } from '../lib/api'
-  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, ASK, DRIVES, TRENDING, seriesId } from '../lib/nav'
+  import { createNav, fromHash, toHash, parentOf, affectsListing, isLibrary, libraryId, HOME, isHome, isItemPage, itemLoc, isBelow, belowLoc, folderOf, childToward, FAVORITES, isFavorites, isListPage, loadsItself, playlistId, playlistLoc, ASK, DRIVES, STATS, TRENDING, seriesId, surpriseIn, surpriseLoc, BOOKMARKS } from '../lib/nav'
   import SeriesPage from './SeriesPage.svelte'
   import SeriesCards from './SeriesCards.svelte'
   import SeriesDialog from './SeriesDialog.svelte'
@@ -15,15 +15,19 @@
   import { still, swipe } from '../lib/swipe'
   import Tabs from './Tabs.svelte'
   import ListTabs from './ListTabs.svelte'
+  import BookmarksPage from './BookmarksPage.svelte'
   import DrivesPage from './DrivesPage.svelte'
   import TrendingPage from './TrendingPage.svelte'
+  import StatsPage from './StatsPage.svelte'
   import { nameOf } from '../lib/sfw.svelte'
   import { files } from '../lib/files.svelte'
   import { canGuess, filesApi, movedEntries, movedFolder, movedPath, type Change } from '../lib/files'
   import FileActions from './FileActions.svelte'
+  import Uploads from './Uploads.svelte'
   import Icon from './Icon.svelte'
   import ListPage from './ListPage.svelte'
   import PlaylistDialog from './PlaylistDialog.svelte'
+  import { smart, type SmartEdit } from '../lib/smart.svelte'
   import Home from './Home.svelte'
   import FolderPage from './FolderPage.svelte'
   import CoverDialog from './CoverDialog.svelte'
@@ -42,7 +46,7 @@
   import { firstTrack } from '../lib/covers'
   import { tracksOf } from '../lib/tree'
   import { debounce } from '../lib/debounce'
-  import { NO_FILTERS, SEARCH_DEBOUNCE_MS, onlyTerm, search, searchActive, searchQuery, type Filters, type SearchSort } from '../lib/search'
+  import { NO_FILTERS, SEARCH_DEBOUNCE_MS, fromRule, onlyTerm, search, searchActive, searchQuery, type Filters, type SearchSort } from '../lib/search'
   import { readSeed, readSort } from '../lib/sort'
   import { sfw } from '../lib/sfw.svelte'
   import { blockedTags } from '../lib/blocked.svelte'
@@ -53,6 +57,8 @@
   import LibraryEditor from './LibraryEditor.svelte'
   import Tree from './Tree.svelte'
   import Browser, { type SelectReq } from './Browser.svelte'
+  import LineResults from './LineResults.svelte'
+  import Segmented from './Segmented.svelte'
   import SettingsDialog from './SettingsDialog.svelte'
   import Toast from './Toast.svelte'
   import PreviewPane, { invalidateMains } from './PreviewPane.svelte'
@@ -383,9 +389,16 @@
   }
   // closeAsk: the dialog is a place of its own, so the phone's Back button closes it too.
   function closeAsk() {
-    if (current !== ASK) return // already left, for a work
+    const from = surpriseIn(current)
+    if (current !== ASK && from === null) return // already left, for a work
     if (nav.canBack) history.back()
-    else void go(HOME, null, true)
+    else void go(from || HOME, null, true)
+  }
+  // playSurprise: a work as above; a film lying loose is played in its folder, not under the dialog.
+  async function playSurprise(e: Entry) {
+    if (e.kind === 'dir') return playWork(e)
+    const folder = parentOf(e.path) ?? ''
+    if (await go(folder.includes('/') ? itemLoc(folder) : folder, e.path)) void player.play([e], 0, { folder, title: nameOf(e) })
   }
   // playWork: open a work and start it where it was left.
   async function playWork(e: Entry) {
@@ -420,7 +433,7 @@
     try { return (localStorage.getItem('me.searchKinds') ?? '').split(',').filter(Boolean) } catch { return [] }
   }
   function setFilters(f: Filters) {
-    if (f.kinds.join() !== filters.kinds.join()) {
+    if (!smart.edit && f.kinds.join() !== filters.kinds.join()) { // a rule's kinds are its own
       try { localStorage.setItem('me.searchKinds', f.kinds.join()) } catch { /* storage unavailable */ }
     }
     filters = f
@@ -444,6 +457,9 @@
   let searchErr = $state('')
   let searchNonce = $state(0)
   const searching = $derived(filtersOpen || searchActive(searchQ, filters))
+  // The search finds titles, or the lines of subtitles and lyrics.
+  let searchFor = $state<'titles' | 'lines'>('titles')
+  const inLines = $derived(searchFor === 'lines' && searchQ.trim() !== '')
   // A series folder looked into for its other files: for this visit only, the saved choice stays.
   let foldersFor = $state('')
   $effect(() => { if (foldersFor && folderOf(current) !== foldersFor) foldersFor = '' })
@@ -508,11 +524,31 @@
     runSearch(p)
     if (!typed) runSearch.flush()
   })
+  // A smart playlist is made or changed on the search page, with its rule's filters; the kinds
+  // chosen for searching stay as they were.
+  async function smartSearch(edit: SmartEdit) {
+    const r = edit.rule ? fromRule(edit.rule) : { q: '', filters: NO_FILTERS, folder: '' }
+    if (r.folder && r.folder !== hereFolder && !(await go(r.folder))) {
+      // Renamed outside the app, or deleted: the rule is changed without it.
+      pathError = ''
+      r.filters = { ...r.filters, here: false }
+      toast = tx('The folder of this playlist is gone. Saving keeps the rule without it.')
+    }
+    searchFor = 'titles'
+    smart.edit = edit
+    searchQ = r.q
+    filters = r.filters
+    filtersOpen = true
+    searchEdits++
+  }
+  smart.saved = (id) => { clearSearch(); void go(playlistLoc(id)) }
   function clearSearch(keep = false) {
-    if (keep) keepSearch()
+    const ruled = !!smart.edit
+    if (ruled) { smart.edit = null; lastSearch = null }
+    else if (keep) keepSearch()
     else lastSearch = null
     searchQ = ''
-    filters = { ...NO_FILTERS, kinds: filters.kinds }
+    filters = { ...NO_FILTERS, kinds: ruled ? readKinds() : filters.kinds }
     filtersOpen = false
   }
 
@@ -1217,6 +1253,12 @@
     <main bind:this={main} use:swipe={swiping}>
       {#if searching}
         <div class="col">
+          {#if searchQ.trim()}
+            <div class="for"><Segmented label={tx('Search in')} options={[{ v: 'titles', label: msg('Titles') }, { v: 'lines', label: msg('Lines') }]} value={searchFor} onPick={(v) => (searchFor = v)} /></div>
+          {/if}
+          {#if inLines}
+            <LineResults q={searchQ} folder={filters.here ? hereFolder : ''} onPlay={(e, ms, track) => void player.playAt(e, ms, track, { folder: '', title: tx('Search results') })} />
+          {:else}
           <SearchBar q={searchQ} {filters} here={hereFolder} count={results.length} {total} loading={searchLoading} error={searchErr}
             onChange={setFilters} onSearch={(q, f) => { searchQ = q; setFilters(f) }} onClose={clearSearch} />
           <div class="grow">
@@ -1225,17 +1267,20 @@
               onSelectionChange={selectionChanged} onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])}
               onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} onMark={mark} toggles={[watchedToggle]} />
           </div>
+          {/if}
         </div>
-      {:else if isHome(current) || current === ASK}
-        {#key blockedTags.changed}<Home {libs} asking={current === ASK} onAsked={closeAsk} onPlay={playWork} onOpen={openContinue} onWork={openWork} onGo={go} onOffline={offlineToast} />{/key}
+      {:else if isHome(current) || current === ASK || surpriseIn(current) !== null}
+        {#key blockedTags.changed}<Home {libs} asking={current === ASK} surprise={surpriseIn(current)} onPlaySurprise={playSurprise} onAsked={closeAsk} onPlay={playWork} onOpen={openContinue} onWork={openWork} onGo={go} onOffline={offlineToast} />{/key}
       {:else if current === TRENDING}
         <TrendingPage onOpen={openWork} />
+      {:else if current === STATS}
+        <StatsPage onOpen={openWork} onTerm={showTerm} />
       {:else if current === DRIVES}
         <DrivesPage {libs} {isAdmin} {view} {hideOffline} signal={volumeSignal?.seq ?? 0} onGo={go} onOffline={offlineToast} onEdit={(l) => (editing = { lib: l })} onReorder={reorderLibs} onCleanUp={() => (files.page = 'deleted')} />
       {:else if isListPage(current)}
         <div class="col">
           {#if playlistId(current) === null}<ListTabs loc={current} onGo={go} />{/if}
-          <div class="grow"><ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} /></div>
+          <div class="grow">{#if current === BOOKMARKS}<BookmarksPage onOffline={offlineToast} />{:else}<ListPage bind:this={listPage} loc={current} onGo={go} onOffline={offlineToast} onToast={(m) => (toast = m)} onRule={smartSearch} />{/if}</div>
         </div>
       {:else if showsSeries}
         {#key current}
@@ -1245,7 +1290,7 @@
       {:else if isItemPage(current) && folderData}
         <!-- A page of its own for each folder: going from one work to another starts at the top. -->
         {#key folderData.entry.path}
-        <FolderPage data={folderData} {highlight} onPlay={playFolder} onBrowse={() => go(folderOf(current))}
+        <FolderPage data={folderData} {highlight} onSurprise={() => go(surpriseLoc(folderData!.entry.path))} onPlay={playFolder} onBrowse={() => go(folderOf(current))}
           onOpenFolder={(e) => (e.offline ? offlineToast(e.path.split('/')[0]) : openFolder(e))} onMark={mark} {hideWatched} onHideWatched={toggleHideWatched} onTerm={showTerm} onWork={workChanged} onOpenWork={openWork} />
         {/key}
       {:else}
@@ -1257,7 +1302,7 @@
           <Empty icon="heart"><p>{tx('No favourites yet. Use the heart on a file or folder to add it.')}</p></Empty>
         {:else}
         <Browser bind:this={browser} path={current} flat={isFavorites(current) || isBelow(current)} entries={shownEntries} {view} {tileSize} {settings} initialSort={libSort} select={selectReq}
-          capped={truncated && isBelow(current)} onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...((folderSeries === 'off' && files.allowed) || foldersFor === current ? [...toggles, { label: tx('Show as series'), on: false, title: tx('Show this folder as a series'), onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
+          capped={truncated && isBelow(current)} onSurprise={hereFolder ? () => go(surpriseLoc(hereFolder)) : null} onMark={mark} toggles={[...(hereFolder ? [belowToggle] : []), ...((folderSeries === 'off' && files.allowed) || foldersFor === current ? [...toggles, { label: tx('Show as series'), on: false, title: tx('Show this folder as a series'), onToggle: () => { if (foldersFor) foldersFor = ''; else void showAs(current, true) } }] : toggles)]} onTracks={hasTracks ? () => go(itemLoc(current)) : null}
           emptyText={entries.length ? tx('Everything here is hidden by the filters above.') : isFavorites(current) ? tx('No favourites yet. Use the heart on a file or folder to add it.') : tx('This folder is empty')}
           onNavigate={go} onOpenFolder={openFolder} onPlay={playFile} onOpenImage={openImage} onPreview={showEntry} onSelectionChange={selectionChanged}
           onOffline={(e) => offlineToast(e.location || e.path.split('/')[0])} onOpenLocation={openLocation} onTags={(e) => (tagFor = e)} />
@@ -1282,7 +1327,7 @@
   <PlayerBar />
   {#if narrow && !player.viewOpen && !player.fullscreen}<Tabs bottom tab={activeTab} onPick={pickTab} />{/if}
   {#if settingsOpen}
-    <SettingsDialog {onLogout} {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
+    <SettingsDialog {onLogout} onStats={() => go(STATS)} {settings} {hideOffline} onChange={changeSettings} onHideOffline={setHideOffline} onClose={() => { settingsOpen = false; flushSettings() }} />
   {/if}
   {#if editing}
     <LibraryEditor lib={editing.lib} onSaved={libSaved} onDeleted={libDeleted} onClose={() => (editing = null)} />
@@ -1302,6 +1347,7 @@
     {#key actions.series}<SeriesDialog ask={actions.series} onDone={(m) => { toast = m; actions.seriesChanged++ }} onClose={() => (actions.series = null)} />{/key}
   {/if}
   <FileActions />
+  <Uploads path={searching || current.startsWith(':') || isLibrary(current) || isBelow(current) ? '' : folderOf(current)} onGo={(p) => go(p)} onUploaded={(dir) => { if (folderOf(current) === dir) scheduleRefresh() }} />
   {#if actions.cover}
     {#key actions.cover}<CoverDialog {...actions.cover} onChanged={coversChanged} onToast={(m) => (toast = m)} onClose={() => (actions.cover = null)} />{/key}
   {/if}
@@ -1339,6 +1385,7 @@
   .app.fs main::after { display: none; }
   .col { position: relative; overflow: clip; height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .grow { flex: 1; min-height: 0; order: 1; } /* on phones the filters lie below it */
+  .for { flex: none; display: flex; flex-direction: column; padding: 10px 12px 2px; }
   main > :global(.still) { position: absolute; inset: 0; background: var(--bg); }
   @media (max-width: 767px), (max-height: 520px) { .grow :global(.status) { display: none; } } /* the search says how many above */
   @media (max-height: 520px) { .grow :global(.sortbar) { display: none; } }

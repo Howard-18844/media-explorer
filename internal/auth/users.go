@@ -21,7 +21,7 @@ var (
 
 // Users lists the accounts by name.
 func (s *Service) Users() ([]User, error) {
-	rows, err := s.DB.Query(`SELECT id, username, is_admin FROM users ORDER BY username COLLATE NOCASE`)
+	rows, err := s.DB.Query(`SELECT id, username, is_admin, limited FROM users ORDER BY username COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +30,7 @@ func (s *Service) Users() ([]User, error) {
 	for rows.Next() {
 		var u User
 		var admin int
-		if err := rows.Scan(&u.ID, &u.Username, &admin); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &admin, &u.Limited); err != nil {
 			return nil, err
 		}
 		u.IsAdmin = admin != 0
@@ -47,8 +47,16 @@ func (s *Service) hash(password string) (string, error) {
 	return string(h), err
 }
 
-// CreateUser adds an account.
+// CreateUser adds an account that sees every folder.
 func (s *Service) CreateUser(username, password string, admin bool) (User, error) {
+	return s.CreateLimited(username, password, admin, Limits{})
+}
+
+// CreateLimited adds an account with what it may see.
+func (s *Service) CreateLimited(username, password string, admin bool, l Limits) (User, error) {
+	if admin && l.Limited {
+		return User{}, ErrAdminLimit
+	}
 	username, err := normUsername(username)
 	if err != nil {
 		return User{}, err
@@ -57,7 +65,12 @@ func (s *Service) CreateUser(username, password string, admin bool) (User, error
 	if err != nil {
 		return User{}, err
 	}
-	res, err := s.DB.Exec(`INSERT INTO users(username, pass_hash, is_admin, created_at) VALUES(?,?,?,?)`,
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO users(username, pass_hash, is_admin, created_at) VALUES(?,?,?,?)`,
 		username, hash, admin, s.now().Unix())
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
@@ -66,7 +79,13 @@ func (s *Service) CreateUser(username, password string, admin bool) (User, error
 		return User{}, err
 	}
 	id, err := res.LastInsertId()
-	return User{ID: id, Username: username, IsAdmin: admin}, err
+	if err != nil {
+		return User{}, err
+	}
+	if err := setLimits(tx, id, l); err != nil {
+		return User{}, err
+	}
+	return User{ID: id, Username: username, IsAdmin: admin, Limited: l.Limited}, tx.Commit()
 }
 
 // ResetPassword sets another account's password and signs it out everywhere.

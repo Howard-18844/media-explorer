@@ -34,7 +34,7 @@ func (d *Deps) lengths(ctx context.Context, dirs []folderRef) (map[int64]int64, 
 		for i, f := range dirs {
 			ids[i] = f.id
 		}
-		err := d.eachRow(`SELECT p.id, (SELECT COALESCE(SUM(c.duration_ms), 0) FROM files c INDEXED BY files_lengths WHERE c.root=p.root
+		err := d.eachRow(`SELECT p.id, (SELECT COALESCE(SUM(c.duration_ms), 0) FROM files c`+d.indexedBy("files_lengths")+` WHERE c.root=p.root
 				AND c.rel > p.rel || '/' AND c.rel < p.rel || '0' AND `+mediaWhere+`)
 			FROM files p WHERE p.id IN `+idSet, ids, func(rows *sql.Rows) error {
 			var id, ms int64
@@ -52,7 +52,7 @@ func (d *Deps) lengths(ctx context.Context, dirs []folderRef) (map[int64]int64, 
 	for _, f := range dirs {
 		want[pathKey(f.root, f.rel)] = f.id
 	}
-	rows, err := d.Store.DB.QueryContext(ctx, `SELECT c.root, c.rel, c.duration_ms FROM files c INDEXED BY files_lengths WHERE c.duration_ms > 0 AND `+mediaWhere)
+	rows, err := d.Store.DB.QueryContext(ctx, `SELECT c.root, c.rel, c.duration_ms FROM files c`+d.indexedBy("files_lengths")+` WHERE c.duration_ms > 0 AND `+mediaWhere)
 	if err != nil {
 		return nil, err
 	}

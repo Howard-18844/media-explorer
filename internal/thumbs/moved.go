@@ -12,7 +12,7 @@ import (
 func (g *Gen) Moved(f index.FileRow, oldRel string) {
 	old := f
 	old.Rel, old.Name = oldRel, baseName(oldRel)
-	for _, v := range []Variant{V256, V512, V2048, Sprite, Art256, Art512} {
+	for _, v := range []Variant{V256, V512, V2048, Sprite, Seek, Art256, Art512} {
 		for _, p := range [][2]string{{g.Path(old, v), g.Path(f, v)}, {g.failPath(old, v), g.failPath(f, v)}} {
 			if _, err := os.Stat(p[0]); err != nil {
 				continue

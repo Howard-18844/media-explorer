@@ -90,6 +90,8 @@ type Service struct {
 	quit     context.Context // of what runs on after an answer
 	cancel   context.CancelFunc
 
+	up uploads // unfinished uploads (upload.go)
+
 	// Test hooks; nil means the default.
 	move   func(from, to string) error
 	commit func(tx *sql.Tx) error
@@ -309,6 +311,11 @@ func (s *Service) step(root config.Root, o op) error {
 		}
 	}
 
+	if o.in && o.isDir {
+		if err := s.dropUploads(root, o.from); err != nil {
+			return err
+		}
+	}
 	if o.in {
 		o.what = identify(srcDir, a, fi)
 	}
@@ -376,6 +383,9 @@ func (s *Service) step(root config.Root, o op) error {
 	}
 	if !o.in {
 		s.watch(dst, o.isDir)
+		if o.isDir {
+			s.movedUploads(o.root, o.from, o.to)
+		}
 	}
 	return nil
 }

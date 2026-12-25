@@ -309,7 +309,8 @@ export class PieceStream {
         this.close()
         return this.on.changed()
       }
-      if (e.status === 422 || e.status === 404 || e.status === 400 || (e.status >= 500 && this.failures > 2)) {
+      // 503: the server could not look into the file just now, which passes like being busy (429).
+      if (e.status === 422 || e.status === 404 || e.status === 400 || (e.status >= 500 && e.status !== 503 && this.failures > 2)) {
         this.close()
         return this.on.fail()
       }
@@ -319,7 +320,7 @@ export class PieceStream {
       this.close()
       return this.on.fail()
     }
-    if (!this.told && Date.now() - this.since > (e instanceof Refused && e.status !== 429 ? 0 : STARVED_MS) && !around(this.ranges, this.at)) {
+    if (!this.told && Date.now() - this.since > (e instanceof Refused && e.status !== 429 && e.status !== 503 ? 0 : STARVED_MS) && !around(this.ranges, this.at)) {
       this.told = true
       this.on.trouble(e instanceof Refused ? (e.status === 409 ? msg('This drive is not plugged in.') : e.message || msg('The server refused.'))
         : msg('The connection was lost. Playing goes on by itself once the server can be reached.'))
