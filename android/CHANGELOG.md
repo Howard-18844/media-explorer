@@ -2,6 +2,14 @@
 
 The newest is at the top. `scripts/release-app.ps1` uses a version's section as its release notes.
 
+## 1.4.0
+
+- The phone's Home and Back buttons show together with the player's controls when you tap the screen, and hide with them.
+- The player shows the full title. A long one moves above the buttons.
+- A home screen widget to go on with what you played last, or to be surprised.
+- Bookmarks in the player: save a place, see them on the seek line and jump to them.
+- Choose the sound track in the player. The next file starts in the same language when it has one.
+
 ## 1.3.0
 
 - A Sound panel in the player: volume limit, left and right balance, equaliser, your hearing profile, one loudness for all, repeat A–B and your own skip lengths. The same settings as the web page.
